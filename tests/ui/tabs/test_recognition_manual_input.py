@@ -49,7 +49,10 @@ def window(qt_app, monkeypatch):
     )
     monkeypatch.setattr(QMessageBox, "information", staticmethod(lambda *a, **k: None))
     monkeypatch.setattr(QMessageBox, "critical", staticmethod(lambda *a, **k: None))
-    return MainWindow()
+    win = MainWindow()
+    yield win
+    win.force_close()
+    win.deleteLater()
 
 
 # ─────────────────────────────────────────────────────────────

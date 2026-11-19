@@ -21,12 +21,14 @@
 ## Установка окружения
 
 ```bat
-pip install -r requirements.txt
-pip install ruff
+set PYTHONUTF8=1
+python -m pip install -r requirements.txt
+python -m pip install ruff
 ```
 
 - **Требуется Python 3.14** (проверено на 3.14.4) и Windows: интерфейс
   PyQt5 и хранилище ключа (Windows Credential Manager) платформенные.
+- **Требуется Git** для загрузки форков Natasha и Yargy с поддержкой pymorphy3.
 - `requirements.txt` — **единственный источник правды по зависимостям**.
   `pyproject.toml` содержит только метаданные проекта; его раздел
   `dependencies` намеренно пуст.

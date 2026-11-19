@@ -46,17 +46,11 @@ pytest==9.1.1
 # ─────────────────────────────────────────────────────────────
 # natasha — NER и AddressExtractor для русского. Опциональна:
 # без неё маскирование работает на регулярках.
-natasha>=1.6.0
-# pymorphy2 — морфология для natasha. Без extra [fast]: он тянет
-# DAWG 0.8.0 (C-расширение, только исходники 2015 года), которое на
-# Python 3.14 не собирается. Рабочая замена — чистая реализация
-# dawg-python, её natasha и использует.
-pymorphy2>=0.9.1
-
-# setuptools<81: pymorphy2 (зависимость natasha) использует pkg_resources,
-# удаляемый в setuptools>=81. Снять пин после миграции Natasha на
-# pymorphy3 или обновления pymorphy2.
-setuptools<81
+# Natasha 1.6.0 из PyPI и её Yargy требуют pymorphy2. Форк Natasha
+# использует ветку pymorphy3 форка Yargy. При установке на Windows
+# нужен PYTHONUTF8=1: setup.py обеих библиотек читает README в UTF-8.
+natasha @ git+https://github.com/hodzanassredin/natasha.git@e5774f29c9439d14d9358543031e63412a5bbb09
+pymorphy3>=2.0
 
 # ─────────────────────────────────────────────────────────────
 # Удалено при чистке зависимостей (Шаг 4):

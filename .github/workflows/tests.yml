@@ -55,6 +55,8 @@ on:
 env:
   #: Qt без экрана: UI-тесты идут в offscreen-режиме во всех слоях.
   QT_QPA_PLATFORM: offscreen
+  #: setup.py форков Natasha и Yargy читает README в UTF-8.
+  PYTHONUTF8: '1'
 
 jobs:
   test-unit:

@@ -18,7 +18,7 @@ readme = "README.md"
 requires-python = ">=3.14"
 license = { text = "Proprietary" }
 authors = [
-    { name = "Сергей", email = "" },
+    { name = "Сергей" },
 ]
 
 # Зависимости — источник правды в requirements.txt.
@@ -35,7 +35,7 @@ dev = [
 Repository = "https://github.com/zhorzhy6-eng/logistics_contractor"
 
 [build-system]
-requires = ["setuptools<81"]
+requires = ["setuptools"]
 build-backend = "setuptools.build_meta"
 
 [tool.setuptools]

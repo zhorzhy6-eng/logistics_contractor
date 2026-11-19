@@ -168,7 +168,7 @@ def window(qt_app, monkeypatch):
     win = MainWindow()
     yield win
     win.system_theme_watcher.stop()
-    win.close()
+    win.force_close()
     win.deleteLater()
 
 
@@ -210,7 +210,7 @@ def test_tab_create_signal_is_connected_to_window(qt_app, monkeypatch):
             assert calls == ["create"], type(tab).__name__
     finally:
         win.system_theme_watcher.stop()
-        win.close()
+        win.force_close()
         win.deleteLater()
 
 

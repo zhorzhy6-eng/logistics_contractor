@@ -78,7 +78,7 @@ pytest tests/integration/ -o addopts="" -q --basetemp="$basetemp`_int"
 if ($LASTEXITCODE -ne 0) { throw "Тесты integration упали (код $LASTEXITCODE)" }
 
 Write-Step "Тесты: ui"
-pytest tests/ui/ -o addopts="" -q --basetemp="$basetemp`_ui"
+python tools/run_tests_in_parts.py tests/ui
 if ($LASTEXITCODE -ne 0) { throw "Тесты ui упали (код $LASTEXITCODE)" }
 
 Write-Step "Тесты: раскладка"

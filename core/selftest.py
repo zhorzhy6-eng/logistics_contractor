@@ -412,11 +412,22 @@ def _check_keys() -> CheckResult:
     )
 
 
+def _check_anonymization() -> CheckResult:
+    """Загружает модели Natasha и словарь тем же способом, что приложение."""
+    from core.pseudonymizer import _natasha_pipeline
+
+    if _natasha_pipeline() is not None:
+        return OK, "модели Natasha и словарь морфологии загружены"
+    status = FAIL if app_paths.is_frozen() else WARN
+    return status, "Natasha недоступна, обезличивание работает на регулярных выражениях"
+
+
 #: Все проверки в порядке отчёта: (название, функция).
 CHECKS: Tuple[Tuple[str, Callable[[], CheckResult]], ...] = (
     ("Пути", _check_paths),
     ("Шаблоны", _check_templates),
     ("Генерация договора", _check_generation),
+    ("Обезличивание", _check_anonymization),
     ("Правовая база", _check_legal_rules),
     ("Инструкции оператора", _check_tutorial),
     ("Промпт Максимилиана", _check_prompts),

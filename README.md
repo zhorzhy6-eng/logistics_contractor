@@ -6,8 +6,11 @@
 
 ## Установка
 
+Для установки из исходников нужны Python 3.14 и Git.
+
 ```bat
-pip install -r requirements.txt
+set PYTHONUTF8=1
+python -m pip install -r requirements.txt
 ```
 
 ## Первый запуск: ключ GigaChat
@@ -32,7 +35,7 @@ python set_key.py --delete
 
 ## Зависимости
 
-Всё ставится одной командой `pip install -r requirements.txt`. Что нужно и зачем:
+Зависимости устанавливаются из `requirements.txt` по командам выше.
 
 | Пакет | Роль |
 |---|---|
@@ -42,6 +45,7 @@ python set_key.py --delete
 | `docxtpl` | основной шаблонизатор договоров |
 | `keyring` | ключ GigaChat в Windows Credential Manager (`infrastructure/secrets/store.py`) |
 | `openpyxl` | импорт справочника адресов из Excel |
+| `natasha`, `pymorphy3` | распознавание имён и адресов при обезличивании |
 | `pytest` | тесты (`tests/`), нужен только для разработки |
 | `pyinstaller` | сборка `.exe` (`build.bat`), нужен только для сборки |
 

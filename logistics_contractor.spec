@@ -141,8 +141,9 @@ if PRIVATE_ROOT.is_dir():
 else:
     print("[spec] приватной части нет — собираем только «Экспедиторство»:", PRIVATE_ROOT)
 
-# Словари pymorphy2 (нужны Natasha в обезличивателе): данные пакета, а не код.
-datas += collect_data_files("pymorphy2_dicts_ru")
+# Модели Natasha нужны обезличивателю в EXE. Словарь и его метаданные
+# добавляет стандартный hook-pymorphy3.py.
+datas += collect_data_files("natasha")
 
 # ─────────────────────────────────────────────────────────────
 # Скрытые импорты
@@ -177,9 +178,7 @@ hiddenimports = [
     "lxml.etree",
     "PyQt5.QtSvg",
     "natasha",
-    "pymorphy2",
-    "dawg_python",
-    "docopt",
+    "pymorphy3",
 ]
 
 #: Динамические импорты САМОГО ПРОЕКТА — их статический анализ не видит.
@@ -268,7 +267,6 @@ excludes = [    "tests",
     "IPython",
     "tkinter",
     "matplotlib",
-    "numpy",
     "scipy",
     "pandas",
 ]
