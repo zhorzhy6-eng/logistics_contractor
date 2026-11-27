@@ -4,7 +4,7 @@
 > История шагов 27.09–18.10.2026 — в STATE_ARCHIVE.md.
 
 **Обновлено:** 2026-11-27
-**HEAD:** `19b6ccf` «MORPH-QT: pymorphy3, пакетный прогон UI и сборка EXE» — предыдущий коммит. Актуальный HEAD показывает `git rev-parse HEAD`.
+**HEAD:** `d579cf2` «MIRROR-VEH: зеркало перевозимых автомобилей — точки из справочника и масса» + `eab2872` «BUILD-EXE: пересборка 27.11.2026…» — предыдущие коммиты. Актуальный HEAD показывает `git rev-parse HEAD`.
 **CI:** по слоям на Python 3.14.4: unit — 2611 passed / 6 skipped, integration — 1284 passed, UI (5 процессов, `tools/run_tests_in_parts.py`) — 1914 passed / 3 failed, раскладка — 392 passed. `ruff check .` — 0.
 **Тесты:** **6201 passed, 6 skipped, 3 failed** (сумма слоёв выше). Три отказа — правовая база (`test_legal_parser.py`): зависят от календарной даты и внешнего портала опубликования (HTTP 404), к этому шагу отношения не имеют. Приватная часть: **4354 passed, 2 skipped** (0 failed).
 **Upstream:** `## main...origin/main`.
