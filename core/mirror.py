@@ -58,10 +58,17 @@ ui/windows/base_window.py: ядро не знает ни про кнопки, н
 
 import importlib
 import logging
+import re
 from dataclasses import dataclass, field
 from typing import Any, Dict, Iterable, List, Mapping, Optional, Tuple
 
+from core.utils.address_utils import normalize_salon_text
+
 logger = logging.getLogger("core.mirror")
+
+#: Знаки препинания в адресе: при сравнении записей справочника они
+#: разделяют слова так же, как пробелы («ул.Ленина» == «ул. Ленина»).
+_NON_ALNUM_RE = re.compile(r"[^0-9a-zа-я]+")
 
 #: Источник — пока только Экспедиторство.
 SOURCE_TYPE = "perevozka"
@@ -113,10 +120,20 @@ class FieldProfile:
     машины другой — списком словарей {brand_model, vin}. Поэтому у поля
     есть профиль: для списков — по каким вложенным ключам сравнивать.
 
+    Списки строк (машины) сравниваются ПОСТРОЧНО: ``row_key`` называет поле,
+    которое опознаёт строку (у машин это VIN). Тогда одна изменённая или
+    удалённая машина — один конфликт с парой «было / стало» именно этой
+    строки, а не «список из семи строк стал списком из семи строк». Ключ
+    строки — клиентское поле, поэтому его задаёт карта цели (приватная
+    часть), а ядро только применяет правило.
+
     :param keys: ключи вложенных словарей (пусто — поле сравнивается как есть).
+    :param row_key: поле-опознаватель строки списка (пусто — список
+        сравнивается целиком, как раньше).
     """
 
     keys: Tuple[str, ...] = ()
+    row_key: str = ""
 
     def signature(self, value: Any) -> Tuple[str, ...]:
         """
@@ -133,6 +150,62 @@ class FieldProfile:
                 if not _is_empty(item, self.keys)
             )
         return (text(value),)
+
+    def row_identity(self, item: Any) -> str:
+        """
+        Ключ строки списка — по нему сопоставляются строки цели и плана.
+
+        Строка с заполненным ``row_key`` (VIN) опознаётся по нему. Строка
+        без него (VIN не распознан) сопоставляется по полному отпечатку
+        своих полей: иначе две разные машины без VIN считались бы одной,
+        а повторное зеркало плодило бы дубли.
+        """
+        if isinstance(item, Mapping) and self.row_key:
+            value = text(item.get(self.row_key))
+            if value:
+                return "key\x1f" + value
+        return "row\x1f" + _item_signature(item, self.keys)
+
+    def row_changed(self, old_item: Any, new_item: Any) -> bool:
+        """Отличается ли содержимое строк с ОДНИМ И ТЕМ ЖЕ опознавателем."""
+        return (_item_signature(old_item, self.keys)
+                != _item_signature(new_item, self.keys))
+
+    def row_changes(self, old_rows: Any, new_rows: Any) -> List[Tuple[Any, Any]]:
+        """
+        Построчные различия: [(старая_строка, новая_строка)].
+
+        В список попадают только ИЗМЕНЕНИЯ и УДАЛЕНИЯ: добавление строки
+        ничего в цели не затирает, поэтому конфликтом не считается (цель
+        дополняет список сама — см. ``fill_mirror_data`` у вкладки-цели).
+        Удалённая строка отдаётся парой (строка, {}).
+
+        Строки без опознавателя сопоставляются по отпечатку: правка такой
+        строки выглядит как «удаление + добавление» — и это честно, потому
+        что опознать её иначе нельзя.
+        """
+        old_items = [item for item in _as_rows(old_rows)
+                     if isinstance(item, Mapping)]
+        new_items = [item for item in _as_rows(new_rows)
+                     if isinstance(item, Mapping)]
+
+        buckets: Dict[str, List[Any]] = {}
+        for item in old_items:
+            buckets.setdefault(self.row_identity(item), []).append(item)
+
+        changes: List[Tuple[Any, Any]] = []
+        for item in new_items:
+            bucket = buckets.get(self.row_identity(item))
+            if not bucket:
+                continue                    # добавление — не перезапись
+            old_item = bucket.pop(0)
+            if self.row_changed(old_item, item):
+                changes.append((old_item, item))
+
+        for bucket in buckets.values():
+            for old_item in bucket:         # этих строк в источнике больше нет
+                changes.append((old_item, {}))
+        return changes
 
 
 #: Порядок вкладок в плане: по нему же идёт раскладка по вкладкам окна.
@@ -293,6 +366,87 @@ def _item_signature(item: Any, keys: Tuple[str, ...]) -> str:
         # склеек вида «AB» + «C» == «A» + «BC».
         return "\x1f".join(text(item.get(key)) for key in keys)
     return text(item)
+
+
+def _as_rows(value: Any) -> List[Any]:
+    """Значение списком строк (не список — пустой список)."""
+    if isinstance(value, (list, tuple)):
+        return list(value)
+    return []
+
+
+def _address_key(value: Any) -> str:
+    """
+    Адрес-отпечаток для сопоставления записей справочника.
+
+    Регистр, «ё», кавычки и знаки препинания не должны мешать увидеть, что
+    «г. Москва, ул. Ленина, д. 5» и «г.Москва ул.Ленина д.5» — один адрес.
+    Правило одно на источник и цель: сравнение идёт по буквам и цифрам.
+    """
+    normalized = normalize_salon_text(value)
+    return _NON_ALNUM_RE.sub(" ", normalized).strip()
+
+
+def _record_id(record: Mapping) -> Any:
+    """
+    id записи справочника из словаря.
+
+    Справочник отдаёт ключ ``id`` (db.crud.addresses.get_addresses), а строка
+    точки Экспедиторства хранит ту же ссылку ключом ``address_id``. Оба
+    имени — одна и та же ссылка, и путать их нельзя.
+    """
+    for key in ("id", "address_id"):
+        value = record.get(key)
+        if not is_empty(value):
+            return value
+    return ""
+
+
+def address_link(record_id: Any, address: Any,
+                 directory: Iterable[Mapping] = ()) -> Tuple[Any, str]:
+    """
+    Ссылка точки на запись справочника адресов: (id_записи, адрес).
+
+    Зеркало переносит точки погрузки/выгрузки вместе со ссылкой на запись
+    справочника, а не только текстом: по ссылке видно, что цель смотрит на
+    ТУ ЖЕ запись, а не на похожую строку. Правила:
+
+      * адреса нет — ссылки нет: ("", ""). Точка без адреса точкой не является;
+      * у записи с этим id тот же адрес — ссылка остаётся как пришла;
+      * id нет или он от другой записи (другой справочник, старая запись) —
+        запись ищется по НОРМАЛИЗОВАННОМУ адресу среди известных: ссылка
+        переносится на найденную запись;
+      * не нашлось — возвращается исходная ссылка (или пусто). Новые записи
+        справочника зеркало НЕ создаёт: дублей в справочнике не появляется.
+
+    :param record_id: id записи из источника (может быть пустым).
+    :param address: отображаемый адрес точки.
+    :param directory: записи справочника, известные этой стороне. id берётся
+        ключом ``id`` или ``address_id`` — это одна и та же ссылка.
+    :return: (id записи или "", адрес строкой).
+    """
+    address_text = text(address)
+    if not address_text:
+        return "", ""
+
+    wanted = _address_key(address_text)
+    records = [item for item in directory or () if isinstance(item, Mapping)]
+
+    record_id = record_id if not is_empty(record_id) else ""
+    if record_id != "":
+        for record in records:
+            if text(_record_id(record)) != text(record_id):
+                continue
+            if _address_key(record.get("address")) == wanted:
+                return record_id, address_text
+
+    for record in records:
+        if _address_key(record.get("address")) == wanted:
+            found = _record_id(record)
+            if not is_empty(found):
+                return found, address_text
+
+    return record_id, address_text
 
 
 # ─────────────────────────────────────────────────────────────
@@ -596,21 +750,79 @@ def _keep_target_carrier(plan: MirrorPlan, target_window: Any) -> None:
     )
 
 
-def _vehicle_rows(vehicles: Any, keys: Iterable[str]) -> List[Dict[str, str]]:
+def _field_pairs(keys: Any) -> Tuple[Tuple[str, str], ...]:
+    """
+    Пары «ключ источника → ключ цели» из описания полей.
+
+    Карта цели называет поля либо перечнем одинаковых имён
+    (``("brand_model", "vin")``), либо отображением, когда имена расходятся
+    (``{"loading_address": "loading_point"}``). Обе формы допустимы: вторая
+    нужна, чтобы поле источника и колонка цели назывались по-своему.
+    """
+    if isinstance(keys, Mapping):
+        return tuple(
+            (text(source), text(target)) for source, target in keys.items()
+            if text(source) and text(target)
+        )
+    return tuple((text(key), text(key)) for key in keys or () if text(key))
+
+
+def _vehicle_rows(vehicles: Any, keys: Any, *,
+                  identifiers: Iterable[Tuple[str, str]] = (),
+                  limit: Optional[int] = None) -> List[Dict[str, Any]]:
     """
     Машины источника строками целевой вкладки.
 
     Берутся только перечисленные ключи: у вкладки Экспедиторства машина
     богаче (госномер, год, цвет, тип, привязка к точкам), а в таблице
-    груза цели есть только марка/модель и VIN.
+    груза цели есть марка/модель, VIN, точки и масса. Пустые поля в строку
+    НЕ попадают: машина без точек и массы выглядит в плане ровно так же,
+    как до появления этих колонок. Пустые строки (нет ни одного значения)
+    отбрасываются, лишние — сверх ``limit``.
+
+    :param vehicles: список машин источника (словари).
+    :param keys: перечень полей или отображение {ключ источника: ключ цели}.
+        Значения всегда приводятся к строке: это текстовые поля документа.
+    :param identifiers: пары (ключ источника, ключ цели) для ССЫЛОК на
+        записи справочников (id точек). Ссылки копируются как есть — это
+        числа, и приводить их к строке значило бы терять тип.
+    :param limit: сколько строк переносить (None — без предела). В бланк
+        целевого типа помещается ограниченное число машин: лишние
+        отбрасываются с записью в лог, а не молча.
     """
-    rows: List[Dict[str, str]] = []
+    pairs = _field_pairs(keys)
+    links = tuple((text(source), text(target))
+                  for source, target in identifiers or () if source and target)
+
+    rows: List[Dict[str, Any]] = []
+    dropped = 0
     for vehicle in (vehicles if isinstance(vehicles, (list, tuple)) else []):
         if not isinstance(vehicle, Mapping):
             continue
-        row = {key: text(vehicle.get(key)) for key in keys}
-        if any(row.values()):
-            rows.append(row)
+
+        row: Dict[str, Any] = {}
+        for source, target in pairs:
+            value = text(vehicle.get(source))
+            if value:
+                row[target] = value
+        if not row:
+            continue
+
+        for source, target in links:
+            value = vehicle.get(source)
+            if not is_empty(value):
+                row[target] = value
+
+        if limit is not None and len(rows) >= int(limit):
+            dropped += 1
+            continue
+        rows.append(row)
+
+    if dropped:
+        logger.info(
+            "Зеркало: машин в источнике больше предела (%s) — лишние %s "
+            "не переносятся", limit, dropped,
+        )
     return rows
 
 
@@ -690,6 +902,11 @@ def collect_conflicts(target_window: Any, plan: MirrorPlan,
     можно молча. Поля, которых в данных вкладки нет вовсе, пропускаются:
     раскладывать их некуда, и предупреждать о них не о чем.
 
+    Поле-список строк (машины, профиль с ``row_key``) сравнивается
+    ПОСТРОЧНО: изменённая или удалённая строка даёт свой конфликт с парой
+    «было / стало» именно этой строки. Добавленные строки конфликтом не
+    считаются: они ничего не затирают, а цель дополняет ими список сама.
+
     :param baseline: снимок данных вкладок сразу после открытия окна
         (заводские значения формы: сегодняшняя дата, имя заказчика).
         Значение, совпадающее со снимком, оператор не вводил — конфликтом
@@ -737,6 +954,16 @@ def collect_conflicts(target_window: Any, plan: MirrorPlan,
                     "Зеркало: %s.%s совпадает со значением по умолчанию — "
                     "конфликтом не считается", tab_key, name,
                 )
+                continue
+
+            if profile.row_key and _as_rows(old_value) and _as_rows(new_value):
+                # Список строк (машины): конфликт — это КАЖДАЯ изменённая
+                # или удалённая строка, а не «список стал другим списком».
+                # Чистое добавление ничего в цели не затирает и конфликтом
+                # не считается: цель дополняет список сама.
+                for old_row, new_row in profile.row_changes(
+                        old_value, new_value):
+                    conflicts.append((tab_key, name, old_row, new_row))
                 continue
 
             if profile.signature(old_value) != profile.signature(new_value):
@@ -820,6 +1047,7 @@ __all__ = [
     "SOURCE_SECTIONS",
     "MirrorPlan",
     "FieldProfile",
+    "address_link",
     "carrier_id",
     "collect_source",
     "collect_conflicts",

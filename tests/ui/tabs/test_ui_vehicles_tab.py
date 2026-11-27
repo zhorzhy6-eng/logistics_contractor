@@ -37,8 +37,8 @@ from ui.tabs.vehicles_tab import (  # noqa: E402
     WIDTHS_STORAGE_KEY, VehiclesTab,
 )
 from ui.widgets.columns import (  # noqa: E402
-    FIELD_BRAND, FIELD_COLOR, FIELD_PLATE, FIELD_TYPE, FIELD_VIN, FIELD_YEAR,
-    VEHICLE_COLUMNS,
+    FIELD_BRAND, FIELD_COLOR, FIELD_MASS, FIELD_PLATE, FIELD_TYPE, FIELD_VIN,
+    FIELD_YEAR, VEHICLE_COLUMNS,
 )
 from ui.widgets.table_helpers import (  # noqa: E402
     WARNING_TOOLTIP_PREFIX, _TOOLTIPS_FLAG, apply_column_checks,
@@ -79,13 +79,14 @@ def visible_headers(tab: VehiclesTab) -> list:
 # ─────────────────────────────────────────────────────────────
 
 def test_vehicles_has_no_plate_color_year_columns(tab):
-    """Госномер, цвет и год выпуска из шапки убраны."""
+    """Госномер, цвет и год выпуска из шапки убраны; масса — на месте."""
     headers = visible_headers(tab)
 
     for title in REMOVED_HEADERS:
         assert title not in headers, f"колонка «{title}» осталась в таблице"
 
-    assert headers == ["VIN-код", "Марка/Модель", "Тип ТС", "Погрузка", "Выгрузка"]
+    assert headers == ["VIN-код", "Марка/Модель", "Тип ТС", "Погрузка",
+                       "Выгрузка", "Масса"]
 
 
 def test_vehicles_data_has_no_plate_color_year(tab):
@@ -106,7 +107,7 @@ def test_removed_columns_are_hidden_not_deleted(tab):
     Прятать, а не удалять, нужно из-за делегатов, выпадающих списков и
     сохранённой раскладки: удаление сдвинуло бы все номера колонок.
     """
-    assert tab.table.columnCount() == len(VEHICLE_COLUMNS) == 8
+    assert tab.table.columnCount() == len(VEHICLE_COLUMNS) == 9
     assert hidden_column_keys(tab.table) == list(DEFAULT_HIDDEN)
     assert tab.table.isColumnHidden(tab.COL_YEAR) is True
     assert tab.table.isColumnHidden(tab.COL_VIN) is False
@@ -272,7 +273,7 @@ def test_hide_column_removes_from_view(tab):
     apply_column_checks(tab.table, {FIELD_COLOR: False})  # снова скрыли
     assert "Цвет" not in visible_headers(tab)
     assert FIELD_COLOR in hidden_column_keys(tab.table)
-    assert tab.table.columnCount() == 8, "колонка удалена, а не скрыта"
+    assert tab.table.columnCount() == 9, "колонка удалена, а не скрыта"
 
 
 def test_hidden_column_data_still_available(tab):
@@ -396,6 +397,7 @@ def test_visible_column_keys_reports_view(tab):
     """Список видимых ключей совпадает с шапкой таблицы."""
     assert visible_column_keys(tab.table) == [
         FIELD_VIN, FIELD_BRAND, FIELD_TYPE, "loading_index", "unloading_index",
+        FIELD_MASS,
     ]
 
 

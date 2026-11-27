@@ -95,7 +95,14 @@ REQUIRED_GROUPS = {
 #: добавлен `tests/ui/main_window/test_contract_pair_price_terms.py`
 #: (значения по умолчанию из Экспедиторства, передача формы и НДС в цель,
 #: `apply_price_amount` с тремя полями).
-EXPECTED_FILES = {"unit": 75, "integration": 26, "ui": 73}
+#: unit 75 → 76 и ui 73 → 74 в шаге «зеркало перевозимых автомобилей» 27.11.2026 —
+#: добавлены `tests/unit/core/test_mirror_vehicles.py` (поля строки машины,
+#: ключ строки VIN, построчные конфликты, ссылки на справочник адресов) и
+#: `tests/ui/tabs/test_ui_vehicles_mass_points.py` (колонка «Масса», адрес и
+#: id записи справочника в строке машины). Тесты вкладки «Условия договора»
+#: (ссылка точки на справочник) и базового окна (раскладка списков строк)
+#: дописаны в существующие файлы — число файлов от них не изменилось.
+EXPECTED_FILES = {"unit": 76, "integration": 26, "ui": 74}
 
 #: Файлы, которым положено остаться в корне tests/.
 ROOT_KEEP = {"conftest.py", "test_tests_layout.py"}
@@ -242,9 +249,9 @@ def test_layer_file_count_matches_map(layer):
 
 
 def test_total_file_count():
-    """Всего тестовых файлов — 174 (без test_tests_layout.py)."""
+    """Всего тестовых файлов — 176 (без test_tests_layout.py)."""
     found = [p for p in all_test_files() if p.name != "test_tests_layout.py"]
-    assert len(found) == 174, f"тестовых файлов {len(found)}, ожидается 174"
+    assert len(found) == 176, f"тестовых файлов {len(found)}, ожидается 176"
 
 
 def test_no_test_module_name_collision():

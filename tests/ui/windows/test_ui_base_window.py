@@ -15,10 +15,11 @@ import os
 os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 
 import pytest  # noqa: E402
-from PyQt5.QtWidgets import QApplication, QMessageBox  # noqa: E402
+from PyQt5.QtWidgets import QApplication, QMessageBox, QWidget  # noqa: E402
 
 import ui.windows.base_window as base_window_module  # noqa: E402
 from core.contracts.picker_order import picker_items, picker_title  # noqa: E402
+from core.mirror import MirrorPlan  # noqa: E402
 from ui.windows.base_window import BaseContractWindow  # noqa: E402
 
 #: Ключ типа для окна-двойника. Клиентский тип берётся, только если он есть
@@ -267,3 +268,168 @@ def test_unknown_contract_type_does_not_break_window(qt_app, messages):
         assert win.tabs.count() == 0
     finally:
         win.force_close()
+
+
+# ─────────────────────────────────────────────────────────────
+# Зеркало машин: список строк раскладывается через fill_mirror_data
+# ─────────────────────────────────────────────────────────────
+
+class _RowsTab(QWidget):
+    """Заглушка вкладки, которая умеет ДОПОЛНЯТЬ строки по ключу."""
+
+    def __init__(self):
+        super().__init__()
+        self.data = {"vehicles": []}
+        self.calls = []
+
+    def get_data(self):
+        return {"vehicles": [dict(row) for row in self.data.get("vehicles") or []]}
+
+    def fill_data(self, payload):
+        self.calls.append(("fill_data", dict(payload)))
+        self.data = dict(payload)
+
+    def fill_mirror_data(self, payload, *, overwrite=True):
+        self.calls.append(("fill_mirror_data", dict(payload), overwrite))
+        rows = list(self.data.get("vehicles") or [])
+        if overwrite:
+            rows = list(payload.get("vehicles") or [])
+        else:
+            known = {row.get("vin") for row in rows}
+            rows += [
+                row for row in payload.get("vehicles") or []
+                if row.get("vin") not in known
+            ]
+        self.data = {"vehicles": rows}
+
+
+class _PlainTab(QWidget):
+    """Заглушка вкладки без fill_mirror_data: обычный fill_data."""
+
+    def __init__(self):
+        super().__init__()
+        self.data: dict = {}
+        self.calls = []
+
+    def get_data(self):
+        return dict(self.data)
+
+    def fill_data(self, payload):
+        self.calls.append(dict(payload))
+        self.data.update(payload)
+
+
+class _RowWindow(BaseContractWindow):
+    """Окно-цель с одной вкладкой-списком строк."""
+
+    CONTRACT_TYPE = DEMO_TYPE
+    WINDOW_TITLE = "Тестовое окно (строки)"
+    TAB_CONFIGS = [("Груз", "contract.svg")]
+    _TAB_KEYS = ("cargo_tab",)
+
+    def __init__(self):
+        self._tab = _RowsTab()
+        super().__init__()
+
+    def _make_tab(self, title, icon_key):
+        return self._tab
+
+
+class _PlainWindow(BaseContractWindow):
+    """Окно-цель с обычной вкладкой (без построчного слияния)."""
+
+    CONTRACT_TYPE = DEMO_TYPE
+    WINDOW_TITLE = "Тестовое окно (поля)"
+    TAB_CONFIGS = [("Заказчик", "customer.svg")]
+    _TAB_KEYS = ("customer_tab",)
+
+    def __init__(self, data=None):
+        self._tab = _PlainTab()
+        self._tab.data = dict(data or {})
+        super().__init__()
+
+    def _make_tab(self, title, icon_key):
+        return self._tab
+
+
+def _rows_plan(rows):
+    return MirrorPlan(tabs={"cargo_tab": {"vehicles": [dict(row) for row in rows]}})
+
+
+def test_mirror_uses_fill_mirror_data_for_row_lists(qt_app, messages):
+    """Вкладка со списком строк получает кусок плана своим методом."""
+    win = _RowWindow()
+    try:
+        win.apply_mirror_plan(_rows_plan([{"vin": "V1"}]), overwrite_existing=False)
+
+        assert win._tab.calls == [
+            ("fill_mirror_data", {"vehicles": [{"vin": "V1"}]}, False)
+        ]
+        assert win._tab.data == {"vehicles": [{"vin": "V1"}]}
+    finally:
+        win.force_close()
+
+
+def test_filled_row_list_is_not_dropped_in_keep_mode(qt_app, messages):
+    """
+    В режиме «не перезаписывать» список строк не выбрасывается целиком.
+
+    Поле «vehicles» целиком непустое, но вкладка умеет дополнить список:
+    ей отдаются все строки плана, иначе новая машина не появилась бы.
+    """
+    win = _RowWindow()
+    win._tab.data = {"vehicles": [{"vin": "OLD"}]}
+    try:
+        win.apply_mirror_plan(
+            _rows_plan([{"vin": "OLD"}, {"vin": "NEW"}]), overwrite_existing=False
+        )
+
+        _, payload, overwrite = win._tab.calls[0]
+        assert overwrite is False
+        assert [row["vin"] for row in payload["vehicles"]] == ["OLD", "NEW"]
+        assert [row["vin"] for row in win._tab.data["vehicles"]] == ["OLD", "NEW"]
+    finally:
+        win.force_close()
+
+
+def test_plain_tab_in_keep_mode_gets_only_empty_fields(qt_app, messages):
+    """Обычная вкладка в режиме «не перезаписывать» сохраняет заполненное."""
+    win = _PlainWindow({"number": "СТАРЫЙ"})
+    try:
+        plan = MirrorPlan(tabs={"customer_tab": {
+            "number": "НОВЫЙ", "date": "2026-09-23",
+        }})
+
+        win.apply_mirror_plan(plan, overwrite_existing=False)
+
+        assert win._tab.calls == [{"date": "2026-09-23"}]
+    finally:
+        win.force_close()
+
+
+def test_row_conflict_values_are_rendered_with_titles(window):
+    """Строка машины в диалоге печатается подписями, а не английскими ключами."""
+    text = window._mirror_value_text(
+        {"brand_model": "JETOUR T2", "vin": "EC3TEUMB0T0002608",
+         "loading_point": "", "mass": "1500"}
+    )
+
+    assert "VIN: EC3TEUMB0T0002608" in text
+    assert "Масса: 1500" in text
+    assert "loading_point" not in text          # пустое поле не печатается
+    assert window._mirror_field_title("mass") == "Масса"
+
+
+def test_row_conflict_dialog_names_tab_and_vehicle(window):
+    """Диалог конфликтов показывает «было / стало» конкретной машины."""
+    rendered = window._format_mirror_conflicts([
+        (
+            "cargo_tab", "vehicles",
+            {"brand_model": "JETOUR T2", "vin": "EC3TEUMB0T0002608", "mass": "1500"},
+            {"brand_model": "JETOUR T2", "vin": "EC3TEUMB0T0002608", "mass": "1600"},
+        ),
+    ])
+
+    assert "Перевозимые ТС" in rendered
+    assert "Масса: 1500" in rendered
+    assert "Масса: 1600" in rendered

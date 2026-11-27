@@ -31,7 +31,7 @@ from PyQt5.QtWidgets import (
     QMessageBox, QTableWidget, QTableWidgetItem,
     QAbstractItemView,
 )
-from PyQt5.QtCore import QDate, QTime, QTimer, pyqtSignal
+from PyQt5.QtCore import QDate, QTime, QTimer, Qt, pyqtSignal
 
 from core.vat import (
     DEFAULT_ENTITY_TYPE, DEFAULT_VAT_RATE, ENTITY_TYPES, VAT_RATES,
@@ -466,18 +466,36 @@ class ContractTab(TabMixin, QWidget):
     # ─────────────────────────────────────────────────────────
 
     def _init_loading_row(self, row: int, address: str = "", date_str: str = "",
-                          time_str: str = "", name: str = "") -> None:
+                          time_str: str = "", name: str = "",
+                          address_id: Any = None) -> None:
         self.loadings_table.setItem(row, COL_NAME, QTableWidgetItem(name))
-        self.loadings_table.setItem(row, COL_ADDRESS, QTableWidgetItem(address))
+        self._set_address_cell(self.loadings_table, row, address, address_id)
         self.loadings_table.setItem(row, COL_DATE, QTableWidgetItem(date_str))
         self.loadings_table.setItem(row, COL_TIME, QTableWidgetItem(time_str))
 
     def _init_unloading_row(self, row: int, address: str = "", date_str: str = "",
-                            time_str: str = "", name: str = "") -> None:
+                            time_str: str = "", name: str = "",
+                            address_id: Any = None) -> None:
         self.unloadings_table.setItem(row, COL_NAME, QTableWidgetItem(name))
-        self.unloadings_table.setItem(row, COL_ADDRESS, QTableWidgetItem(address))
+        self._set_address_cell(self.unloadings_table, row, address, address_id)
         self.unloadings_table.setItem(row, COL_DATE, QTableWidgetItem(date_str))
         self.unloadings_table.setItem(row, COL_TIME, QTableWidgetItem(time_str))
+
+    @staticmethod
+    def _set_address_cell(table: QTableWidget, row: int, address: str,
+                          address_id: Any = None) -> None:
+        """
+        Ячейка адреса точки + скрытая ссылка на запись справочника.
+
+        Ссылка (id записи) живёт в данных ячейки (``Qt.UserRole``) и в текст
+        не попадает: оператору она не нужна, а зеркалу машин нужна — по ней
+        оно переносит точку как ссылку, а не как строку. Пустая ссылка —
+        точка введена вручную или пришла из старой записи.
+        """
+        item = QTableWidgetItem(address)
+        if address_id not in (None, ""):
+            item.setData(Qt.UserRole, address_id)
+        table.setItem(row, COL_ADDRESS, item)
 
     # ─────────────────────────────────────────────────────────
     # Сигналы при изменении таблиц
@@ -501,6 +519,17 @@ class ContractTab(TabMixin, QWidget):
             return
 
         if item.column() == COL_ADDRESS:
+            # Адрес правит оператор — ссылка на запись справочника устарела:
+            # это уже другой адрес, и зеркало не должно выдавать его за
+            # запись, выбранную из справочника. Снимаем скрытые данные
+            # ячейки (без сигналов: правка данных не должна запускать
+            # обработчик второй раз).
+            if item.data(Qt.UserRole) is not None:
+                table.blockSignals(True)
+                try:
+                    item.setData(Qt.UserRole, None)
+                finally:
+                    table.blockSignals(False)
             self._salon_cell = (table, item.row())
             self._salon_timer.start()
 
@@ -591,11 +620,11 @@ class ContractTab(TabMixin, QWidget):
     # Публичные методы для получения актуальных списков
     # ─────────────────────────────────────────────────────────
 
-    def get_loadings(self) -> List[Dict[str, str]]:
+    def get_loadings(self) -> List[Dict[str, Any]]:
         """Возвращает список погрузок (только заполненные адреса)."""
         return self._read_table(self.loadings_table)
 
-    def get_unloadings(self) -> List[Dict[str, str]]:
+    def get_unloadings(self) -> List[Dict[str, Any]]:
         """Возвращает список выгрузок (только заполненные адреса)."""
         return self._read_table(self.unloadings_table)
 
@@ -784,7 +813,11 @@ class ContractTab(TabMixin, QWidget):
             # ── Блокируем сигналы, чтобы не было лишних emit-ов и поиска ──
             table.blockSignals(True)
             table.setItem(row, COL_NAME, QTableWidgetItem(selected.get("salon_name", "")))
-            table.setItem(row, COL_ADDRESS, QTableWidgetItem(selected.get("address", "")))
+            # Ссылка на запись справочника едет вместе с адресом: её читает
+            # строка машины, когда зеркало переносит точку в цель.
+            self._set_address_cell(
+                table, row, selected.get("address", ""), selected.get("id")
+            )
             table.setItem(row, COL_DATE, QTableWidgetItem(selected.get("date", "")))
             table.setItem(row, COL_TIME, QTableWidgetItem(selected.get("time_window", "")))
             table.blockSignals(False)
@@ -800,12 +833,15 @@ class ContractTab(TabMixin, QWidget):
     # Чтение таблиц
     # ─────────────────────────────────────────────────────────
 
-    def _read_table(self, table: QTableWidget) -> List[Dict[str, str]]:
+    def _read_table(self, table: QTableWidget) -> List[Dict[str, Any]]:
         """
         Строки таблицы точками маршрута.
 
         Наименование салона уходит ключом `name` (как его ждёт генератор);
-        строка без адреса точкой не считается — она пустая.
+        строка без адреса точкой не считается — она пустая. У точки,
+        выбранной из справочника, есть ключ `address_id` — ссылка на запись
+        справочника адресов. Ключа нет, если ссылки нет: старые вызовы и
+        точки, введённые руками, получают ровно тот же словарь, что раньше.
         """
         result = []
         for row in range(table.rowCount()):
@@ -814,13 +850,25 @@ class ContractTab(TabMixin, QWidget):
             date_str = self._get_cell(table, row, COL_DATE)
             time_str = self._get_cell(table, row, COL_TIME)
             if address.strip():
-                result.append({
+                point: Dict[str, Any] = {
                     "name": name.strip(),
                     "address": address.strip(),
                     "date": date_str.strip(),
                     "time_window": time_str.strip(),
-                })
+                }
+                record_id = self._get_address_link(table, row)
+                if record_id not in (None, ""):
+                    point["address_id"] = record_id
+                result.append(point)
         return result
+
+    @staticmethod
+    def _get_address_link(table: QTableWidget, row: int) -> Any:
+        """Ссылка на запись справочника у ячейки адреса (None — ссылки нет)."""
+        item = table.item(row, COL_ADDRESS)
+        if item is None:
+            return None
+        return item.data(Qt.UserRole)
 
     @staticmethod
     def _get_cell(table: QTableWidget, row: int, col: int) -> str:
@@ -831,7 +879,8 @@ class ContractTab(TabMixin, QWidget):
     # Заполнение таблиц
     # ─────────────────────────────────────────────────────────
 
-    def _fill_table(self, table: QTableWidget, items: List[Dict[str, str]], init_func) -> None:
+    def _fill_table(self, table: QTableWidget, items: List[Dict[str, Any]],
+                    init_func) -> None:
         table.blockSignals(True)
         table.setRowCount(0)
         if not items:
@@ -845,6 +894,7 @@ class ContractTab(TabMixin, QWidget):
                 item.get("date", ""),
                 item.get("time_window", ""),
                 self._point_name(item),
+                item.get("address_id"),
             )
         table.blockSignals(False)
 

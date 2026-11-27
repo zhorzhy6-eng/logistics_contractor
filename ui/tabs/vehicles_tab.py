@@ -9,9 +9,16 @@
   - Тип ТС             (обязательная)
   - Погрузка           (выпадающий список точек маршрута)
   - Выгрузка           (выпадающий список точек маршрута)
+  - Масса              (поле строки для зеркала, в бланк не печатается)
   - Госномер, Год выпуска, Цвет — необязательные: элементы справочной
     карточки машины, в бланк договора перевозки они не печатаются
     (см. `ui/widgets/columns.py::VEHICLE_COLUMNS`).
+
+Точка маршрута в строке машины — это не колонка, а ВЫБОР из списка точек
+вкладки «Условия договора». В данных строки она отдаётся тремя полями:
+номером пункта списка (``loading_index``), адресом (``loading_address``) и
+ссылкой на запись справочника адресов (``loading_address_id``) — адрес и
+ссылку переносит зеркало в клиентские типы (ШАГ «Зеркало машин»).
 
 ШАГ FIX-6 (часть B):
   * колонки «Госномер», «Цвет» и «Год выпуска» убраны из таблицы
@@ -45,7 +52,7 @@
 """
 
 import logging
-from typing import Any, Dict, List, Optional
+from typing import Any, Dict, List, Optional, Tuple
 
 from PyQt5.QtWidgets import (
     QWidget, QVBoxLayout, QHBoxLayout,
@@ -56,12 +63,14 @@ from PyQt5.QtCore import pyqtSignal
 
 from PyQt5.QtGui import QBrush
 
+from core.mirror import address_link
 from ui.tabs.base_tab import TabMixin
 from ui.widgets import RecognitionPanel
 from ui.widgets.columns import (
-    FIELD_BRAND, FIELD_COLOR, FIELD_LOADING, FIELD_PLATE, FIELD_TYPE,
-    FIELD_UNLOADING, FIELD_VIN, FIELD_YEAR,
-    VEHICLE_COLUMNS,
+    FIELD_BRAND, FIELD_COLOR, FIELD_LOADING, FIELD_LOADING_ADDRESS,
+    FIELD_LOADING_ADDRESS_ID, FIELD_MASS, FIELD_PLATE, FIELD_TYPE,
+    FIELD_UNLOADING, FIELD_UNLOADING_ADDRESS, FIELD_UNLOADING_ADDRESS_ID,
+    FIELD_VIN, FIELD_YEAR, VEHICLE_COLUMNS,
 )
 from ui.widgets.row_reorder import ReorderableTable, moved_row_index
 from ui.widgets.table_helpers import (
@@ -104,6 +113,7 @@ COLUMN_WIDTHS: Dict[str, int] = {
     FIELD_TYPE: 140,
     FIELD_LOADING: 250,
     FIELD_UNLOADING: 350,
+    FIELD_MASS: 100,
     FIELD_PLATE: 140,
     FIELD_YEAR: 100,
     FIELD_COLOR: 120,
@@ -116,6 +126,7 @@ COLUMN_MINIMUMS: Dict[str, int] = {
     FIELD_TYPE: 110,
     FIELD_LOADING: 160,
     FIELD_UNLOADING: 200,
+    FIELD_MASS: 80,
     FIELD_PLATE: 100,
     FIELD_YEAR: 80,
     FIELD_COLOR: 90,
@@ -168,6 +179,8 @@ class VehiclesTab(TabMixin, QWidget):
     COLUMN_SPECS = VEHICLE_COLUMNS
 
     # Колонки таблицы — номера внутренние, стабильные.
+    # Новые колонки добавляются В КОНЕЦ: номера существующих не меняются
+    # (иначе сдвинулись бы делегаты и сохранённая раскладка).
     COL_VIN = 0
     COL_BRAND = 1
     COL_TYPE = 2
@@ -176,6 +189,7 @@ class VehiclesTab(TabMixin, QWidget):
     COL_PLATE = 5
     COL_YEAR = 6
     COL_COLOR = 7
+    COL_MASS = 8
 
     #: Заголовки по номерам колонок.
     COLUMNS = [spec.title for spec in VEHICLE_COLUMNS]
@@ -190,6 +204,7 @@ class VehiclesTab(TabMixin, QWidget):
         FIELD_PLATE: COL_PLATE,
         FIELD_YEAR: COL_YEAR,
         FIELD_COLOR: COL_COLOR,
+        FIELD_MASS: COL_MASS,
     }
 
     def __init__(self):
@@ -537,54 +552,74 @@ class VehiclesTab(TabMixin, QWidget):
     # Синхронизация списков точек с contract_tab
     # ─────────────────────────────────────────────────────────
 
-    def update_loadings_list(self, loadings: List[Dict[str, str]]) -> None:
+    def update_loadings_list(self, loadings: List[Dict[str, Any]]) -> None:
         """
         Обновляет выпадающий список погрузок в каждой строке.
 
-        loadings — список словарей {'name', 'address', 'date', 'time_window'}.
-        Наименование салона необязательно (ШАГ FIX-2.5): точка, введённая
-        руками, приходит без него, и список выглядит как раньше.
+        loadings — список словарей {'name', 'address', 'date', 'time_window'}
+        (у точки, выбранной из справочника, есть ещё 'address_id' — ссылка
+        на запись справочника адресов). Наименование салона необязательно
+        (ШАГ FIX-2.5): точка, введённая руками, приходит без него, и список
+        выглядит как раньше.
+
+        Сама запись точки кладётся в пункт списка СКРЫТЫМИ данными
+        (``itemData``): по ней `get_data()` отдаёт адрес и ссылку на
+        справочник независимо от того, как подписан пункт.
         """
         self._loadings_points = loadings or []
         self._refresh_all_combos(
             self.COL_LOADING,
-            self._build_point_items(self._loadings_points, "Погрузка"),
+            self._build_point_entries(self._loadings_points, "Погрузка"),
         )
         logger.debug(f"Список погрузок обновлён: {len(self._loadings_points)} шт.")
 
-    def update_unloadings_list(self, unloadings: List[Dict[str, str]]) -> None:
+    def update_unloadings_list(self, unloadings: List[Dict[str, Any]]) -> None:
         """Обновляет выпадающий список выгрузок в каждой строке."""
         self._unloadings_points = unloadings or []
         self._refresh_all_combos(
             self.COL_UNLOADING,
-            self._build_point_items(self._unloadings_points, "Выгрузка"),
+            self._build_point_entries(self._unloadings_points, "Выгрузка"),
         )
         logger.debug(f"Список выгрузок обновлён: {len(self._unloadings_points)} шт.")
 
     @staticmethod
-    def _build_point_items(points: List[Dict[str, str]], title: str) -> List[str]:
+    def _build_point_entries(
+        points: List[Dict[str, Any]], title: str
+    ) -> List[Tuple[str, Dict[str, Any]]]:
         """
-        Строит список отображаемых строк для QComboBox.
-        Первый элемент — «— (все)», далее «Погрузка 1 (наименование, адрес)».
-        Наименование салона идёт первым — как в заголовке блока договора;
-        без него в скобках остаётся только адрес.
-        Адрес обрезается до 60 символов (было 40 — теперь длиннее, т.к. колонка шире).
+        Пункты выпадающего списка точек: [(подпись, запись точки)].
+
+        Первый пункт — «— (все)» с пустой записью, далее
+        «Погрузка 1 (наименование, адрес)». Наименование салона идёт первым —
+        как в заголовке блока договора; без него в скобках остаётся только
+        адрес. Адрес обрезается до 60 символов.
+
+        Запись точки едет в пункте скрытыми данными: по ней `get_data()`
+        берёт адрес и id записи справочника — сама подпись для этого
+        не годится (она обрезана и склеена для оператора).
         """
-        items = [NO_POINT]
-        for i, p in enumerate(points, 1):
+        entries: List[Tuple[str, Dict[str, Any]]] = [(NO_POINT, {})]
+        for i, p in enumerate(points or [], 1):
+            if not isinstance(p, dict):
+                continue
             address = (p.get("address") or "").strip()
             if len(address) > 60:
                 address = address[:60] + "…"
 
             name = (p.get("name") or p.get("salon_name") or "").strip()
             label = f"{name}, {address}" if name else address
-            items.append(f"{title} {i} ({label})")
-        return items
+            entries.append((f"{title} {i} ({label})", dict(p)))
+        return entries
 
-    def _refresh_all_combos(self, column: int, items: List[str]) -> None:
+    def _refresh_all_combos(self, column: int,
+                            entries: List[Tuple[str, Dict[str, Any]]]) -> None:
         """
         Обновляет все QComboBox в указанной колонке.
-        Сохраняет текущий выбор пользователя, если такой пункт ещё существует.
+
+        Сохраняет текущий выбор пользователя, если такой пункт ещё
+        существует. Записи точек переезжают вместе с пунктами: ссылка на
+        справочник адресов не теряется при обновлении списка (например,
+        когда оператор добавил новую погрузку).
         """
         for row in range(self.table.rowCount()):
             combo = self.table.cellWidget(row, column)
@@ -595,9 +630,10 @@ class VehiclesTab(TabMixin, QWidget):
 
             combo.blockSignals(True)
             combo.clear()
-            combo.addItems(items)
+            for label, point in entries:
+                combo.addItem(label, point)
 
-            if current_text in items:
+            if combo.findText(current_text) >= 0:
                 combo.setCurrentText(current_text)
             else:
                 combo.setCurrentIndex(0)
@@ -616,11 +652,45 @@ class VehiclesTab(TabMixin, QWidget):
             points = self._unloadings_points
             title = "Выгрузка"
 
-        items = self._build_point_items(points, title)
-
         combo = QComboBox()
-        combo.addItems(items)
+        for label, point in self._build_point_entries(points, title):
+            combo.addItem(label, point)
         return combo
+
+    def _point_data(self, row: int, field: str) -> Dict[str, Any]:
+        """
+        Выбранная точка строки — её запись из списка точек маршрута.
+
+        Запись лежит скрытыми данными пункта списка (``itemData``): так
+        адрес и ссылка на справочник не зависят от подписи пункта.
+        Пустой dict — точка не выбрана («— (все)») или список пуст.
+        """
+        index = self.COLUMN_INDEX.get(field)
+        if index is None:
+            return {}
+
+        combo = self.table.cellWidget(row, index)
+        if not isinstance(combo, QComboBox):
+            return {}
+
+        data = combo.currentData()
+        return dict(data) if isinstance(data, dict) else {}
+
+    def _point_link(self, row: int, field: str,
+                    points: List[Dict[str, Any]]) -> Tuple[Any, str]:
+        """
+        Ссылка на запись справочника и адрес выбранной точки: (id, адрес).
+
+        Ссылку и адрес считает правило ядра (`core.mirror.address_link`):
+        id переносится как есть, если запись с таким id и тем же адресом
+        есть в списке; точка без ссылки (введена вручную, старая запись)
+        сопоставляется по нормализованному адресу. Дублей в справочнике
+        не появляется — зеркало ничего в него не пишет.
+        """
+        point = self._point_data(row, field)
+        return address_link(
+            point.get("address_id"), point.get("address"), points
+        )
 
     @staticmethod
     def _make_type_combo(vehicle_type: str = "") -> QComboBox:
@@ -656,11 +726,18 @@ class VehiclesTab(TabMixin, QWidget):
         Заполняет строку таблицы значениями машины.
 
         Год выпуска НЕ подставляется по умолчанию (ШАГ FIX-6, часть C):
-        не пришёл в данных — поле пустое, в нём прочерк.
+        не пришёл в данных — поле пустое, в нём прочерк. Масса и адреса
+        точек тоже не выдумываются: нет значения — пустая ячейка.
+
+        Выбор точки в списках погрузки/выгрузки идёт по номеру пункта
+        (``loading_index``/``unloading_index``) — так строка машины
+        сохраняется и переносится распознаванием; адрес и ссылка на
+        справочник берутся у выбранного пункта в `get_data()`.
         """
         vehicle = vehicle or {}
 
-        for field in (FIELD_VIN, FIELD_BRAND, FIELD_PLATE, FIELD_COLOR):
+        for field in (FIELD_VIN, FIELD_BRAND, FIELD_PLATE, FIELD_COLOR,
+                      FIELD_MASS):
             index = self.COLUMN_INDEX[field]
             item = QTableWidgetItem(self._as_text(vehicle.get(field)))
             self.table.setItem(row, index, item)
@@ -736,11 +813,11 @@ class VehiclesTab(TabMixin, QWidget):
             self._drop_row_memory(current_row)
             self._refresh_all_combos(
                 self.COL_LOADING,
-                self._build_point_items(self._loadings_points, "Погрузка"),
+                self._build_point_entries(self._loadings_points, "Погрузка"),
             )
             self._refresh_all_combos(
                 self.COL_UNLOADING,
-                self._build_point_items(self._unloadings_points, "Выгрузка"),
+                self._build_point_entries(self._unloadings_points, "Выгрузка"),
             )
             self.refresh_vin_warnings()
             logger.info(f"ТС удалено: строка {current_row}")
@@ -756,10 +833,23 @@ class VehiclesTab(TabMixin, QWidget):
         Читаются ВСЕ поля строки, включая скрытые колонки: состав колонок —
         это то, что оператор видит, а не то, что попадает в данные. Год и
         цвет не подставляются по умолчанию: нет значения — пусто.
+
+        Точка маршрута отдаётся ТРЕМЯ полями: номер пункта списка (как
+        раньше, для старых вызовов), её адрес и ссылка на запись справочника
+        адресов (``loading_address`` / ``loading_address_id``). Адрес и
+        ссылка — то, что переносит зеркало: у целевого окна нет списка
+        погрузок источника, и номер пункта ему ничего не говорит.
         """
         vehicles = []
         for row in range(self.table.rowCount()):
             self._remember_row(row)
+
+            loading_id, loading_address = self._point_link(
+                row, FIELD_LOADING, self._loadings_points
+            )
+            unloading_id, unloading_address = self._point_link(
+                row, FIELD_UNLOADING, self._unloadings_points
+            )
 
             vehicle = {
                 FIELD_VIN: self._cell_text(row, FIELD_VIN),
@@ -768,8 +858,13 @@ class VehiclesTab(TabMixin, QWidget):
                 FIELD_YEAR: self._year_value(row),
                 FIELD_COLOR: self._cell_text(row, FIELD_COLOR),
                 FIELD_TYPE: self._combo_value(row, FIELD_TYPE),
+                FIELD_MASS: self._cell_text(row, FIELD_MASS),
                 FIELD_LOADING: self._point_index(row, FIELD_LOADING),
                 FIELD_UNLOADING: self._point_index(row, FIELD_UNLOADING),
+                FIELD_LOADING_ADDRESS: loading_address,
+                FIELD_UNLOADING_ADDRESS: unloading_address,
+                FIELD_LOADING_ADDRESS_ID: loading_id,
+                FIELD_UNLOADING_ADDRESS_ID: unloading_id,
             }
 
             if self._is_filled(vehicle):
@@ -783,9 +878,10 @@ class VehiclesTab(TabMixin, QWidget):
         Строка таблицы считается заполненной, если в ней есть хоть что-то.
 
         Раньше проверялись только VIN, марка и госномер: строка с одним
-        годом или типом ТС молча не попадала в данные.
+        годом, типом ТС или массой молча не попадала в данные.
         """
-        for field in (FIELD_VIN, FIELD_BRAND, FIELD_PLATE, FIELD_COLOR, FIELD_TYPE):
+        for field in (FIELD_VIN, FIELD_BRAND, FIELD_PLATE, FIELD_COLOR,
+                      FIELD_TYPE, FIELD_MASS):
             if str(vehicle.get(field) or "").strip():
                 return True
         return bool(vehicle.get(FIELD_YEAR))

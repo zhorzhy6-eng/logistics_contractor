@@ -68,7 +68,9 @@ MIRROR_BUTTON_TITLE = "Отзеркалить из Экспедиторства"
 SOURCE_WINDOW_TITLE = "Генератор договоров перевозки"
 
 #: Подписи полей плана для диалога конфликтов. Ключи — те же, что несёт
-#: core/mirror.py; незнакомые поля печатаются своим ключом.
+#: core/mirror.py; незнакомые поля печатаются своим ключом. Здесь же поля
+#: СТРОКИ машины: построчный конфликт показывает пару «было / стало» именно
+#: этой машины, и в диалоге нужны подписи, а не английские ключи.
 MIRROR_FIELD_TITLES: Dict[str, str] = {
     "number": "Номер",
     "date": "Дата",
@@ -81,6 +83,11 @@ MIRROR_FIELD_TITLES: Dict[str, str] = {
     "loading_addresses": "Адреса погрузки",
     "consignees": "Грузополучатели",
     "vehicles": "Перевозимые ТС",
+    "brand_model": "Марка/модель",
+    "vin": "VIN",
+    "loading_point": "Точка погрузки",
+    "unloading_point": "Точка выгрузки",
+    "mass": "Масса",
     "full_name": "ФИО водителя",
     "birth_date": "Дата рождения",
     "tractor_brand": "Марка тягача",
@@ -97,6 +104,18 @@ MIRROR_FIELD_TITLES: Dict[str, str] = {
 #: в тестах окна создаются и закрываются пачками, и по закрытии ссылка
 #: должна исчезнуть сама, без «уборки» из окна-цели.
 _SOURCE_WINDOWS: List["weakref.ref"] = []
+
+
+def _field_title(field: str) -> str:
+    """Подпись поля плана по ключу (незнакомое печатается своим ключом)."""
+    return MIRROR_FIELD_TITLES.get(str(field), str(field))
+
+
+def _shorten(rendered: str, limit: int) -> str:
+    """Строка для диалога: короче предела — как есть, длиннее — с многоточием."""
+    if len(rendered) <= limit:
+        return rendered
+    return rendered[:limit - 1] + "…"
 
 
 def register_source_window(window: Any) -> None:
@@ -622,17 +641,28 @@ class BaseContractWindow(DiagnosticsMenuMixin, QMainWindow):
         небольшая карта переводит частые поля, остальные печатаются как есть
         (ключ понятен и в диалоге, и в отчёте).
         """
-        return MIRROR_FIELD_TITLES.get(field, field)
+        return _field_title(field)
 
     @staticmethod
     def _mirror_value_text(value: Any, limit: int = 60) -> str:
-        """Значение для диалога: списки — по количеству, строки — обрезкой."""
+        """
+        Значение для диалога: списки — по количеству, строки — обрезкой.
+
+        Словарь — это ОДНА СТРОКА списка (построчный конфликт машины):
+        печатаются только заполненные поля с подписями, чтобы оператор
+        увидел, какая именно машина и что в ней меняется. Обрезается не вся
+        строка, а длина каждого поля: иначе масса в её конце была бы скрыта
+        многоточием, и оператор не увидел бы, ЧТО меняется.
+        """
         if isinstance(value, (list, tuple)):
             return f"{len(value)} записей"
-        rendered = text(value)
-        if not rendered:
-            return "—"
-        return rendered if len(rendered) <= limit else rendered[:limit - 1] + "…"
+        if isinstance(value, dict):
+            parts = [
+                f"{_field_title(key)}: {_shorten(text(item), limit)}"
+                for key, item in value.items() if text(item)
+            ]
+            return " · ".join(parts) if parts else "—"
+        return _shorten(text(value), limit) or "—"
 
     def _apply_mirror_plan(self, plan: MirrorPlan,
                            overwrite_existing: bool) -> None:
@@ -643,6 +673,12 @@ class BaseContractWindow(DiagnosticsMenuMixin, QMainWindow):
         (core/mirror.py), а раскладка — это вызов fill_data() у вкладки.
         В режиме «не перезаписывать» из куска убираются поля, которые в цели
         уже заполнены, — тогда заполненное остаётся как есть.
+
+        Исключение — вкладка, у которой есть метод ``fill_mirror_data``: она
+        умеет ДОПОЛНЯТЬ список строк по ключу строки (VIN). Такой вкладке
+        отдаётся весь кусок плана вместе с решением «перезаписывать или
+        нет»: иначе список машин нельзя было бы дополнить новой строкой,
+        не затерев уже заполненные (поле «vehicles» целиком непустое).
         """
         for tab_key, data in plan.tabs.items():
             tab = self._tab_by_key(tab_key)
@@ -653,6 +689,11 @@ class BaseContractWindow(DiagnosticsMenuMixin, QMainWindow):
                 continue
 
             payload = dict(data)
+            merger = getattr(tab, "fill_mirror_data", None)
+            if callable(merger):
+                merger(payload, overwrite=overwrite_existing)
+                continue
+
             if not overwrite_existing:
                 current = self._tab_data(tab)
                 payload = {

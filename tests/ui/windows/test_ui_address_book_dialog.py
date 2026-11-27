@@ -248,7 +248,7 @@ def test_search_by_code_and_name(qt_app, isolated_db):
 
 def test_pick_returns_salon_name_and_address(qt_app, isolated_db):
     """Выбор записи отдаёт и «Юр. Лицо», и «Адрес доставки»."""
-    save_address(
+    record_id = save_address(
         "unloading", SALON_ROW[4],
         salon_name=SALON_ROW[2], salon_code=SALON_ROW[0],
         salon_inn=SALON_ROW[1], salon_city=SALON_ROW[3],
@@ -260,6 +260,9 @@ def test_pick_returns_salon_name_and_address(qt_app, isolated_db):
 
     assert dialog.result() == QDialog.Accepted
     assert dialog.selected_address == {
+        # id записи — ссылка на справочник: её хранит строка точки и переносит
+        # зеркало машин (ШАГ «Зеркало перевозимых автомобилей»).
+        "id": record_id,
         "address": SALON_ROW[4],
         "date": "",
         "time_window": "",

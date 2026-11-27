@@ -768,3 +768,81 @@ def test_no_radio_buttons_left_in_price_block(tab):
     )
 
     assert group.findChildren(QRadioButton) == []
+
+
+# ─────────────────────────────────────────────────────────────
+# Ссылка точки на запись справочника адресов (ШАГ «Зеркало машин»)
+# ─────────────────────────────────────────────────────────────
+
+def test_book_address_carries_record_id(tab, monkeypatch):
+    """
+    Адрес из справочника несёт id записи — по нему зеркало переносит точку.
+
+    Оператору ссылка не видна (в тексте её нет), а строке машины она нужна:
+    с ней цель зеркала смотрит на ту же запись справочника, а не на похожую
+    строку.
+    """
+    _FakeBookDialog.selected = {
+        "id": 42,
+        "salon_name": SALON_NAME,
+        "address": SALON_ADDRESS,
+        "date": "05.10.2026",
+        "time_window": "09:00-18:00",
+    }
+    monkeypatch.setattr(tab_module, "AddressBookDialog", _FakeBookDialog)
+
+    tab._on_open_book("unloading")
+
+    unloadings = tab.get_unloadings()
+
+    assert unloadings[0]["address_id"] == 42
+    assert unloadings[0]["address"] == SALON_ADDRESS
+    # В тексте ячейки ссылки нет — только адрес.
+    assert tab.unloadings_table.item(0, COL_ADDRESS).text() == SALON_ADDRESS
+
+
+def test_manual_address_edit_drops_record_id(tab, monkeypatch):
+    """
+    Адрес поправили руками — ссылка на запись справочника снимается.
+
+    Иначе зеркало выдало бы новый адрес за запись, выбранную из справочника.
+    """
+    _FakeBookDialog.selected = {
+        "id": 42,
+        "salon_name": SALON_NAME,
+        "address": SALON_ADDRESS,
+        "date": "",
+        "time_window": "",
+    }
+    monkeypatch.setattr(tab_module, "AddressBookDialog", _FakeBookDialog)
+    tab._on_open_book("unloading")
+
+    table = tab.unloadings_table
+    table.item(0, COL_ADDRESS).setText("г. Москва, ул. Новая, д. 1")
+
+    point = tab.get_unloadings()[0]
+
+    assert point["address"] == "г. Москва, ул. Новая, д. 1"
+    assert "address_id" not in point
+
+
+def test_manual_point_has_no_record_id(tab):
+    """Точка, введённая руками, отдаётся ровно прежними четырьмя ключами."""
+    _fill_address(tab, tab.loadings_table, 0, "г. Москва, ул. Складская, д. 7")
+
+    point = tab.get_loadings()[0]
+
+    assert set(point) == {"name", "address", "date", "time_window"}
+
+
+def test_fill_data_restores_record_id(tab):
+    """Заполнение формы точкой со ссылкой ссылку не теряет."""
+    tab.fill_data({"loadings": [{
+        "name": SALON_NAME,
+        "address": SALON_ADDRESS,
+        "date": "",
+        "time_window": "",
+        "address_id": 17,
+    }]})
+
+    assert tab.get_loadings()[0]["address_id"] == 17
