@@ -419,7 +419,28 @@ def _check_anonymization() -> CheckResult:
     if _natasha_pipeline() is not None:
         return OK, "модели Natasha и словарь морфологии загружены"
     status = FAIL if app_paths.is_frozen() else WARN
-    return status, "Natasha недоступна, обезличивание работает на регулярных выражениях"
+    problem = _anonymization_problem()
+    reason = "Natasha недоступна, обезличивание работает на регулярных выражениях"
+    return status, f"{reason}{problem}"
+
+
+def _anonymization_problem() -> str:
+    """
+    Причина, по которой Natasha не поднялась: тип и текст ошибки.
+
+    Приложение глушит её в журнал (слой необязательный), а самопроверке она
+    нужна: без текста «Natasha недоступна» не отличить отсутствующий словарь
+    морфологии от сломанного импорта, и сборку чинят по этой строке отчёта.
+    Текст ошибки — про пути и модули, персональных данных в нём нет.
+    """
+    try:
+        from natasha import MorphVocab, NewsEmbedding  # noqa: F401
+        MorphVocab()
+        NewsEmbedding()
+    except Exception as exc:  # noqa: BLE001 — проверка не должна падать
+        message = f" ({type(exc).__name__}: {exc})"
+        return message if len(message) <= 300 else message[:299] + "…)"
+    return ""
 
 
 #: Все проверки в порядке отчёта: (название, функция).

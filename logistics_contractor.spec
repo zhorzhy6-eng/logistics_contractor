@@ -36,7 +36,11 @@ PyInstaller 6 в режиме --onedir кладёт ресурсы в `<сбор
 import os
 from pathlib import Path
 
-from PyInstaller.utils.hooks import collect_data_files, collect_submodules
+from PyInstaller.utils.hooks import (
+    collect_data_files,
+    collect_submodules,
+    copy_metadata,
+)
 
 # ─────────────────────────────────────────────────────────────
 # Корни
@@ -141,9 +145,26 @@ if PRIVATE_ROOT.is_dir():
 else:
     print("[spec] приватной части нет — собираем только «Экспедиторство»:", PRIVATE_ROOT)
 
-# Модели Natasha нужны обезличивателю в EXE. Словарь и его метаданные
-# добавляет стандартный hook-pymorphy3.py.
+# Модели Natasha нужны обезличивателю в EXE.
 datas += collect_data_files("natasha")
+
+# Словарь морфологии — обязательная часть Natasha: без него MorphAnalyzer
+# падает при первом обращении, и обезличивание молча уходит на регулярные
+# выражения (самопроверка сборки это ловит строкой «Natasha недоступна»).
+# У pymorphy3 данные и метаданные кладёт стандартный hook-pymorphy3.py,
+# у pymorphy2 (natasha 1.6.0 из PyPI, которую ставит pip по умолчанию)
+# такого хука нет: pymorphy2 ищет словарь через entry points пакета
+# pymorphy2_dicts, то есть по его .dist-info. Поэтому собираем и ДАННЫЕ,
+# и МЕТАДАННЫЕ. Перебираем оба имени: чего в окружении нет, то просто не
+# добавится, и сборка не зависит от того, какой из двух пакетов стоит
+# (requirements.txt ставит форк + pymorphy3, а рабочее окружение может
+# остаться на pymorphy2).
+for _morph_dicts in ("pymorphy2_dicts_ru", "pymorphy3_dicts_ru"):
+    datas += collect_data_files(_morph_dicts)
+    try:
+        datas += copy_metadata(_morph_dicts)
+    except Exception as _error:  # пакета нет — метаданные не нужны
+        print("[spec] метаданные %s не собраны: %s" % (_morph_dicts, _error))
 
 # ─────────────────────────────────────────────────────────────
 # Скрытые импорты
@@ -179,6 +200,14 @@ hiddenimports = [
     "PyQt5.QtSvg",
     "natasha",
     "pymorphy3",
+    # natasha 1.6.0 из PyPI работает на pymorphy2: модуль импортируется
+    # динамически, а данные словаря и его метаданные собираются выше.
+    # Модуль словаря нужен ещё и в архиве: без него пакет виден только как
+    # каталог данных (namespace-пакет) и `get_path` у него нет — ровно это
+    # ловила самопроверка сборки («Natasha недоступна»).
+    "pymorphy2",
+    "pymorphy2_dicts_ru",
+    "pymorphy3_dicts_ru",
 ]
 
 #: Динамические импорты САМОГО ПРОЕКТА — их статический анализ не видит.
