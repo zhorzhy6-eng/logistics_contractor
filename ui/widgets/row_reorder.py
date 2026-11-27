@@ -555,6 +555,12 @@ def _copy_combo(source: QComboBox, clone: QComboBox) -> None:
 
     Значения НЕ сбрасываются: выбранный пункт копируется по номеру, а сами
     пункты — вместе со скрытыми данными (`itemData`).
+
+    Редактируемый список может показывать текст, которого нет среди пунктов
+    (точка вписана руками или пришла из распознавания). `setCurrentIndex`
+    такой текст НЕ переносит, а `setEditText` у редактируемого списка может
+    оставить прежний номер пункта — поэтому текст переносится отдельно и
+    именно тогда, когда он отличается от подписи текущего пункта.
     """
     blocked = clone.blockSignals(True)
     try:
@@ -562,6 +568,11 @@ def _copy_combo(source: QComboBox, clone: QComboBox) -> None:
         for index in range(source.count()):
             clone.addItem(source.itemText(index), source.itemData(index))
         clone.setCurrentIndex(source.currentIndex())
+        if source.isEditable():
+            text = source.currentText()
+            index = source.currentIndex()
+            if index < 0 or text != source.itemText(index):
+                clone.setEditText(text)
     finally:
         clone.blockSignals(blocked)
 

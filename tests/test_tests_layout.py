@@ -102,7 +102,13 @@ REQUIRED_GROUPS = {
 #: id записи справочника в строке машины). Тесты вкладки «Условия договора»
 #: (ссылка точки на справочник) и базового окна (раскладка списков строк)
 #: дописаны в существующие файлы — число файлов от них не изменилось.
-EXPECTED_FILES = {"unit": 76, "integration": 26, "ui": 74}
+#: ui 74 → 75 в шаге «груз разовой аренды как в Экспедиторстве» 27.11.2026 —
+#: добавлен `tests/ui/widgets/test_ui_row_reorder_editable_combo.py`:
+#: редактируемый список строки (точка погрузки/выгрузки) при переносе строки
+#: мышью обязан сохранить и выбранный пункт, и вписанный руками адрес.
+#: Тесты приватной части (точки из маршрута, выбор из справочника, тип ТС)
+#: живут в приватном репозитории — в публичном они не собираются.
+EXPECTED_FILES = {"unit": 76, "integration": 26, "ui": 75}
 
 #: Файлы, которым положено остаться в корне tests/.
 ROOT_KEEP = {"conftest.py", "test_tests_layout.py"}
@@ -249,9 +255,9 @@ def test_layer_file_count_matches_map(layer):
 
 
 def test_total_file_count():
-    """Всего тестовых файлов — 176 (без test_tests_layout.py)."""
+    """Всего тестовых файлов — 177 (без test_tests_layout.py)."""
     found = [p for p in all_test_files() if p.name != "test_tests_layout.py"]
-    assert len(found) == 176, f"тестовых файлов {len(found)}, ожидается 176"
+    assert len(found) == 177, f"тестовых файлов {len(found)}, ожидается 177"
 
 
 def test_no_test_module_name_collision():
