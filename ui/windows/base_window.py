@@ -48,7 +48,8 @@ from core.contracts.factory import GeneratorFactory
 from core.contracts.picker_order import picker_title
 from core.mirror import (
     SOURCE_TYPE, SUPPORTED_TARGETS, MirrorPlan, collect_conflicts,
-    collect_source, is_empty, source_has_data, text,
+    collect_source_for, is_empty, source_has_data, source_labels,
+    supported_sources, text,
 )
 from core.prompts import get_prompt
 from core.vat import normalize_entity_type, normalize_vat_rate
@@ -61,8 +62,12 @@ from ui.qt_shutdown import cancel_running_tasks, wait_for_thread_pools, wait_for
 
 logger = logging.getLogger("ui.windows.base_window")
 
-#: Заголовок кнопки зеркала — один на все окна-цели.
+#: Заголовок кнопки публичного источника (Экспедиторство) — для совместимости.
+#: Остальные кнопки подписаны из карт источников (core.mirror.source_labels).
 MIRROR_BUTTON_TITLE = "Отзеркалить из Экспедиторства"
+
+#: Свойство кнопки зеркала: ключ типа окна-источника, из которого переносить.
+MIRROR_SOURCE_PROPERTY = "mirror_source"
 
 #: Заголовок окна-источника по умолчанию (MainWindow).
 SOURCE_WINDOW_TITLE = "Генератор договоров перевозки"
@@ -98,9 +103,9 @@ MIRROR_FIELD_TITLES: Dict[str, str] = {
 }
 
 # ─────────────────────────────────────────────────────────────
-# Реестр окна-источника (Экспедиторство)
+# Реестр окон-источников (Экспедиторство, аренда, …)
 # ─────────────────────────────────────────────────────────────
-#: Слабые ссылки на окна «Экспедиторства». Список, а не одно значение:
+#: Слабые ссылки на окна-источники. Список, а не одно значение:
 #: в тестах окна создаются и закрываются пачками, и по закрытии ссылка
 #: должна исчезнуть сама, без «уборки» из окна-цели.
 _SOURCE_WINDOWS: List["weakref.ref"] = []
@@ -120,10 +125,12 @@ def _shorten(rendered: str, limit: int) -> str:
 
 def register_source_window(window: Any) -> None:
     """
-    Регистрирует окно-источник (MainWindow) для зеркала данных.
+    Регистрирует окно-источник для зеркала данных.
 
     Вызывается MainWindow в конце __init__: цель ищет источник по реестру,
     а не по типу класса — иначе ui/windows зависел бы от ui/main_window.
+    Окна остальных источников (аренда и т. п.) цель находит поиском по
+    CONTRACT_TYPE среди окон приложения; реестр — быстрый путь.
     """
     if window is None:
         return
@@ -149,45 +156,62 @@ def clear_source_windows() -> None:
     _SOURCE_WINDOWS.clear()
 
 
-def _window_is_source(window: Any) -> bool:
+def _window_type(window: Any) -> str:
     """
-    Похоже ли окно на источник зеркала.
+    Ключ типа окна (CONTRACT_TYPE) строкой; "" — если ключа нет.
 
-    Ищем по атрибуту CONTRACT_TYPE (он есть у BaseContractWindow и у
-    MainWindow): значение читается лениво и молча — у заглушки в тесте
-    атрибута может не быть вовсе.
+    Значение читается лениво и молча: у заглушки в тесте атрибута может не
+    быть вовсе, а свойство может упасть.
     """
     try:
         contract_type = getattr(window, "CONTRACT_TYPE", None)
     except Exception:  # noqa: BLE001 — свойство заглушки может упасть
-        return False
-    return text(contract_type) == SOURCE_TYPE
+        return ""
+    return text(contract_type)
+
+
+def find_source_window(source_type: str) -> Optional[Any]:
+    """
+    Окно-источник зеркала по ключу типа (None — окна нет).
+
+    Два пути: реестр (окно зарегистрировало себя при создании) и, как
+    запасной, поиск среди окон приложения по CONTRACT_TYPE. Если подходящих
+    окон несколько (в тестах остаются скрытые), выбирается ВИДИМОЕ: оператор
+    работает в нём, а скрытые — это переключение типа, а не второй рейс.
+    """
+    wanted = text(source_type)
+    if not wanted:
+        return None
+
+    candidates: List[Any] = []
+    for ref in list(_SOURCE_WINDOWS):
+        window = ref()
+        if window is not None and _window_type(window) == wanted:
+            candidates.append(window)
+
+    app = QApplication.instance()
+    if app is not None:
+        for widget in app.topLevelWidgets():
+            if widget not in candidates and _window_type(widget) == wanted:
+                candidates.append(widget)
+
+    for window in candidates:
+        try:
+            if window.isVisible():
+                return window
+        except Exception:  # noqa: BLE001 — заглушка может не быть виджетом
+            continue
+    return candidates[0] if candidates else None
 
 
 def find_expedition_window() -> Optional[Any]:
     """
     Окно «Экспедиторство» — источник зеркала (или None, если его нет).
 
-    Два пути: реестр (окно зарегистрировало себя при создании) и, как
-    запасной, поиск среди окон приложения по CONTRACT_TYPE = "perevozka".
-    Запасной путь нужен тестам и коду, который поднял MainWindow, не
-    регистрируя его явно.
+    Отдельная функция осталась ради совместимости: и старые вызовы, и тесты
+    подменяют именно её.
     """
-    for ref in list(_SOURCE_WINDOWS):
-        window = ref()
-        if window is not None and _window_is_source(window):
-            return window
-
-    app = QApplication.instance()
-    if app is None:
-        return None
-
-    for widget in app.topLevelWidgets():
-        if _window_is_source(widget):
-            return widget
-    return None
-
-
+    return find_source_window(SOURCE_TYPE)
 
 class BaseContractWindow(DiagnosticsMenuMixin, QMainWindow):
     """Общий каркас окна типа договора: шапка, сайдбар, вкладки-заглушки."""
@@ -321,9 +345,13 @@ class BaseContractWindow(DiagnosticsMenuMixin, QMainWindow):
         self.selector.contract_type_selected.connect(self.switch_to_type_requested)
         header.addWidget(self.selector)
 
-        self.btn_mirror = self._build_mirror_button()
-        if self.btn_mirror is not None:
-            header.addWidget(self.btn_mirror)
+        # По кнопке на каждый источник зеркала (Экспедиторство, аренда, …).
+        # `btn_mirror` — кнопка публичного источника: атрибут сохранён ради
+        # совместимости (тесты и старый код ищут именно его).
+        self.mirror_buttons: Dict[str, Any] = self._build_mirror_buttons()
+        self.btn_mirror = self.mirror_buttons.get(SOURCE_TYPE)
+        for button in self.mirror_buttons.values():
+            header.addWidget(button)
 
         self.btn_exit = theme.secondary_button(
             "Выход", tooltip="Закрыть программу"
@@ -333,62 +361,100 @@ class BaseContractWindow(DiagnosticsMenuMixin, QMainWindow):
 
         return header_frame
 
-    def _build_mirror_button(self):
-        """
-        Кнопка «Отзеркалить из Экспедиторства» — или None для чужих типов.
+    def mirror_button(self, source_type: str):
+        """Кнопка зеркала для источника (None — у типа нет такой кнопки)."""
+        return self.mirror_buttons.get(text(source_type))
 
-        Кнопка живёт атрибутом btn_mirror и ВСЕГДА активна у типов-целей:
-        перенос сам скажет, если источника нет или он пуст. Выключенная
-        кнопка этого не объяснила бы — оператор видел бы серую кнопку без
-        причины (состояние источника меняется в другом окне, а оно скрыто).
+    def _build_mirror_buttons(self) -> Dict[str, Any]:
+        """
+        Кнопки «Отзеркалить из <источник>» — по одной на источник зеркала.
+
+        Кнопки живут у типов-целей и ВСЕГДА активны: перенос сам скажет, если
+        источника нет или он пуст. Выключенная кнопка этого не объяснила бы —
+        оператор видел бы серую кнопку без причины (состояние источника
+        меняется в другом окне, а оно скрыто).
+
+        Подписи берутся из карт источников (``source_labels``): название
+        клиентского окна — приватная информация, в публичном коде его нет.
+        Кнопка публичного источника сохраняется атрибутом btn_mirror.
         """
         if self.CONTRACT_TYPE not in SUPPORTED_TARGETS:
-            return None
+            return {}
 
-        # Слот — метод окна, без lambda: замыкание на окно даёт цикл ссылок
-        # Python ↔ Qt и роняет процесс при завершении (AGENTS.md § 5.1).
-        button = theme.secondary_button(
-            MIRROR_BUTTON_TITLE,
-            tooltip=(
-                "Перенести данные рейса из окна «Экспедиторство»: "
-                "машины, точки маршрута, водителя и автовоз"
-            ),
-        )
-        button.clicked.connect(self._on_mirror_clicked)
-        return button
+        labels = source_labels()
+        buttons: Dict[str, Any] = {}
+        # Порядок: сначала Экспедиторство (публичный источник), затем
+        # остальные по ключу — так кнопки не «переезжают» между версиями
+        # у оператора.
+        ordered = [SOURCE_TYPE]
+        ordered.extend(sorted(supported_sources() - {SOURCE_TYPE}))
+        for source_type in ordered:
+            if source_type not in supported_sources():
+                continue
+            label = labels.get(source_type) or f"Отзеркалить из {source_type}"
+            # Слот — метод окна, без lambda: замыкание на окно даёт цикл
+            # ссылок Python ↔ Qt и роняет процесс (AGENTS.md § 5.1).
+            button = theme.secondary_button(
+                label, tooltip=self._mirror_tooltip(source_type, ready=False)
+            )
+            button.setProperty(MIRROR_SOURCE_PROPERTY, source_type)
+            button.clicked.connect(self._on_mirror_clicked)
+            buttons[source_type] = button
+        return buttons
+
+    @staticmethod
+    def _mirror_tooltip(source_type: str, *, ready: bool) -> str:
+        """Подсказка кнопки зеркала: готова ли цель переносить данные."""
+        label = source_labels().get(source_type) or source_type
+        if ready:
+            return (
+                "Перенести данные рейса из окна-источника: машины, точки "
+                "маршрута, водителя и автовоз"
+            )
+        return f"{label}: данных в источнике пока нет — заполните его"
+
+    @staticmethod
+    def _find_mirror_source(source_type: str) -> Optional[Any]:
+        """
+        Окно-источник для подсказки кнопки.
+
+        У Экспедиторства — своя функция поиска: её подменяют старые вызовы
+        и тесты, и поведение кнопки не должно от этого зависеть. Остальные
+        источники ищутся общим поиском по ключу типа.
+        """
+        if text(source_type) == SOURCE_TYPE:
+            return find_expedition_window()
+        return find_source_window(source_type)
 
     def _refresh_mirror_button(self) -> None:
         """
-        Обновляет подсказку кнопки зеркала по состоянию источника.
+        Обновляет подсказки кнопок зеркала по состоянию их источников.
 
-        Активность кнопки не меняется (см. _build_mirror_button), а вот
+        Активность кнопок не меняется (см. _build_mirror_buttons), а вот
         подсказка полезна: она говорит, есть ли в источнике данные и куда
         он делся, если его ещё не открывали. Состояние источника живёт
         в другом окне, поэтому метод вызывается ещё и при показе окна.
         """
-        button = getattr(self, "btn_mirror", None)
-        if button is None:
-            return
+        buttons = getattr(self, "mirror_buttons", None) or {}
+        labels = source_labels()
+        for source_type, button in buttons.items():
+            label = labels.get(source_type) or source_type
+            window = self._find_mirror_source(source_type)
+            if window is None:
+                button.setToolTip(
+                    f"{label}: окно-источник ещё не открывалось — откройте "
+                    "его в селекторе типа договора и заполните данные"
+                )
+                continue
 
-        source = find_expedition_window()
-        if source is None:
-            button.setToolTip(
-                "Окно «Экспедиторство» ещё не открывалось: откройте его "
-                "в селекторе типа договора и заполните данные"
-            )
-            return
+            if not source_has_data(collect_source_for(window, source_type)):
+                button.setToolTip(
+                    f"{label}: в окне-источнике пока нет данных (ВИН, "
+                    "адреса) — заполните его и повторите"
+                )
+                continue
 
-        if not source_has_data(collect_source(source)):
-            button.setToolTip(
-                "В окне «Экспедиторство» пока нет данных (ВИН, адреса) — "
-                "заполните его и повторите"
-            )
-            return
-
-        button.setToolTip(
-            "Перенести данные рейса из окна «Экспедиторство»: "
-            "машины, точки маршрута, водителя и автовоз"
-        )
+            button.setToolTip(self._mirror_tooltip(source_type, ready=True))
 
     def showEvent(self, event) -> None:
         """
@@ -523,23 +589,48 @@ class BaseContractWindow(DiagnosticsMenuMixin, QMainWindow):
         return widget
 
     # ---------------------------------------------------------
-    # Зеркало данных: Экспедиторство → это окно (ШАГ FIX-4)
+    # Зеркало данных: источник → это окно (ШАГ FIX-4)
     # ---------------------------------------------------------
+    def _mirror_source_of(self, button: Any = None) -> str:
+        """
+        Источник нажатой кнопки зеркала (ключ типа окна-источника).
+
+        Ключ лежит свойством кнопки: у цели может быть несколько источников
+        (Экспедиторство, аренда, …), и один слот обслуживает их все. Кнопка
+        без свойства (старый код) — публичный источник.
+        """
+        widget = button if button is not None else self.sender()
+        if widget is not None:
+            try:
+                key = text(widget.property(MIRROR_SOURCE_PROPERTY))
+            except Exception:  # noqa: BLE001 — заглушка может не быть виджетом
+                key = ""
+            if key:
+                return key
+        return SOURCE_TYPE
+
     def _on_mirror_clicked(self) -> None:
         """
-        «Отзеркалить из Экспедиторства»: план → конфликты → раскладка.
+        «Отзеркалить из <источник>»: план → конфликты → раскладка.
 
-        Импорт внутри метода: core.mirror знает про ui, а ui про него —
-        только в момент нажатия; на импорте модулей это был бы цикл.
+        Источник берётся из свойства нажатой кнопки — поэтому Экспедиторство
+        и остальные источники переносятся одним и тем же кодом. Импорт внутри
+        метода: core.mirror знает про ui, а ui про него — только в момент
+        нажатия; на импорте модулей это был бы цикл.
         """
-        from core.mirror import mirror_from_expedition
+        from core.mirror import mirror_from_source, source_title
 
-        plan = mirror_from_expedition(self, self.CONTRACT_TYPE)
+        source_type = self._mirror_source_of()
+        source_name = source_title(source_type)
+
+        plan = mirror_from_source(
+            self, self.CONTRACT_TYPE, source_type=source_type
+        )
         if plan is None:
             QMessageBox.warning(
                 self, "Зеркало",
-                "Не удалось получить данные из Экспедиторства.\n"
-                "Убедитесь, что окно Экспедиторства открыто и содержит "
+                f"Не удалось получить данные из {source_name}.\n"
+                "Убедитесь, что окно-источник открыто и содержит "
                 "данные (ВИН, адреса)."
             )
             return
@@ -548,8 +639,8 @@ class BaseContractWindow(DiagnosticsMenuMixin, QMainWindow):
             answer = self._ask_mirror_conflicts(plan.conflicts)
             if answer is None:
                 logger.info(
-                    "Зеркало: перенос отменён пользователем (тип=%s)",
-                    self.CONTRACT_TYPE,
+                    "Зеркало: перенос отменён пользователем (источник=%s, тип=%s)",
+                    source_type, self.CONTRACT_TYPE,
                 )
                 return
             overwrite_existing = answer
@@ -560,7 +651,8 @@ class BaseContractWindow(DiagnosticsMenuMixin, QMainWindow):
         self._refresh_mirror_button()
 
         QMessageBox.information(
-            self, "Зеркало", "Данные перенесены из Экспедиторства."
+            self, "Зеркало",
+            f"Данные перенесены из {source_name}."
         )
 
     def _ask_mirror_conflicts(self, conflicts: List[tuple]) -> Optional[bool]:
@@ -1051,8 +1143,10 @@ __all__ = [
     "BaseContractWindow",
     "MIRROR_BUTTON_TITLE",
     "MIRROR_FIELD_TITLES",
+    "MIRROR_SOURCE_PROPERTY",
     "SOURCE_WINDOW_TITLE",
     "clear_source_windows",
     "find_expedition_window",
+    "find_source_window",
     "register_source_window",
 ]

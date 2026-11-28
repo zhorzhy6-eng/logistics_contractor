@@ -20,7 +20,14 @@ from PyQt5.QtWidgets import QApplication, QMessageBox, QWidget  # noqa: E402
 import ui.windows.base_window as base_window_module  # noqa: E402
 from core.contracts.picker_order import picker_items, picker_title  # noqa: E402
 from core.mirror import MirrorPlan  # noqa: E402
-from ui.windows.base_window import BaseContractWindow  # noqa: E402
+from ui.windows.base_window import (  # noqa: E402
+    MIRROR_BUTTON_TITLE,
+    MIRROR_SOURCE_PROPERTY,
+    BaseContractWindow,
+    clear_source_windows,
+    find_source_window,
+    register_source_window,
+)
 
 #: Ключ типа для окна-двойника. Клиентский тип берётся, только если он есть
 #: в реестре (подключена приватная часть): селектор показывает ТОЛЬКО
@@ -433,3 +440,159 @@ def test_row_conflict_dialog_names_tab_and_vehicle(window):
     assert "Перевозимые ТС" in rendered
     assert "Масса: 1500" in rendered
     assert "Масса: 1600" in rendered
+
+# ─────────────────────────────────────────────────────────────
+# Кнопки зеркала: по одной на источник (Экспедиторство, аренда, …)
+# ─────────────────────────────────────────────────────────────
+
+class _SourceTargetWindow(BaseContractWindow):
+    """Окно-цель с одной вкладкой: тип есть в подменённых картах целей."""
+
+    CONTRACT_TYPE = "demo_target"
+    WINDOW_TITLE = "Тестовое окно (источники)"
+    TAB_CONFIGS = [("Груз", "contract.svg")]
+    _TAB_KEYS = ("cargo_tab",)
+
+    def __init__(self):
+        self._tab = _RowsTab()
+        super().__init__()
+
+    def _make_tab(self, title, icon_key):
+        return self._tab
+
+
+@pytest.fixture
+def two_mirror_sources(monkeypatch):
+    """Две карты источников: Экспедиторство (публичное) и «демо»."""
+    monkeypatch.setattr(
+        base_window_module, "SUPPORTED_TARGETS", {"demo_target"}
+    )
+    monkeypatch.setattr(
+        base_window_module, "supported_sources",
+        lambda: {"perevozka", "demo_source"},
+    )
+    monkeypatch.setattr(
+        base_window_module, "source_labels",
+        lambda: {
+            "perevozka": MIRROR_BUTTON_TITLE,
+            "demo_source": "Отзеркалить из Демо",
+        },
+    )
+
+
+def test_mirror_buttons_built_per_source(qt_app, messages, two_mirror_sources):
+    """У цели две кнопки: старая (Экспедиторство) и новая (демо-источник)."""
+    win = _SourceTargetWindow()
+    try:
+        assert set(win.mirror_buttons) == {"perevozka", "demo_source"}
+        assert win.btn_mirror is win.mirror_buttons["perevozka"]
+        assert win.btn_mirror.text() == MIRROR_BUTTON_TITLE
+        assert win.mirror_button("demo_source").text() == "Отзеркалить из Демо"
+        assert win.mirror_button("demo_source").property(
+            MIRROR_SOURCE_PROPERTY
+        ) == "demo_source"
+        assert win.mirror_button("нет_такого") is None
+    finally:
+        win.force_close()
+
+
+def test_non_target_has_no_mirror_buttons(qt_app, messages, two_mirror_sources,
+                                          monkeypatch):
+    """Не цель зеркала — кнопок нет вовсе."""
+    monkeypatch.setattr(
+        base_window_module, "SUPPORTED_TARGETS", {"чужой_тип"}
+    )
+    win = _SourceTargetWindow()
+    try:
+        assert win.mirror_buttons == {}
+        assert win.btn_mirror is None
+    finally:
+        win.force_close()
+
+
+def test_mirror_button_click_passes_its_source(qt_app, two_mirror_sources,
+                                               monkeypatch):
+    """Нажатие кнопки переносит именно из её источника (ключ в свойстве)."""
+    calls = []
+
+    def fake_mirror_from_source(window, target_type, source_type="perevozka",
+                                source_window=None):
+        calls.append((window is not None, target_type, source_type))
+        return None
+
+    monkeypatch.setattr(
+        "core.mirror.mirror_from_source", fake_mirror_from_source
+    )
+    warnings = []
+    monkeypatch.setattr(
+        QMessageBox, "warning",
+        staticmethod(lambda parent, title, text, *args, **kwargs: warnings.append(text)),
+    )
+    win = _SourceTargetWindow()
+    try:
+        win.mirror_button("demo_source").click()
+        win.btn_mirror.click()
+
+        assert calls == [
+            (True, "demo_target", "demo_source"),
+            (True, "demo_target", "perevozka"),
+        ]
+        assert len(warnings) == 2
+    finally:
+        win.force_close()
+
+
+def test_mirror_tooltips_follow_their_source(qt_app, messages,
+                                             two_mirror_sources, monkeypatch):
+    """Подсказка каждой кнопки говорит о СВОЁМ источнике."""
+    monkeypatch.setattr(
+        base_window_module, "find_expedition_window", lambda: None
+    )
+    monkeypatch.setattr(
+        base_window_module, "find_source_window", lambda source_type: None
+    )
+    win = _SourceTargetWindow()
+    try:
+        win._refresh_mirror_button()
+
+        assert "не открывалось" in win.btn_mirror.toolTip()
+        assert "не открывалось" in win.mirror_button("demo_source").toolTip()
+        assert "Экспедиторства" in win.btn_mirror.toolTip()
+        assert "Демо" in win.mirror_button("demo_source").toolTip()
+    finally:
+        win.force_close()
+
+
+class _FakeSource:
+    """Заглушка окна-источника для поиска по типу."""
+
+    CONTRACT_TYPE = "demo_source"
+
+    def __init__(self, visible):
+        self._visible = visible
+
+    def isVisible(self):
+        return self._visible
+
+
+def test_find_source_window_prefers_visible_window(qt_app):
+    """Из нескольких окон источника выбирается видимое — то, где работает оператор."""
+    clear_source_windows()
+    hidden = _FakeSource(False)
+    visible = _FakeSource(True)
+    register_source_window(hidden)
+    register_source_window(visible)
+    try:
+        assert find_source_window("demo_source") is visible
+        assert find_source_window("perevozka") is None
+    finally:
+        clear_source_windows()
+
+
+def test_find_source_window_unknown_type_is_none(qt_app):
+    """Неизвестный тип источника — окна нет."""
+    clear_source_windows()
+    try:
+        assert find_source_window("нет_такого") is None
+    finally:
+        clear_source_windows()

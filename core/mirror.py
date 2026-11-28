@@ -1,12 +1,13 @@
 #!/usr/bin/env python3
 # -*- coding: utf-8 -*-
 """
-Зеркало данных: Экспедиторство → клиентские типы (ШАГ FIX-4).
+Зеркало данных: Экспедиторство / Разовая аренда → клиентские типы (ШАГ FIX-4).
 
 Зачем это нужно
 ---------------
 Оператор заполняет один и тот же рейс дважды: сначала в «Экспедиторстве»
-(договор с перевозчиком), потом в окне клиентского типа (приложение к
+(договор с перевозчиком) или в «Разовой аренде» (договор аренды ТС с
+экипажем на один рейс), потом в окне клиентского типа (приложение к
 генеральному договору или заявка генподрядчику). Списки машин (VIN),
 адреса погрузок и выгрузок, водитель и автовоз в этих документах совпадают,
 и вводить их второй раз — потеря времени.
@@ -14,8 +15,9 @@
 Этот модуль — «ядро» зеркала: без Qt, без диалогов, без записи в интерфейс.
 Он умеет три вещи:
 
-  1. **собрать источник** — данные вкладок MainWindow (Экспедиторство)
-     в словарь по разделам (collect_source);
+  1. **собрать источник** — данные вкладок окна-источника в словарь по
+     разделам: для Экспедиторства это ``collect_source``, для остальных
+     источников — сборщик из карт (``collect_source_for``);
   2. **построить план переноса** — что и куда кладём, по картам соответствия
      (карты живут в приватной части проекта, см. TARGETS_MODULE);
   3. **найти конфликты** — что в целевом окне уже заполнено и отличается
@@ -31,6 +33,16 @@ ui/windows/base_window.py: ядро не знает ни про кнопки, н
 (приватная папка проекта). Он ищется лениво при первом обращении
 (``supported_targets()``, ``target_profiles()``); нет модуля — зеркало
 просто не находит целей, и Экспедиторство продолжает работать.
+
+Источники зеркала
+-----------------
+Публичный источник — Экспедиторство (``SOURCE_TYPE``). Другие источники
+добавляются картами: ``SOURCE_COLLECTORS`` (ключ типа → сборщик разделов)
+и ``SOURCE_LABELS`` (ключ типа → подпись кнопки). Сборщик источника обязан
+вернуть ТОТ ЖЕ словарь разделов, что ``collect_source`` у Экспедиторства:
+driver, vehicles, loadings, unloadings, tractor, trailer, contract. Поэтому
+карты планов (FORM for target) одни на все источники: новая цель не знает,
+из какого окна пришли данные.
 
 Что НЕ переносится (осознанно)
 ------------------------------
@@ -277,6 +289,157 @@ def target_profiles() -> Mapping[str, Mapping[str, "FieldProfile"]]:
 def targets_error() -> str:
     """Почему карт нет (пустая строка — карты есть или ещё не искали)."""
     return _targets_error
+
+
+# ─────────────────────────────────────────────────────────────
+# Источники зеркала (публичный + добавленные картами)
+# ─────────────────────────────────────────────────────────────
+
+#: Название публичного источника в родительном падеже — для кнопки и
+#: сообщений («Отзеркалить из …», «Данные перенесены из …»). Остальные
+#: названия живут в картах (``SOURCE_TITLES``): имена клиентских окон в
+#: публичном коде не хранятся.
+DEFAULT_SOURCE_TITLE = "Экспедиторства"
+
+#: Разделы источника — те же для любого источника (см. collect_source).
+SOURCE_KEYS: Tuple[str, ...] = (
+    "driver", "vehicles", "loadings", "unloadings",
+    "tractor", "trailer", "contract",
+)
+
+
+def _source_collectors() -> Dict[str, Any]:
+    """Сборщики разделов непубличных источников: {ключ типа: функция}."""
+    module = _load_targets()
+    if not module:
+        return {}
+    collectors = getattr(module, "SOURCE_COLLECTORS", {}) or {}
+    if not isinstance(collectors, Mapping):
+        return {}
+    return {text(key): value for key, value in collectors.items()
+            if text(key) and callable(value)}
+
+
+def supported_sources() -> frozenset:
+    """
+    Типы окон-источников, с которых можно зеркалить.
+
+    Публичный источник — Экспедиторство; остальные добавляют карты
+    (приватная часть). Без карт множество содержит только Экспедиторство,
+    поэтому зеркало продолжает работать как раньше.
+    """
+    return frozenset({SOURCE_TYPE} | set(_source_collectors()))
+
+
+def source_titles() -> Dict[str, str]:
+    """
+    Названия источников в родительном падеже: {ключ: «Экспедиторства»}.
+
+    Из этих названий строятся подпись кнопки («Отзеркалить из …») и текст
+    сообщений. Экспедиторство — публичное название; для остальных источников
+    название берётся из карт (``SOURCE_TITLES``). Источник без названия
+    получает свой ключ — кнопка всё равно появляется: лучше некрасивая
+    подпись, чем потерянная возможность переноса.
+    """
+    titles: Dict[str, str] = {SOURCE_TYPE: DEFAULT_SOURCE_TITLE}
+    module = _load_targets()
+    extra = getattr(module, "SOURCE_TITLES", {}) if module else {}
+    if isinstance(extra, Mapping):
+        for key, value in extra.items():
+            name = text(key)
+            title = text(value)
+            if name and title:
+                titles[name] = title
+    return titles
+
+
+def source_labels() -> Dict[str, str]:
+    """
+    Подписи кнопок зеркала: {ключ источника: «Отзеркалить из …»}.
+
+    Ключи — ВСЕ поддержанные источники: источник без названия в картах
+    не теряется, для него подпись строится из ключа.
+    """
+    titles = source_titles()
+    labels: Dict[str, str] = {}
+    for key in [SOURCE_TYPE] + sorted(supported_sources() - {SOURCE_TYPE}):
+        labels[key] = f"Отзеркалить из {titles.get(key) or key}"
+    return labels
+
+
+def source_title(source_type: str) -> str:
+    """Название источника для сообщений («Экспедиторства» и т. п.)."""
+    key = text(source_type) or SOURCE_TYPE
+    return source_titles().get(key) or key
+
+
+def _empty_source() -> Dict[str, Any]:
+    """Пустой источник: все разделы на месте, но пустые."""
+    return {
+        "driver": {},
+        "vehicles": [],
+        "loadings": [],
+        "unloadings": [],
+        "tractor": {},
+        "trailer": {},
+        "contract": {},
+    }
+
+
+def _normalize_source(value: Any) -> Dict[str, Any]:
+    """
+    Словарь разделов источника — ровно те ключи и типы, что у collect_source.
+
+    Сборщик из карт может прислать неполный словарь (вкладку не тронули,
+    раздел пуст). Приводим его к тому же виду, что у Экспедиторства:
+    блоки — словари, списки — списки. Лишние ключи не мешают.
+    """
+    if not isinstance(value, Mapping):
+        return _empty_source()
+
+    normalized = _empty_source()
+    for key in SOURCE_KEYS:
+        section = value.get(key)
+        if key in ("vehicles", "loadings", "unloadings"):
+            normalized[key] = _as_list(section)
+        else:
+            normalized[key] = _as_mapping(section)
+    return normalized
+
+
+def collect_source_for(window: Any, source_type: str) -> Dict[str, Any]:
+    """
+    Данные окна-источника по ключу его типа (словарь разделов).
+
+    Экспедиторство собирается публичным ``collect_source``; остальные типы —
+    сборщиком из карт. Неизвестный тип или упавший сборщик дают пустой
+    источник: зеркало сообщает «данных нет», а не падает.
+    """
+    key = text(source_type)
+    if not key:
+        return _empty_source()
+
+    if key == SOURCE_TYPE:
+        return collect_source(window)
+
+    collector = _source_collectors().get(key)
+    if collector is None:
+        logger.info(
+            "Зеркало: тип источника %r не поддержан (карты: %s)",
+            key, sorted(supported_sources()),
+        )
+        return _empty_source()
+
+    try:
+        data = collector(window)
+    except Exception as exc:  # noqa: BLE001 — источник не должен ронять зеркало
+        logger.error(
+            "Зеркало: источник %r не собрал данные (%s) — перенос пропущен",
+            key, type(exc).__name__,
+        )
+        return _empty_source()
+
+    return _normalize_source(data)
 
 
 def _plan_builder(target_type: str) -> Optional[Any]:
@@ -979,51 +1142,78 @@ def collect_conflicts(target_window: Any, plan: MirrorPlan,
 # Точка входа
 # ─────────────────────────────────────────────────────────────
 
-def mirror_from_expedition(target_window: Any,
-                           target_type: str,
-                           main_window: Any = None) -> Optional[MirrorPlan]:
+def mirror_from_source(target_window: Any,
+                       target_type: str,
+                       source_type: str = SOURCE_TYPE,
+                       source_window: Any = None) -> Optional[MirrorPlan]:
     """
-    Собирает данные источника (MainWindow), строит план, находит конфликты.
+    Зеркало из окна-источника в окно цели: сбор, план, конфликты.
+
+    Источник задаётся ключом типа окна. Публичный — Экспедиторство; другие
+    источники (например, аренда) добавляют карты приватной части, и от них
+    нужен только словарь разделов в том же виде, что ``collect_source``.
 
     :param target_window: окно цели (клиентский тип).
     :param target_type: ключ типа цели (ContractType.value).
-    :param main_window: окно «Экспедиторство». Обычно не передаётся: окно
-        цели ищется само (find_expedition_window), а аргумент нужен тестам
-        и коду, который уже держит источник на руках.
+    :param source_type: ключ типа окна-источника (по умолчанию Экспедиторство).
+    :param source_window: окно источника. Обычно не передаётся: окно ищется
+        само по типу (find_source_window / find_expedition_window), а
+        аргумент нужен тестам и коду, который уже держит источник на руках.
     :return: MirrorPlan с планом и конфликтами или None, если:
         * target_type не в SUPPORTED_TARGETS;
-        * источник (окно «Экспедиторство») недоступен;
+        * source_type не поддержан или окно источника не найдено;
         * в источнике нет данных (все VIN и адреса пустые).
     """
-    if target_type not in supported_targets():
+    target = text(target_type)
+    source_kind = text(source_type) or SOURCE_TYPE
+
+    if target not in supported_targets():
         logger.info(
             "Зеркало: тип %r не поддержан — перенос пропущен (карты целей: %s)",
-            target_type, sorted(supported_targets()) or "нет",
+            target, sorted(supported_targets()) or "нет",
         )
         return None
 
-    if main_window is None:
+    if source_kind not in supported_sources():
+        logger.info(
+            "Зеркало: источник %r не поддержан — перенос пропущен (источники: %s)",
+            source_kind, sorted(supported_sources()) or "нет",
+        )
+        return None
+
+    if source_window is None:
         # Импорт внутри функции: ссылка на окно разрешается в ui, а core
         # от ui зависеть не должен (на импорте это дало бы цикл ui ↔ core).
-        from ui.windows.base_window import find_expedition_window
+        from ui.windows.base_window import (
+            find_expedition_window,
+            find_source_window,
+        )
 
-        main_window = find_expedition_window()
+        if source_kind == SOURCE_TYPE:
+            # Отдельная функция — точка подмены в старых тестах и вызовах.
+            source_window = find_expedition_window()
+        else:
+            source_window = find_source_window(source_kind)
 
-    if main_window is None:
-        logger.info("Зеркало: окно «Экспедиторство» не найдено — перенос пропущен")
-        return None
-
-    source = collect_source(main_window)
-    if not source_has_data(source):
+    if source_window is None:
         logger.info(
-            "Зеркало: в источнике нет данных (VIN и адреса пусты) — "
-            "перенос пропущен"
+            "Зеркало: окно-источник %r не найдено — перенос пропущен",
+            source_kind,
         )
         return None
 
-    builder = _plan_builder(target_type)
+    source = collect_source_for(source_window, source_kind)
+    if not source_has_data(source):
+        logger.info(
+            "Зеркало: в источнике %r нет данных (VIN и адреса пусты) — "
+            "перенос пропущен",
+            source_kind,
+        )
+        return None
+
+    builder = _plan_builder(target)
     if builder is None:
-        logger.info("Зеркало: у типа %r нет карты переноса", target_type)
+        logger.info("Зеркало: у типа %r нет карты переноса", target)
         return None
 
     plan = builder(source)
@@ -1032,15 +1222,39 @@ def mirror_from_expedition(target_window: Any,
         logger.info("Зеркало: план пуст — перенос пропущен")
         return None
 
-    plan.conflicts = collect_conflicts(target_window, plan, target_type=target_type)
+    plan.conflicts = collect_conflicts(target_window, plan, target_type=target)
     # Основной перевозчик цели не перезаписывается: заполненное значение
     # остаётся у цели и превращается в конфликт (ШАГ «Привязка водителей»).
     _keep_target_carrier(plan, target_window)
     return plan
 
 
+def mirror_from_expedition(target_window: Any,
+                           target_type: str,
+                           main_window: Any = None) -> Optional[MirrorPlan]:
+    """
+    Зеркало ИЗ ЭКСПЕДИТОРСТВА (совместимый вызов, поведение прежнее).
+
+    Тонкая обёртка над ``mirror_from_source``: у Экспедиторства свой
+    публичный сборщик разделов и своя функция поиска окна, поэтому старые
+    вызовы, тесты и связка договоров работают без правок.
+
+    :param target_window: окно цели (клиентский тип).
+    :param target_type: ключ типа цели (ContractType.value).
+    :param main_window: окно «Экспедиторство». Обычно не передаётся: окно
+        цели ищется само (find_expedition_window), а аргумент нужен тестам
+        и коду, который уже держит источник на руках.
+    """
+    return mirror_from_source(
+        target_window, target_type,
+        source_type=SOURCE_TYPE, source_window=main_window,
+    )
+
+
 __all__ = [
     "SOURCE_TYPE",
+    "DEFAULT_SOURCE_TITLE",
+    "SOURCE_KEYS",
     "TARGETS_MODULE",
     "TAB_ORDER",
     "DRIVER_FIELDS",
@@ -1050,11 +1264,15 @@ __all__ = [
     "address_link",
     "carrier_id",
     "collect_source",
+    "collect_source_for",
     "collect_conflicts",
     "current_target_data",
     "loading_plan_date",
     "mirror_from_expedition",
+    "mirror_from_source",
     "source_has_data",
+    "source_labels",
+    "supported_sources",
     "supported_targets",
     "target_profiles",
     "targets_error",
