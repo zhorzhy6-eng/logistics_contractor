@@ -43,6 +43,7 @@ from core.contracts.ru_morphology import (
     detect_gender,
     genitive_fio,
     genitive_position,
+    nominative_position,
     pronoun_by_gender,
 )
 from core.dates import to_iso
@@ -1156,7 +1157,10 @@ class PerevozkaGenerator(BaseContractGenerator):
             legal_form = "Общество с ограниченной ответственностью"
             pronoun = "именуемое"
             director_position_full = genitive_position(carrier_position)
-            director_position_short = carrier_position
+            # В подписи — именительный падеж из того же helper'а: капс
+            # («ДИРЕКТОР») и двойной титул снимаются одинаково в п. 1.2
+            # и в подписи, иначе в одном документе два написания.
+            director_position_short = nominative_position(carrier_position)
             kpp = self._digits_only(carrier.get("kpp"))
             ogrn_label = "ОГРН"
         else:
@@ -1361,7 +1365,9 @@ class PerevozkaGenerator(BaseContractGenerator):
             replacements["client_acting_genitive"] = (
                 "действующей" if client_gender == "female" else "действующего"
             )
-            replacements["client_director_position_short"] = client_position
+            replacements["client_director_position_short"] = nominative_position(
+                client_position
+            )
             replacements["client_director"] = client_director
             replacements["client_director_short"] = self._short_fio(client_director)
 

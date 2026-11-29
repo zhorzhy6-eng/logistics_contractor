@@ -550,3 +550,103 @@ def test_legal_form_prefix_kills_ooo_prefix_once(generator):
     # «Индивидуальный предприниматель» печаталось бы дважды.
     assert ip["client_legal_form"] == "Индивидуальный предприниматель"
     assert ip["client_legal_form_prefix"] == ""
+
+
+# ─────────────────────────────────────────────────────────────
+# Должность подписанта в подписи (шаг «должность подписанта»)
+# ─────────────────────────────────────────────────────────────
+
+def _signature_lines(doc) -> list:
+    """
+    Строки подписи из готового бланка: «Должность ________ /Ф.И.О./».
+
+    Ищутся по линии для подписи («________»), а не по номеру таблицы:
+    у трёх бланков таблица подписей стоит на своей позиции и в своей форме.
+    """
+    lines = []
+    for table in doc.tables:
+        for row in table.rows:
+            for cell in row.cells:
+                for paragraph in cell.paragraphs:
+                    text = _flatten(paragraph.text)
+                    if "________" in text:
+                        lines.append(text)
+    return lines
+
+
+def test_signature_prints_nominative_position(generator, work_file):
+    """
+    В подписи — «Генеральный директор ________ /… /», именительный падеж.
+
+    Должность берётся из данных контрагента: у заказчика «Генеральный
+    директор» из справочника, и в подписи он печатается полностью, а не
+    срезанным «Директор».
+    """
+    doc = _render(generator, work_file("party_signature.docx"))
+
+    lines = _signature_lines(doc)
+    assert lines, "строки подписи не найдены"
+    assert all(line.startswith("Генеральный директор") for line in lines), lines
+    assert any("Т.А. Ахмедов" in line for line in lines), lines
+
+
+def test_signature_position_is_not_doubled(generator, work_file):
+    """«Генерального Генерального директора» в подписи не бывает."""
+    doc = _render(generator, work_file("party_signature_single.docx"))
+
+    for line in _signature_lines(doc):
+        assert line.lower().count("генеральн") == 1, line
+
+
+def test_signature_keeps_plain_director(generator, work_file):
+    """
+    У должности «Директор» подпись остаётся «Директор…».
+
+    Обратная анти-цель: «Генеральный» не дописывается тем, у кого в
+    справочнике честный «Директор».
+    """
+    doc = _render(
+        generator, work_file("party_signature_director.docx"),
+        carrier=dict(CARRIER_OOO, director_position="Директор"),
+        customer=dict(CUSTOMER_OOO_MALE, director_position="Директор"),
+    )
+
+    lines = _signature_lines(doc)
+    assert lines, "строки подписи не найдены"
+    for line in lines:
+        assert line.startswith("Директор"), line
+        assert "Генеральн" not in line, line
+
+
+def test_signature_normalizes_caps_position(generator, work_file):
+    """
+    Капс из справочника в подписи приводится к обычному регистру.
+
+    До шага подпись брала значение как есть: п. 1.1 печатал «Директора», а
+    подпись — «ДИРЕКТОР». Теперь оба места идут через один helper.
+    """
+    doc = _render(
+        generator, work_file("party_signature_caps.docx"),
+        carrier=dict(CARRIER_OOO, director_position="ГЕНЕРАЛЬНЫЙ ДИРЕКТОР"),
+        customer=dict(CUSTOMER_OOO_MALE, director_position="ДИРЕКТОР"),
+    )
+
+    lines = _signature_lines(doc)
+    assert any(line.startswith("Генеральный директор") for line in lines), lines
+    assert any(line.startswith("Директор") for line in lines), lines
+    assert not any("ДИРЕКТОР" in line for line in lines), lines
+
+
+def test_clause_and_signature_agree_on_position(generator, work_file):
+    """
+    П. 1.1 и подпись называют подписанта одной должностью.
+
+    Родительный в п. 1.1, именительный в подписи — но из одного значения,
+    поэтому «Генеральный директор» не превращается в «Директор».
+    """
+    doc = _render(generator, work_file("party_agree.docx"))
+
+    assert "в лице Генерального директора Ахмедова" in _clause_1_1(doc)
+    assert any(
+        line.startswith("Генеральный директор") for line in _signature_lines(doc)
+    )

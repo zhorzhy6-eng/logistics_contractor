@@ -209,6 +209,56 @@ def test_ip_and_ooo_carrier_branches_present(template_name):
 
 
 # ─────────────────────────────────────────────────────────────
+# Должность подписанта — только из данных, без хардкода в бланке
+# ─────────────────────────────────────────────────────────────
+
+#: Слова, которые НЕ ДОЛЖНЫ стоять в бланке сразу после «в лице»:
+#: должность приходит из справочника, а не из текста шаблона.
+HARDCODED_POSITIONS = ("Директор", "Директора", "Генеральный", "Генерального")
+
+
+def test_position_in_clause_comes_from_data(template_name):
+    """
+    После «в лице» стоит плейсхолдер, а не написанная в бланке должность.
+
+    Ровно это и было дефектом шага: в бланке стояло «в лице Директора», и
+    генеральный директор печатался директором — никакая правка справочника
+    на текст не влияла. Должность обязана приходить из данных контрагента.
+    """
+    xml = _document_xml(template_name)
+    clauses = [t for t in _paragraph_texts(xml) if "в лице" in t]
+
+    assert clauses, "в бланке нет ветвей «в лице»"
+    for text in clauses:
+        tail = text.split("в лице", 1)[1].lstrip()
+        assert tail.startswith("{{"), f"должность зашита в бланк: {text}"
+        for hardcoded in HARDCODED_POSITIONS:
+            assert hardcoded not in text, (
+                f"в бланке захардкожена должность {hardcoded!r}: {text}"
+            )
+
+
+def test_signature_position_comes_from_data(template_name):
+    """
+    Подпись печатает должность плейсхолдером — в именительном падеже.
+
+    В подписи стоит `{{*_director_position_short}}`, в п. 1.1 —
+    `{{*_director_position_genitive}}`: обе формы считает один helper, и
+    имя должности в бланке не написано ни в одном из падежей.
+
+    Проверяются склеенные абзацы, а не сырой XML: docxtpl-тег бывает
+    разбит на несколько прогонов (`{{carrier_director_position` +
+    `_short}}`), и поиск по сырому тексту дал бы ложное «нет ключа».
+    """
+    xml = _document_xml(template_name)
+    joined = "\n".join(_paragraph_texts(xml))
+
+    for key in ("client_director_position_short",
+                "carrier_director_position_short"):
+        assert "{{" + key + "}}" in joined, f"нет ключа {key}"
+
+
+# ─────────────────────────────────────────────────────────────
 # Идемпотентность инструмента (требование F.5)
 # ─────────────────────────────────────────────────────────────
 

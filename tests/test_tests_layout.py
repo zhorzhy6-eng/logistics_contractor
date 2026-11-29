@@ -107,7 +107,12 @@ REQUIRED_GROUPS = {
 #: (сборщик разделов, подписи кнопок, `mirror_from_source`, совместимость
 #: `mirror_from_expedition`). Кнопки по источникам и их подсказки
 #: проверяются в существующем `tests/ui/windows/test_ui_base_window.py`.
-EXPECTED_FILES = {"unit": 77, "integration": 26, "ui": 75}
+#: unit 77 → 78 в шаге «должность подписанта в шаблонах» 29.11.2026 —
+#: добавлен `tests/unit/contracts/test_position_cases.py` (шесть падежей
+#: должности, ИП без «Генерального», защита от двойного титула). Подпись
+#: и п. 1.1 готового бланка проверяются в существующем
+#: `tests/unit/contracts/test_perevozka_party_full_rendering.py`.
+EXPECTED_FILES = {"unit": 78, "integration": 26, "ui": 75}
 
 #: Файлы, которым положено остаться в корне tests/.
 ROOT_KEEP = {"conftest.py", "test_tests_layout.py"}
@@ -254,9 +259,9 @@ def test_layer_file_count_matches_map(layer):
 
 
 def test_total_file_count():
-    """Всего тестовых файлов — 178 (без test_tests_layout.py)."""
+    """Всего тестовых файлов — 179 (без test_tests_layout.py)."""
     found = [p for p in all_test_files() if p.name != "test_tests_layout.py"]
-    assert len(found) == 178, f"тестовых файлов {len(found)}, ожидается 178"
+    assert len(found) == 179, f"тестовых файлов {len(found)}, ожидается 179"
 
 
 def test_no_test_module_name_collision():
