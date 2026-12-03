@@ -1,0 +1,267 @@
+#!/usr/bin/env python3
+# -*- coding: utf-8 -*-
+"""
+Тесты определения колонок (services/table_import/columns.py).
+
+Главное, что проверяется: роли колонок находятся ПО СОДЕРЖИМОМУ для всех
+четырёх раскладок, которые встречаются в файлах заказчика, и подпись
+раскладки у одинаковых файлов совпадает (на ней стоит «запомнить раскладку»).
+
+Синтетические сетки повторяют реальные файлы по смыслу, но без данных
+заказчика: VIN вымышленные, адреса — вымышленные улицы.
+"""
+
+from __future__ import annotations
+
+from services.table_import.columns import (
+    ROLE_DATE,
+    ROLE_DRIVER,
+    ROLE_LOADING,
+    ROLE_MODEL,
+    ROLE_PLATE,
+    ROLE_TRIM,
+    ROLE_UNLOADING,
+    ROLE_VIN,
+    describe_roles,
+    detect_roles,
+    is_address,
+    is_date,
+    is_fio,
+    is_model_like,
+    is_org,
+    is_place,
+    is_plate,
+    is_salon_code,
+    is_vin,
+    is_warehouse_code,
+    layout_signature,
+    profile_column,
+    profile_columns,
+    roles_are_valid,
+)
+from services.table_import.reader import Sheet
+
+VIN_1 = "LMGJF3S8XT1001446"
+VIN_2 = "LMGJU3G85T1067580"
+VIN_3 = "HACAALB33T1K08937"
+ADDRESS_LOADING = "Московская область, г. Тестовск, ул. Заводская, д. 1"
+ADDRESS_UNLOADING = "Республика Татарстан, г. Казань, ул. Пробная, д. 20"
+WAREHOUSE = "Chekhov 1 Osnovnoy sklad (avto)"
+
+
+def sheet_of(rows) -> Sheet:
+    """Sheet из списка строк (ширина — по самой длинной строке)."""
+    width = max(len(row) for row in rows)
+    padded = tuple(tuple(str(value) for value in row) + ("",) * (width - len(row))
+                   for row in rows)
+    return Sheet(source="test.xlsx", rows=padded)
+
+
+# ── Признаки значений ───────────────────────────────────────────────────────
+
+def test_vin_predicate():
+    assert is_vin(VIN_1)
+    assert is_vin(VIN_1.lower())
+    assert not is_vin("LMGJF3S8XT100144")      # 16 символов
+    assert not is_vin("LMGJF3S8XT1001446X")    # 18 символов
+    assert not is_vin("LMGJF3S8XT100144I")     # буква I в VIN запрещена
+    assert not is_vin("")
+
+
+def test_date_plate_fio_org_predicates():
+    assert is_date("04.12.2026")
+    assert is_date("4.12.26")
+    assert not is_date("04.12.2026 09:00")
+    assert is_plate("К164УР790")
+    assert is_plate("Н039СО 190")
+    assert not is_plate("04KG770AFG")
+    assert is_fio("Хабибуллаев Авазбек Рустамжонович")
+    assert not is_fio("ООО Ромашка Люкс")
+    assert is_org('ООО "ТЕРРА АВТО"')
+    assert is_org("ИП Хейгетян")
+    assert not is_org("ВОТУР РУС")
+
+
+def test_place_predicates():
+    assert is_address(ADDRESS_LOADING)
+    assert not is_address("г. Москва")             # слишком коротко
+    assert is_warehouse_code(WAREHOUSE)
+    assert is_warehouse_code('ТЛЦ "Белый Раст"')
+    assert is_salon_code("JMR-A061")
+    assert not is_salon_code("JMR-061")
+    assert is_place(ADDRESS_LOADING)
+    assert is_place(WAREHOUSE)
+    assert is_place("JMR-A061")
+    assert not is_place('ООО "ТЕРРА АВТО"')
+
+
+def test_model_like_predicate():
+    assert is_model_like("S9")
+    assert is_model_like("GS8IIFL")
+    assert is_model_like("SX Premium")
+    assert is_model_like("JETOUR DASHING")
+    assert is_model_like("Volvo")
+    assert not is_model_like("04.12.2026")
+    assert not is_model_like(ADDRESS_LOADING)
+    assert not is_model_like('ООО "ТЕРРА АВТО"')
+    assert not is_model_like("12345")
+
+
+# ── Профиль колонки ─────────────────────────────────────────────────────────
+
+def test_profile_counts_filled_and_unique():
+    profile = profile_column(0, [VIN_1, VIN_2, "", VIN_1])
+    assert profile.index == 0
+    assert profile.filled == 3
+    assert profile.unique == 2
+    assert profile.score("vin") == 1.0
+    assert profile.sample == VIN_1
+
+
+def test_profile_of_empty_column():
+    profile = profile_column(3, ["", "  "])
+    assert profile.filled == 0
+    assert profile.kind == "E"
+
+
+# ── Четыре раскладки заказчика ──────────────────────────────────────────────
+
+def layout_a() -> Sheet:
+    """Файл (1): модель, VIN, погрузка, салон выгрузки, адрес выгрузки…"""
+    return sheet_of([
+        ["JETOUR DASHING", VIN_1, ADDRESS_LOADING, 'ООО "Альфа"',
+         ADDRESS_UNLOADING, "Иванов Иван Иванович", "Volvo", "04KG770AFG",
+         "04.12.2026"],
+        ["S9", VIN_2, WAREHOUSE, 'ООО "Бета"', ADDRESS_UNLOADING,
+         "Иванов Иван Иванович", "Volvo", "04KG770AFG", "04.12.2026"],
+    ])
+
+
+def layout_b() -> Sheet:
+    """Файл (2): дата, модель, VIN, погрузка, юрлицо, выгрузка, водитель…"""
+    return sheet_of([
+        ["11.11.2026", "VOTOUR V5", VIN_1, ADDRESS_LOADING, "ВОТУР РУС ООО",
+         ADDRESS_UNLOADING, "Клюкин Денис Васильевич", "MAN", "К164УР790",
+         "03.12.2026"],
+        ["11.11.2026", "VOTOUR V5", VIN_2, ADDRESS_LOADING, "ВОТУР РУС ООО",
+         ADDRESS_UNLOADING, "Клюкин Денис Васильевич", "MAN", "К164УР790",
+         "03.12.2026"],
+    ])
+
+
+def layout_c() -> Sheet:
+    """Файл (3): дата, VIN, модель, комплектация, склад, салон, адрес…"""
+    return sheet_of([
+        ["30.11.2026", VIN_1, "S9", "SX Premium", WAREHOUSE, 'ООО "ТЕРРА"',
+         ADDRESS_UNLOADING, "Дийканов Абдушукур", "volvo", "04KG667ARJ",
+         "02.12.2026"],
+        ["30.11.2026", VIN_2, "GS8IIFL", "GX Premium", WAREHOUSE, 'ООО "ТЕРРА"',
+         ADDRESS_UNLOADING, "Дийканов Абдушукур", "volvo", "04KG667ARJ",
+         "02.12.2026"],
+    ])
+
+
+def layout_d() -> Sheet:
+    """
+    Файл (6): как С, но марка перед VIN и сдвинутая первая строка.
+
+    Строк четыре, а не две: в реальном файле сдвинута ОДНА строка из семи,
+    и доля адресов в колонке выгрузки остаётся высокой. На двух строках
+    (одна сдвинута) доля падала бы до 0.5 — это не свойство раскладки, а
+    следствие слишком короткой пробы.
+    """
+    return sheet_of([
+        ["10.11.2026", "15801", "JETOUR DASHING", VIN_3, "JMR-A061",
+         'ТЛЦ "Белый Раст", Московская обл., Дмитровский район',
+         "АВТОЮГ СТАВРОПОЛЬ ООО",
+         "355047, Ставропольский край, г. Ставрополь, ул. Октябрьская, 204",
+         "Жир Анатолий Григорьевич", "Volvo", "С206ОХ 125", "02.12.2026"],
+        ["27.11.2026", VIN_1, "GS4", "GL 4WD", WAREHOUSE, 'ООО "Диамант"',
+         ADDRESS_UNLOADING, "Жир Анатолий Григорьевич", "Volvo", "С206ОХ 125",
+         "02.12.2026"],
+        ["27.11.2026", VIN_2, "GS4", "GL 4WD", WAREHOUSE, 'ООО "Диамант"',
+         ADDRESS_UNLOADING, "Жир Анатолий Григорьевич", "Volvo", "С206ОХ 125",
+         "02.12.2026"],
+        ["27.11.2026", VIN_3, "S7", "SX Premium", WAREHOUSE, 'ООО "Диамант"',
+         ADDRESS_UNLOADING, "Жир Анатолий Григорьевич", "Volvo", "С206ОХ 125",
+         "02.12.2026"],
+    ])
+
+
+def test_layout_a_roles():
+    roles = detect_roles(profile_columns(layout_a()))
+    assert roles[ROLE_VIN] == 1
+    assert roles[ROLE_MODEL] == 0
+    assert roles[ROLE_LOADING] == 2
+    assert roles[ROLE_UNLOADING] == 4
+    assert roles[ROLE_DRIVER] == 5
+    assert roles[ROLE_DATE] == 8
+    assert ROLE_PLATE not in roles, "номера «04KG770AFG» — не формат госномера"
+
+
+def test_layout_b_roles():
+    roles = detect_roles(profile_columns(layout_b()))
+    assert roles[ROLE_VIN] == 2
+    assert roles[ROLE_MODEL] == 1
+    assert roles[ROLE_LOADING] == 3
+    assert roles[ROLE_UNLOADING] == 5
+    assert roles[ROLE_PLATE] == 8
+    assert roles[ROLE_DRIVER] == 6
+    assert roles[ROLE_DATE] == 0
+
+
+def test_layout_c_roles_with_trim():
+    roles = detect_roles(profile_columns(layout_c()))
+    assert roles[ROLE_VIN] == 1
+    assert roles[ROLE_MODEL] == 2
+    assert roles[ROLE_TRIM] == 3, "комплектация — колонка сразу за моделью"
+    assert roles[ROLE_LOADING] == 4
+    assert roles[ROLE_UNLOADING] == 6
+
+
+def test_layout_d_roles():
+    roles = detect_roles(profile_columns(layout_d()))
+    assert roles[ROLE_VIN] == 1
+    assert roles[ROLE_MODEL] == 2
+    assert roles[ROLE_LOADING] == 4
+    assert roles[ROLE_UNLOADING] == 6
+
+
+def test_signature_is_same_for_same_layout():
+    """Два файла одного заказчика дают одну подпись — на ней «запомнить»."""
+    first = layout_signature(profile_columns(layout_c()))
+    second = layout_signature(profile_columns(layout_c()))
+    assert first == second
+    assert len(first) == layout_c().width
+
+
+def test_signature_differs_for_different_layouts():
+    assert layout_signature(profile_columns(layout_a())) != \
+        layout_signature(profile_columns(layout_c()))
+
+
+def test_signature_has_no_data():
+    """Подпись — только типы колонок: её можно писать в журнал и файл."""
+    signature = layout_signature(profile_columns(layout_c()))
+    assert set(signature) <= set("VAPDNFOMTE")
+
+
+def test_detect_roles_without_vin_gives_no_vin_role():
+    sheet = sheet_of([["a", "b", "c"], ["d", "e", "f"]])
+    roles = detect_roles(profile_columns(sheet))
+    assert ROLE_VIN not in roles
+
+
+# ── Проверка сохранённой раскладки ──────────────────────────────────────────
+
+def test_roles_are_valid():
+    assert roles_are_valid({ROLE_VIN: 0, ROLE_LOADING: 2}, width=3)
+    assert not roles_are_valid({ROLE_VIN: 5}, width=3), "колонки нет"
+    assert not roles_are_valid({ROLE_VIN: 0, ROLE_LOADING: 0}, width=3), "повтор"
+    assert not roles_are_valid({"неизвестная": 0}, width=3)
+
+
+def test_describe_roles_counts_columns_from_one():
+    text = describe_roles({ROLE_VIN: 1, ROLE_LOADING: 4})
+    assert "VIN-код=2" in text
+    assert "Место погрузки=5" in text

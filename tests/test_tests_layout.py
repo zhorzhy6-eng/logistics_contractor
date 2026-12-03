@@ -112,7 +112,15 @@ REQUIRED_GROUPS = {
 #: должности, ИП без «Генерального», защита от двойного титула). Подпись
 #: и п. 1.1 готового бланка проверяются в существующем
 #: `tests/unit/contracts/test_perevozka_party_full_rendering.py`.
-EXPECTED_FILES = {"unit": 78, "integration": 26, "ui": 75}
+#: unit 78 → 84 и integration 26 → 27 в шаге «импорт таблиц Excel» 03.12.2026 —
+#: добавлены шесть файлов уровня unit (чтение книги, роли колонок по
+#: содержимому, поиск точек в справочнике, маршрут, план импорта, сохранённые
+#: раскладки) и один интеграционный (`test_table_import_directory.py` —
+#: справочник на настоящей SQLite и сквозной разбор файла). Диалог и перенос
+#: в форму добавляются в шаге 2.
+#: ui 75 → 78 в шаге 2: диалог предпросмотра, перенос в форму (заглушки
+#: вкладок) и кнопка «Импорт из Excel» на вкладке «Перевозимые авто».
+EXPECTED_FILES = {"unit": 84, "integration": 27, "ui": 78}
 
 #: Файлы, которым положено остаться в корне tests/.
 ROOT_KEEP = {"conftest.py", "test_tests_layout.py"}
@@ -259,9 +267,9 @@ def test_layer_file_count_matches_map(layer):
 
 
 def test_total_file_count():
-    """Всего тестовых файлов — 179 (без test_tests_layout.py)."""
+    """Всего тестовых файлов — 189 (без test_tests_layout.py)."""
     found = [p for p in all_test_files() if p.name != "test_tests_layout.py"]
-    assert len(found) == 179, f"тестовых файлов {len(found)}, ожидается 179"
+    assert len(found) == 189, f"тестовых файлов {len(found)}, ожидается 189"
 
 
 def test_no_test_module_name_collision():

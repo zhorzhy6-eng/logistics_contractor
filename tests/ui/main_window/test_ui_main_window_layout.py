@@ -106,6 +106,9 @@ METHOD_HOMES = {
         "_on_tab_changed", "_sync_side_nav", "_refresh_status_indicators",
         "_refresh_status_fields", "_sync_loadings_to_vehicles",
         "_sync_unloadings_to_vehicles", "_on_import_documents",
+        # Импорт таблицы Excel (03.12.2026): кнопка на вкладке
+        # «Перевозимые авто», диалог открывает главное окно.
+        "_on_import_table",
         "_on_clear_form", "_on_tab_clear_requested", "_on_clear_tab",
     ),
     "ui.main_window.settings": ("_init_gigachat_client", "_on_open_settings"),

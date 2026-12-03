@@ -1,0 +1,226 @@
+#!/usr/bin/env python3
+# -*- coding: utf-8 -*-
+"""
+Тесты плана импорта (services/table_import/plan.py).
+
+Проверяется то, что диалог импорта показывает оператору и что потом уходит в
+форму: строки машин с номерами точек, УНИКАЛЬНЫЕ точки маршрута, маршрут и
+замечания. Справочник — синтетический, Qt и база не нужны.
+"""
+
+from __future__ import annotations
+
+from services.table_import.columns import (
+    ROLE_DATE,
+    ROLE_LOADING,
+    ROLE_MODEL,
+    ROLE_TRIM,
+    ROLE_UNLOADING,
+    ROLE_VIN,
+)
+from services.table_import.plan import build_plan
+from services.table_import.points import POINT_LOADING, POINT_UNLOADING, DirectoryRecord
+from services.table_import.reader import Sheet
+
+VIN_1 = "LMGJF3S8XT1001446"
+VIN_2 = "LMGJU3G85T1067580"
+VIN_3 = "HACAALB33T1K08937"
+CHEKHOV_ADDRESS = ("Московская область, г Чехов, д Люторецкое, "
+                   "тер. Промзона Люторецкое, влд. 4, стр. 1")
+KAZAN_ADDRESS = "Республика Татарстан, г. Казань, ул. Пробная, д. 20"
+STAVROPOL_ADDRESS = "г. Ставрополь, ул. Октябрьская д.204"
+
+
+def directory() -> list[DirectoryRecord]:
+    return [
+        DirectoryRecord(id=1, point_type=POINT_LOADING, address=CHEKHOV_ADDRESS,
+                        city="чехов"),
+        DirectoryRecord(id=1329, point_type=POINT_UNLOADING,
+                        address=KAZAN_ADDRESS,
+                        name='ООО "ТЕРРА АВТО"', city="казань",
+                        salon_city="Казань"),
+        DirectoryRecord(id=74, point_type=POINT_UNLOADING,
+                        address=STAVROPOL_ADDRESS,
+                        name='ООО "Автоюг Ставрополь"',
+                        salon_code="JMR-A061", city="ставрополь",
+                        salon_city="Ставрополь"),
+    ]
+
+
+#: Роли файла (3): дата, VIN, модель, комплектация, склад, салон, адрес.
+ROLES_C = {
+    ROLE_DATE: 0, ROLE_VIN: 1, ROLE_MODEL: 2, ROLE_TRIM: 3,
+    ROLE_LOADING: 4, ROLE_UNLOADING: 6,
+}
+
+ROW_C_1 = ("30.11.2026", VIN_1, "S9", "SX Premium",
+           "Chekhov 1 Osnovnoy sklad (avto)", 'ООО "ТЕРРА АВТО"',
+           KAZAN_ADDRESS, "Дийканов Абдушукур")
+ROW_C_2 = ("30.11.2026", VIN_2, "GS8IIFL", "GX Premium",
+           "Chekhov 1 Osnovnoy sklad (avto)", 'ООО "ТЕРРА АВТО"',
+           KAZAN_ADDRESS, "Дийканов Абдушукур")
+
+
+def sheet(rows) -> Sheet:
+    width = max(len(row) for row in rows)
+    return Sheet(source="Новая таблица.xlsx",
+                 rows=tuple(tuple(row) + ("",) * (width - len(row))
+                            for row in rows))
+
+
+def plan_of(rows, roles=None, **kwargs):
+    return build_plan(sheet(rows), roles or ROLES_C, directory(), **kwargs)
+
+
+# ── Основной сценарий ───────────────────────────────────────────────────────
+
+def test_plan_vehicles_and_points():
+    plan = plan_of([ROW_C_1, ROW_C_2])
+    assert plan.vehicle_count() == 2
+    assert plan.is_empty is False
+    first, second = plan.vehicles
+    assert first.vin == VIN_1
+    assert first.brand_model == "S9 SX Premium"
+    assert second.brand_model == "GS8IIFL GX Premium"
+    assert first.loading_index == 1
+    assert first.unloading_index == 1
+    assert len(plan.loadings) == 1
+    assert len(plan.unloadings) == 1
+
+
+def test_plan_points_are_unique_per_address():
+    """12 машин на одного дилера — одна точка выгрузки, а не 12."""
+    plan = plan_of([ROW_C_1, ROW_C_2, ROW_C_1])
+    assert len(plan.unloadings) == 1
+    assert plan.vehicle_count() == 3
+    assert all(vehicle.unloading_index == 1 for vehicle in plan.vehicles)
+
+
+def test_plan_point_fields_for_form():
+    plan = plan_of([ROW_C_1])
+    loading = plan.loadings[0].as_dict()
+    unloading = plan.unloadings[0].as_dict()
+    assert set(loading) == {"name", "address", "date", "time_window"}
+    assert loading["address"] == CHEKHOV_ADDRESS
+    assert loading["date"] == "30.11.2026", "дата погрузки из файла"
+    assert unloading["name"] == 'ООО "ТЕРРА АВТО"'
+    assert unloading["address"] == KAZAN_ADDRESS
+    assert unloading["date"] == ""
+
+
+def test_plan_route():
+    plan = plan_of([ROW_C_1, ROW_C_2])
+    assert plan.route == "Чехов - Казань"
+
+
+def test_plan_vehicle_dict_for_form():
+    vehicle = plan_of([ROW_C_1]).vehicles[0]
+    data = vehicle.as_dict()
+    assert data == {"vin": VIN_1, "brand_model": "S9 SX Premium",
+                    "loading_index": 1, "unloading_index": 1}
+
+
+def test_plan_keeps_signature_and_layout_flag():
+    plan = plan_of([ROW_C_1], signature="DVTTPOPF", layout_known=True,
+                   layout_title="Заказчик 1")
+    assert plan.signature == "DVTTPOPF"
+    assert plan.layout_known is True
+    assert plan.layout_title == "Заказчик 1"
+
+
+# ── Пропуски и замечания ────────────────────────────────────────────────────
+
+def test_row_without_vin_is_skipped_and_reported():
+    bad = ("30.11.2026", "", "S9", "SX Premium",
+           "Chekhov 1 Osnovnoy sklad (avto)", 'ООО "ТЕРРА АВТО"',
+           KAZAN_ADDRESS, "Дийканов")
+    plan = plan_of([ROW_C_1, bad])
+    assert plan.vehicle_count() == 1
+    assert plan.rows_skipped == 1
+    assert any("без VIN" in problem for problem in plan.problems)
+
+
+def test_repeated_vin_is_reported():
+    plan = plan_of([ROW_C_1, ROW_C_1])
+    assert any("повторяется" in problem for problem in plan.problems)
+
+
+def test_existing_vins_are_reported():
+    plan = plan_of([ROW_C_1], existing_vins=[VIN_1.lower()])
+    assert any("уже есть в форме" in problem for problem in plan.problems)
+
+
+def test_unknown_point_is_reported():
+    unknown = ("30.11.2026", VIN_1, "S9", "SX Premium",
+               "Pikino 2 sklad (avto)", 'ООО "Салон"',
+               "Свердловская область, г. Екатеринбург, ул. Новая, д. 7",
+               "Иванов Иван Иванович")
+    plan = plan_of([unknown])
+    assert len(plan.unresolved_points()) == 2
+    assert any("Погрузок нет в справочнике" in problem
+               for problem in plan.problems)
+    assert any("Выгрузок нет в справочнике" in problem
+               for problem in plan.problems)
+
+
+def test_missing_brand_is_reported():
+    row = ("30.11.2026", VIN_1, "", "",
+           "Chekhov 1 Osnovnoy sklad (avto)", 'ООО "ТЕРРА АВТО"',
+           KAZAN_ADDRESS, "Иванов Иван Иванович")
+    plan = plan_of([row])
+    assert plan.vehicles[0].brand_model == ""
+    assert any("Марка/модель не определена" in problem
+               for problem in plan.problems)
+
+
+def test_plan_without_vin_column_is_empty():
+    plan = build_plan(sheet([ROW_C_1]), {ROLE_LOADING: 4}, directory())
+    assert plan.is_empty
+    assert any("колонку с VIN" in problem for problem in plan.problems)
+
+
+def test_same_loading_and_unloading_is_flagged():
+    row = ("30.11.2026", VIN_1, "S9", "SX Premium",
+           STAVROPOL_ADDRESS, 'ООО "Автоюг Ставрополь"', STAVROPOL_ADDRESS,
+           "Иванов Иван Иванович")
+    plan = plan_of([row])
+    assert any("совпали" in warning
+               for warning in plan.vehicles[0].warnings)
+
+
+# ── Сдвинутые строки ────────────────────────────────────────────────────────
+
+def test_vin_found_in_another_column():
+    """
+    Файл (6): первая строка сдвинута — VIN оказался в соседней колонке.
+    Строка не теряется, марка не склеивается с VIN.
+    """
+    shifted = ("10.11.2026", "15801", "JETOUR DASHING", VIN_3, "JMR-A061",
+               'ООО "Автоюг"', STAVROPOL_ADDRESS, "Жир Анатолий")
+    plan = plan_of([shifted])
+    assert plan.vehicle_count() == 1
+    vehicle = plan.vehicles[0]
+    assert vehicle.vin == VIN_3
+    assert vehicle.brand_model == "JETOUR DASHING", "VIN в марку не попал"
+    assert any("VIN найден в другой колонке" in problem
+               for problem in plan.problems)
+
+
+def test_unloading_taken_from_neighbour_column():
+    """В колонке выгрузки стоит наименование салона — адрес ищется правее."""
+    roles = {ROLE_DATE: 0, ROLE_VIN: 1, ROLE_MODEL: 2, ROLE_TRIM: 3,
+             ROLE_LOADING: 4, ROLE_UNLOADING: 5}
+    row = ("10.11.2026", "15801", "JETOUR DASHING", VIN_3, "JMR-A061",
+           'ООО "Автоюг Ставрополь"', STAVROPOL_ADDRESS, "Жир Анатолий")
+    plan = plan_of([row], roles=roles)
+    assert plan.unloadings[0].address == STAVROPOL_ADDRESS
+    assert any("из соседней колонки" in warning
+               for warning in plan.vehicles[0].warnings)
+
+
+# ── Пустой файл ─────────────────────────────────────────────────────────────
+
+def test_empty_sheet_gives_empty_plan():
+    plan = build_plan(Sheet(source="пусто.xlsx", rows=()), ROLES_C, directory())
+    assert plan.is_empty
+    assert plan.rows_total == 0

@@ -1,0 +1,317 @@
+#!/usr/bin/env python3
+# -*- coding: utf-8 -*-
+"""
+Окно импорта таблицы Excel (ui/table_import_dialog.py).
+
+Проверяется путь оператора: выбрать файл → увидеть, что импорт понял →
+при необходимости поправить колонки → перенести в форму. База — изолированная
+(фикстура `isolated_db`), файл — синтетический: настоящие таблицы заказчика
+в репозиторий не попадают (там ФИО водителей).
+"""
+
+from __future__ import annotations
+
+import os
+from pathlib import Path
+
+os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
+
+import pytest
+from PyQt5.QtWidgets import QMessageBox
+
+from services.table_import.columns import ROLE_LOADING, ROLE_UNLOADING, ROLE_VIN
+from services.table_import.layout_store import find_layout, load_layouts
+from services.table_import.reader import read_xlsx
+from ui.table_import_dialog import COL_VIN, COL_WARN, TableImportDialog
+
+CHEKHOV_ADDRESS = ("Московская область, г Чехов, д Люторецкое, "
+                   "тер. Промзона Люторецкое, влд. 4, стр. 1")
+KAZAN_ADDRESS = "Республика Татарстан, г. Казань, ул. Пробная, д. 20"
+VIN_1 = "LMGJF3S8XT1001446"
+VIN_2 = "LMGJU3G85T1067580"
+
+
+class FakeVehiclesTab:
+    def __init__(self, vehicles=None):
+        self._vehicles = list(vehicles or [])
+
+    def get_data(self):
+        return list(self._vehicles)
+
+    def fill_data(self, rows, append=False, imported=False):
+        if append:
+            self._vehicles.extend(rows)
+        else:
+            self._vehicles = list(rows)
+
+
+class FakeContractTab:
+    def __init__(self, loadings=None, unloadings=None, route=""):
+        self._loadings = list(loadings or [])
+        self._unloadings = list(unloadings or [])
+        self._route = route
+        self.filled = None
+        self.loadings_changed = _Signal()
+        self.unloadings_changed = _Signal()
+
+    def get_loadings(self):
+        return list(self._loadings)
+
+    def get_unloadings(self):
+        return list(self._unloadings)
+
+    def get_data(self):
+        return {"route": self._route}
+
+    def fill_data(self, data):
+        self.filled = data
+        self._loadings = list(data.get("loadings") or [])
+        self._unloadings = list(data.get("unloadings") or [])
+        self._route = str(data.get("route") or "")
+
+
+class _Signal:
+    def __init__(self):
+        self.emitted = 0
+
+    def emit(self):
+        self.emitted += 1
+
+
+class FakeWindow:
+    def __init__(self, vehicles=None, loadings=None, unloadings=None,
+                 route=""):
+        self.vehicles_tab = FakeVehiclesTab(vehicles)
+        self.contract_tab = FakeContractTab(loadings, unloadings, route)
+
+
+@pytest.fixture
+def address_book(isolated_db):
+    """Справочник: склад Чехов (погрузка) и салон в Казани (выгрузка)."""
+    isolated_db.save_address("loading", CHEKHOV_ADDRESS)
+    isolated_db.save_address("unloading", KAZAN_ADDRESS,
+                             salon_name='ООО "ТЕРРА АВТО"',
+                             salon_city="Казань")
+    return isolated_db
+
+
+@pytest.fixture
+def quiet_messages(monkeypatch):
+    """Модальные окна в offscreen блокируют прогон — подменяем на запись."""
+    shown: list = []
+    monkeypatch.setattr(QMessageBox, "information",
+                        staticmethod(lambda *a, **k: shown.append(a)))
+    monkeypatch.setattr(QMessageBox, "warning",
+                        staticmethod(lambda *a, **k: shown.append(a)))
+    monkeypatch.setattr(QMessageBox, "critical",
+                        staticmethod(lambda *a, **k: shown.append(a)))
+    return shown
+
+
+def make_file(path: Path) -> Path:
+    """Файл заказчика без шапки: дата, VIN, модель, комплектация, склад,
+    салон, адрес, водитель, тягач, номер, дата."""
+    from openpyxl import Workbook
+
+    workbook = Workbook()
+    sheet = workbook.active
+    sheet.append(["30.11.2026", VIN_1, "S9", "SX Premium",
+                  "Chekhov 1 Osnovnoy sklad (avto)", 'ООО "ТЕРРА АВТО"',
+                  KAZAN_ADDRESS, "Иванов Иван Иванович", "volvo",
+                  "04KG667ARJ", "02.12.2026"])
+    sheet.append(["30.11.2026", VIN_2, "GS8IIFL", "GX Premium",
+                  "Chekhov 1 Osnovnoy sklad (avto)", 'ООО "ТЕРРА АВТО"',
+                  KAZAN_ADDRESS, "Иванов Иван Иванович", "volvo",
+                  "04KG667ARJ", "02.12.2026"])
+    workbook.save(str(path))
+    workbook.close()
+    return path
+
+
+def dialog_for(qt_app, window=None, storage=None) -> TableImportDialog:
+    dialog = TableImportDialog(window or FakeWindow(), storage_path=storage)
+    return dialog
+
+
+# ── Предпросмотр ────────────────────────────────────────────────────────────
+
+def test_dialog_starts_empty(qt_app):
+    dialog = dialog_for(qt_app)
+    assert dialog.table.rowCount() == 0
+    assert dialog.transfer_button.isEnabled() is False
+    assert dialog.summary_label.text() == ""
+    dialog.deleteLater()
+
+
+def test_load_file_shows_machines_and_route(qt_app, address_book, work_file):
+    path = make_file(work_file("table.xlsx"))
+    dialog = dialog_for(qt_app, storage=work_file("layouts.json"))
+    assert dialog.load_file(path) is True
+
+    assert dialog.table.rowCount() == 2
+    assert dialog.table.item(0, COL_VIN).text() == VIN_1
+    assert dialog.table.item(0, 2).text() == "S9 SX Premium"
+    assert "Чехов" in dialog.table.item(0, 3).text()
+    assert "ТЕРРА АВТО" in dialog.table.item(0, 4).text()
+    assert dialog.route_edit.text() == "Чехов - Казань"
+    assert "Машин: 2" in dialog.summary_label.text()
+    assert dialog.transfer_button.isEnabled() is True
+    dialog.deleteLater()
+
+
+def test_roles_detected_for_file(qt_app, address_book, work_file):
+    dialog = dialog_for(qt_app, storage=work_file("layouts.json"))
+    dialog.load_file(make_file(work_file("table.xlsx")))
+    roles = dialog._roles_from_box()
+    assert roles[ROLE_VIN] == 1
+    assert roles[ROLE_UNLOADING] == 6
+    assert dialog.remember_check.isChecked() is True, \
+        "новый файл — раскладку предлагается запомнить"
+    dialog.deleteLater()
+
+
+def test_broken_file_is_reported_not_crash(qt_app, quiet_messages, work_file):
+    path = work_file("broken.xlsx")
+    path.write_text("не excel", encoding="utf-8")
+    dialog = dialog_for(qt_app, storage=work_file("layouts.json"))
+    assert dialog.load_file(path) is False
+    assert quiet_messages, "оператор видит сообщение об ошибке"
+    assert dialog.transfer_button.isEnabled() is False
+    dialog.deleteLater()
+
+
+def test_file_without_vin_disables_transfer(qt_app, address_book,
+                                            work_file, monkeypatch):
+    from openpyxl import Workbook
+
+    path = work_file("no_vin.xlsx")
+    workbook = Workbook()
+    workbook.active.append(["просто", "текст", "без", "винов"])
+    workbook.save(str(path))
+    workbook.close()
+
+    dialog = dialog_for(qt_app, storage=work_file("layouts.json"))
+    assert dialog.load_file(path) is True
+    assert dialog.transfer_button.isEnabled() is False
+    assert "VIN" in dialog.problems_label.text()
+    dialog.deleteLater()
+
+
+# ── Правка колонок (часть «В») ──────────────────────────────────────────────
+
+def test_manual_role_change_rebuilds_plan(qt_app, address_book, work_file):
+    dialog = dialog_for(qt_app, storage=work_file("layouts.json"))
+    dialog.load_file(make_file(work_file("table.xlsx")))
+    assert dialog._plan is not None
+    assert len(dialog._plan.loadings) == 1
+
+    # Колонка 9 — марка тягача «volvo»: это не точка маршрута.
+    loading_combo = dialog._role_combos[ROLE_LOADING]
+    loading_combo.setCurrentIndex(loading_combo.findData(8))
+
+    assert dialog._plan is not None
+    assert len(dialog._plan.loadings) == 0, "погрузка перестала находиться"
+    assert dialog.table.rowCount() == 2, "машины при этом остались"
+    assert "Место погрузки" in dialog.problems_label.text()
+    dialog.deleteLater()
+
+
+def test_duplicate_roles_are_reported(qt_app, address_book, work_file):
+    dialog = dialog_for(qt_app, storage=work_file("layouts.json"))
+    dialog.load_file(make_file(work_file("table.xlsx")))
+
+    combo = dialog._role_combos[ROLE_UNLOADING]
+    combo.setCurrentIndex(combo.findData(1))  # та же колонка, что у VIN
+    assert dialog._plan is None
+    assert "разных полей" in dialog.problems_label.text()
+    dialog.deleteLater()
+
+
+# ── Перенос в форму ─────────────────────────────────────────────────────────
+
+def test_transfer_fills_window_and_remembers_layout(qt_app, address_book,
+                                                    work_file, quiet_messages):
+    window = FakeWindow()
+    storage = work_file("layouts.json")
+    dialog = dialog_for(qt_app, window=window, storage=storage)
+    path = make_file(work_file("table.xlsx"))
+    dialog.load_file(path)
+    dialog.remember_check.setChecked(True)
+
+    dialog._on_transfer()
+
+    assert len(window.vehicles_tab.get_data()) == 2
+    assert window.contract_tab.filled is not None
+    assert window.contract_tab.filled["route"] == "Чехов - Казань"
+    assert quiet_messages, "оператор видит итог переноса"
+
+    width = read_xlsx(path).width
+    signature = dialog._signature
+    saved = find_layout(signature, width, storage)
+    assert saved is not None, "раскладка сохранена"
+    assert saved["roles"] == dialog._roles_from_box()
+
+
+def test_transfer_does_not_remember_when_unchecked(qt_app, address_book,
+                                                   work_file, quiet_messages):
+    window = FakeWindow()
+    storage = work_file("layouts.json")
+    dialog = dialog_for(qt_app, window=window, storage=storage)
+    dialog.load_file(make_file(work_file("table.xlsx")))
+    dialog.remember_check.setChecked(False)
+
+    dialog._on_transfer()
+    assert load_layouts(storage) == {}
+    assert len(window.vehicles_tab.get_data()) == 2
+
+
+def test_saved_layout_is_used_on_next_file(qt_app, address_book, work_file,
+                                           quiet_messages):
+    storage = work_file("layouts.json")
+    first = dialog_for(qt_app, storage=storage)
+    first.load_file(make_file(work_file("one.xlsx")))
+    first.remember_check.setChecked(True)
+    first._on_transfer()
+    first.deleteLater()
+
+    second = dialog_for(qt_app, storage=storage)
+    second.load_file(make_file(work_file("two.xlsx")))
+    assert second._plan is not None
+    assert second._plan.layout_known is True
+    assert "сохранённая раскладка" in second.summary_label.text()
+    second.deleteLater()
+
+
+def test_transfer_asks_when_form_is_filled(qt_app, address_book, work_file,
+                                           quiet_messages, monkeypatch):
+    window = FakeWindow(vehicles=[{"vin": "СТАРЫЙ-ВИН"}])
+    dialog = dialog_for(qt_app, window=window, storage=work_file("layouts.json"))
+    dialog.load_file(make_file(work_file("table.xlsx")))
+
+    asked: list = []
+    monkeypatch.setattr(dialog, "_ask_mode",
+                        _answer(asked, "append"))
+    dialog._on_transfer()
+
+    assert asked, "у заполненной формы спросили режим"
+    assert len(window.vehicles_tab.get_data()) == 3, "машины добавлены"
+
+
+def test_transfer_cancel_keeps_form(qt_app, address_book, work_file,
+                                    quiet_messages, monkeypatch):
+    window = FakeWindow(vehicles=[{"vin": "СТАРЫЙ-ВИН"}])
+    dialog = dialog_for(qt_app, window=window, storage=work_file("layouts.json"))
+    dialog.load_file(make_file(work_file("table.xlsx")))
+    monkeypatch.setattr(dialog, "_ask_mode", _answer([], "cancel"))
+
+    dialog._on_transfer()
+    assert len(window.vehicles_tab.get_data()) == 1
+    assert not quiet_messages, "переноса не было — и итога нет"
+
+
+def _answer(asked: list, mode: str):
+    """Подмена `_ask_mode`: запоминает вызов и отдаёт выбранный режим."""
+    def ask() -> str:
+        asked.append(mode)
+        return mode
+    return ask

@@ -169,6 +169,11 @@ class VehiclesTab(TabMixin, QWidget):
 
     recognize_requested = pyqtSignal(str)
 
+    #: Запрос импорта таблицы Excel (кнопка «Импорт из Excel»).
+    #: Само окно импорта открывает главное окно: вкладка не знает, из какого
+    #: файла и в какое окно переносить, и не должна знать.
+    import_requested = pyqtSignal()
+
     # ── Действия вкладки (ЭТАП 2B) ──
     create_contract_requested = pyqtSignal()
     clear_requested = pyqtSignal()
@@ -229,6 +234,19 @@ class VehiclesTab(TabMixin, QWidget):
         self.btn_remove = theme.danger_button("Удалить ТС")
         self.btn_remove.clicked.connect(self._on_remove_vehicle)
         button_layout.addWidget(self.btn_remove)
+
+        # ── Импорт таблицы заказчика ──
+        # Таблицу (`Новая таблица.xlsx` и подобные) оператор получает от
+        # заказчика: VIN, марка и точки маршрута уже есть в файле, и вносить
+        # их руками не нужно. Кнопка живёт здесь, рядом с «Добавить ТС»:
+        # это то же действие — пополнить таблицу машин.
+        self.btn_import_excel = theme.secondary_button(
+            "📥 Импорт из Excel",
+            tooltip="Занести машины, места погрузки/выгрузки и маршрут из "
+                    "таблицы заказчика",
+        )
+        self.btn_import_excel.clicked.connect(self._on_import_requested)
+        button_layout.addWidget(self.btn_import_excel)
 
         button_layout.addStretch()
 
@@ -316,6 +334,17 @@ class VehiclesTab(TabMixin, QWidget):
 
         # Оператор поправил ячейку — подсветка VIN пересчитывается сразу.
         self.table.itemChanged.connect(self._on_item_changed)
+
+    def _on_import_requested(self) -> None:
+        """
+        Нажата кнопка «Импорт из Excel».
+
+        Вкладка только сообщает о намерении: файл выбирают и переносят в
+        форму через окно импорта (его открывает главное окно). Так вкладка
+        остаётся про таблицу ТС и не знает про Excel и диалоги.
+        """
+        logger.debug("VehiclesTab: запрошен импорт таблицы Excel")
+        self.import_requested.emit()
 
     def _on_item_changed(self, item: QTableWidgetItem) -> None:
         """

@@ -1,0 +1,477 @@
+#!/usr/bin/env python3
+# -*- coding: utf-8 -*-
+"""
+Роли колонок таблицы: где VIN, где адреса, где марка — по СОДЕРЖИМОМУ.
+
+Зачем так, а не по номерам колонок
+----------------------------------
+В файлах заказчиков НЕТ шапки: данные начинаются с первой строки. Раскладка
+при этом у каждого своя — в девяти присланных файлах их четыре, а внутри
+одного файла встречается сдвиг строки на колонку. Поэтому колонка опознаётся
+по значениям: VIN — семнадцать символов по стандарту, адрес — адресные
+маркеры («обл», «г.», «ул.», «ш.», «влад.»), госномер — формат «А123ВС77»,
+ФИО — три слова с заглавной, дата — «04.12.2026».
+
+Что получается на практике (приёмочный прогон на 9 файлах):
+    файл (3):  дата=VIN?нет: роли «дата=1, VIN=2, модель=3, комплектация=4,
+               погрузка=5, выгрузка=7, дата=11»;
+    файл (2):  «дата=1, модель=2, VIN=3, погрузка=4, выгрузка=6»;
+    файл (6):  первая строка сдвинута — VIN всё равно находится (см. plan.py).
+
+Раскладка запоминается
+----------------------
+`layout_signature()` даёт короткую подпись набора колонок (например
+«DVTTPOPF…»). По ней `layout_store.py` находит сохранённую раскладку, и
+следующий файл того же заказчика разбирается по выученным ролям, а не по
+догадке. Подпись строится по САМОЙ КОЛОНКЕ (тип значения), а не по данным:
+две выгрузки одного заказчика дают одну подпись.
+"""
+
+from __future__ import annotations
+
+import re
+from dataclasses import dataclass, field
+from typing import Dict, Iterable, List, Mapping, Sequence, Tuple
+
+from services.table_import.reader import Sheet
+
+# ── Роли колонок ────────────────────────────────────────────────────────────
+#: Роли, которые вкладка «Перевозимые авто» реально переносит.
+ROLE_VIN = "vin"
+ROLE_MODEL = "model"
+ROLE_TRIM = "trim"
+ROLE_LOADING = "loading"
+ROLE_UNLOADING = "unloading"
+ROLE_DATE = "date"
+
+#: Служебные роли: в форму не переносятся, нужны, чтобы не спутать колонку
+#: водителя с маркой машины и чтобы подпись раскладки была устойчивой.
+ROLE_DRIVER = "driver"
+ROLE_PLATE = "plate"
+
+#: Порядок ролей в интерфейсе (и в подписи раскладки).
+ROLES: Tuple[str, ...] = (
+    ROLE_VIN, ROLE_MODEL, ROLE_TRIM, ROLE_LOADING, ROLE_UNLOADING, ROLE_DATE,
+    ROLE_DRIVER, ROLE_PLATE,
+)
+
+#: Роли, которые попадают в план импорта (их можно выбрать в диалоге).
+IMPORT_ROLES: Tuple[str, ...] = (
+    ROLE_VIN, ROLE_MODEL, ROLE_TRIM, ROLE_LOADING, ROLE_UNLOADING, ROLE_DATE,
+)
+
+#: Человекочитаемые названия ролей (для диалога и замечаний).
+ROLE_TITLES: Dict[str, str] = {
+    ROLE_VIN: "VIN-код",
+    ROLE_MODEL: "Марка/Модель",
+    ROLE_TRIM: "Комплектация",
+    ROLE_LOADING: "Место погрузки",
+    ROLE_UNLOADING: "Место выгрузки",
+    ROLE_DATE: "Дата",
+    ROLE_DRIVER: "Водитель",
+    ROLE_PLATE: "Госномер",
+}
+
+# ── Признаки значений ───────────────────────────────────────────────────────
+#: VIN: 17 символов, латиница и цифры; I, O, Q по стандарту ISO 3779 не
+#: используются. Регистр не важен — в файлах встречается и строчный VIN.
+VIN_RE = re.compile(r"^[A-HJ-NPR-Z0-9]{17}$", re.IGNORECASE)
+#: Дата в файлах — строка «04.12.2026» (может прийти из Excel как datetime,
+#: тогда её уже привёл к строке reader.normalize_cell).
+DATE_RE = re.compile(r"^\d{1,2}[.\-/]\d{1,2}[.\-/]\d{2,4}$")
+#: Госномер: «К164УР790», «Р019МХ75», «Н039СО 190» — буква, три цифры, две
+#: буквы, регион. Латиница тоже принимается: файлы набирают и так.
+PLATE_RE = re.compile(
+    r"^[АВЕКМНОРСТУХABCEHKMOPTXY]\s?\d{3}\s?"
+    r"[АВЕКМНОРСТУХABCEHKMOPTXY]{2}\s?\d{2,3}$",
+    re.IGNORECASE,
+)
+#: Адресные маркеры: по ним строка узнаётся как адрес, даже если это просто
+#: «ТЛЦ "Белый Раст", Московская обл., …».
+ADDRESS_MARKERS = re.compile(
+    r"(обл|край|респ|г\.\s|город|ул\.|улица|ш\.|шоссе|д\.\s|дом|пр-|проспект|"
+    r"пер\.|переулок|тракт|проезд|наб\.|площадь|влад|влд|зд\.|здание|"
+    r"строение|стр\.|корп|м\.р-н|г\.о\.|мкр|тер\.|кадастровый)",
+    re.IGNORECASE,
+)
+#: Наименование юрлица — не адрес: «ООО "ТЕРРА АВТО"», «ИП Хейгетян».
+ORG_RE = re.compile(r"\b(ООО|ОАО|ЗАО|ПАО|НАО|АО|ИП)\b", re.IGNORECASE)
+#: Склад или терминал в коде заказчика: «Chekhov 1 Osnovnoy sklad (avto)»,
+#: «ТЛЦ "Белый Раст"», «Склад Пикино».
+WAREHOUSE_RE = re.compile(r"sklad|склад|тлц|терминал|terminal", re.IGNORECASE)
+#: Код салона из справочника: JMR-A048.
+SALON_CODE_RE = re.compile(r"^JMR-[A-Za-z]\d{3}$", re.IGNORECASE)
+#: ФИО водителя: три слова с заглавной буквы.
+FIO_RE = re.compile(r"^[А-ЯЁ][а-яё\-]+\s+[А-ЯЁ][а-яё\-]+\s+[А-ЯЁ][а-яё\-]+$")
+#: Число (код заявки, количество): цифры, необязательная дробная часть.
+NUMBER_RE = re.compile(r"^\d+(?:[.,]\d+)?$")
+#: Слова в марке/модели: латиница, кириллица, цифры, дефис, пробел.
+_MODEL_RE = re.compile(r"^[A-Za-zА-Яа-яЁё0-9][A-Za-zА-Яа-яЁё0-9 \-./]{0,39}$")
+
+#: Порог уверенности: колонка считается «своей» для признака.
+ROLE_THRESHOLD = 0.6
+#: Доля значения в колонке, выше которой соседняя колонка не считается
+#: маркой/комплектацией (адрес, дата, ФИО, госномер, VIN).
+FOREIGN_THRESHOLD = 0.3
+
+#: Буквы типов колонок для подписи раскладки (одна буква на колонку).
+KIND_VIN = "V"
+KIND_ADDRESS = "A"
+KIND_PLACE = "P"
+KIND_DATE = "D"
+KIND_PLATE = "N"
+KIND_FIO = "F"
+KIND_ORG = "O"
+KIND_MODEL = "M"
+KIND_TEXT = "T"
+KIND_EMPTY = "E"
+
+
+@dataclass(frozen=True)
+class ColumnProfile:
+    """Профиль одной колонки: чем она заполнена."""
+
+    index: int
+    filled: int
+    unique: int
+    sample: str
+    scores: Mapping[str, float] = field(default_factory=dict)
+
+    def score(self, name: str) -> float:
+        """Доля значений колонки, похожих на признак `name`."""
+        return float(self.scores.get(name, 0.0))
+
+    @property
+    def kind(self) -> str:
+        """Короткий тип колонки для подписи раскладки."""
+        if not self.filled:
+            return KIND_EMPTY
+        if self.score("vin") >= ROLE_THRESHOLD:
+            return KIND_VIN
+        if self.score("address") >= ROLE_THRESHOLD:
+            return KIND_ADDRESS
+        if self.score("place") >= ROLE_THRESHOLD:
+            return KIND_PLACE
+        if self.score("date") >= ROLE_THRESHOLD:
+            return KIND_DATE
+        if self.score("plate") >= ROLE_THRESHOLD:
+            return KIND_PLATE
+        if self.score("fio") >= ROLE_THRESHOLD:
+            return KIND_FIO
+        if self.score("org") >= ROLE_THRESHOLD:
+            return KIND_ORG
+        if self.score("model") >= ROLE_THRESHOLD:
+            return KIND_MODEL
+        return KIND_TEXT
+
+
+# ── Признаки одного значения ────────────────────────────────────────────────
+
+def is_vin(value: str) -> bool:
+    """Значение похоже на VIN (17 символов, латиница и цифры)."""
+    return bool(VIN_RE.match(str(value or "").strip()))
+
+
+def is_date(value: str) -> bool:
+    return bool(DATE_RE.match(str(value or "").strip()))
+
+
+def is_plate(value: str) -> bool:
+    return bool(PLATE_RE.match(str(value or "").strip()))
+
+
+def is_org(value: str) -> bool:
+    """Строка — наименование юрлица («ООО «Ромашка»», «ИП Хейгетян»)."""
+    return bool(ORG_RE.search(str(value or "")))
+
+
+def is_address(value: str) -> bool:
+    """
+    Строка — почтовый адрес.
+
+    Длина проверяется вместе с маркерами: «г. Москва» — ещё не адрес точки,
+    а «г. Москва, ул. Автозаводская, д. 23 к. 5» — адрес.
+    """
+    text = str(value or "").strip()
+    return len(text) >= 20 and bool(ADDRESS_MARKERS.search(text))
+
+
+def is_warehouse_code(value: str) -> bool:
+    """Строка — код нашего склада/терминала, а не адрес."""
+    return bool(WAREHOUSE_RE.search(str(value or "").strip()))
+
+
+def is_salon_code(value: str) -> bool:
+    """Строка — код салона из справочника (JMR-A048)."""
+    return bool(SALON_CODE_RE.match(str(value or "").strip()))
+
+
+def is_place(value: str) -> bool:
+    """
+    Строка — ЛЮБОЕ указание точки маршрута.
+
+    Точка приходит в трёх видах, и все три равноправны: адрес, код нашего
+    склада («Chekhov 1 Osnovnoy sklad (avto)») и код салона («JMR-A061»).
+    Именно поэтому погрузку/выгрузку нельзя искать только по «адресу».
+    """
+    text = str(value or "").strip()
+    return is_address(text) or is_warehouse_code(text) or is_salon_code(text)
+
+
+def is_fio(value: str) -> bool:
+    return bool(FIO_RE.match(str(value or "").strip()))
+
+
+def is_number(value: str) -> bool:
+    return bool(NUMBER_RE.match(str(value or "").strip()))
+
+
+def is_model_like(value: str) -> bool:
+    """
+    Строка похожа на марку/модель/комплектацию автомобиля.
+
+    Отсекаются служебные значения: адрес, дата, ФИО, госномер, юрлицо, VIN,
+    одно число. Остаётся короткий текст из букв и цифр — «S9», «GS8IIFL»,
+    «SX Premium», «JETOUR DASHING», «Volvo».
+    """
+    text = str(value or "").strip()
+    if not text or len(text) > 40:
+        return False
+    if not any(char.isalpha() for char in text):
+        return False
+    if is_number(text) or is_date(text) or is_vin(text) or is_plate(text):
+        return False
+    if is_org(text) or is_address(text) or is_fio(text) or is_place(text):
+        return False
+    return bool(_MODEL_RE.match(text))
+
+
+#: Пары «признак → проверка». Порядок = приоритет в подписи раскладки.
+CHECKS: Dict[str, object] = {
+    "vin": is_vin,
+    "address": is_address,
+    "place": is_place,
+    "date": is_date,
+    "plate": is_plate,
+    "fio": is_fio,
+    "org": is_org,
+    "model": is_model_like,
+    "number": is_number,
+}
+
+
+def profile_column(index: int, values: Sequence[str]) -> ColumnProfile:
+    """Считает профиль одной колонки (доли по каждому признаку)."""
+    filled = [str(value).strip() for value in values if str(value).strip()]
+    total = len(filled)
+    if not total:
+        return ColumnProfile(index=index, filled=0, unique=0, sample="")
+
+    scores: Dict[str, float] = {}
+    for name, check in CHECKS.items():
+        matched = sum(1 for value in filled if check(value))  # type: ignore[operator]
+        scores[name] = matched / total
+
+    return ColumnProfile(
+        index=index,
+        filled=total,
+        unique=len(set(filled)),
+        sample=filled[0],
+        scores=scores,
+    )
+
+
+def profile_columns(sheet: Sheet) -> List[ColumnProfile]:
+    """Профили всех колонок таблицы (порядок — слева направо)."""
+    return [profile_column(index, sheet.column(index))
+            for index in range(sheet.width)]
+
+
+def layout_signature(profiles: Iterable[ColumnProfile]) -> str:
+    """
+    Подпись раскладки: по букве типа на каждую колонку.
+
+    Две выгрузки одного заказчика дают одну подпись — по ней находится
+    сохранённая раскладка (см. `layout_store.py`). Подпись НЕ содержит
+    данных: только типы колонок, поэтому её можно хранить и логировать.
+    """
+    return "".join(profile.kind for profile in profiles)
+
+
+# ── Определение ролей ───────────────────────────────────────────────────────
+
+def _vin_column(profiles: Sequence[ColumnProfile]) -> int:
+    """
+    Колонка VIN: та, где VIN БОЛЬШЕ ВСЕГО по счёту.
+
+    Порог «доля от заполненных» здесь не годится: в файле со сдвинутой
+    строкой («Новая таблица (6).xlsx») одна строка из семи лежит иначе, а в
+    маленьком файле из двух строк доля падает до 0.5. Считаем АБСОЛЮТНОЕ
+    число: 17-символьный VIN по стандарту в других графах не встречается, а
+    перепутать его с адресом или датой нельзя.
+    """
+    best_index, best_count = -1, 0
+    for column in profiles:
+        count = round(column.score("vin") * column.filled)
+        if count > best_count:
+            best_index, best_count = column.index, count
+    return best_index
+
+
+def _best(columns: Sequence[ColumnProfile], taken: Sequence[int],
+          name: str, threshold: float) -> int:
+    """
+    Колонка с самой высокой долей признака `name`.
+
+    При равенстве выбирается ЛЕВАЯ: в файлах «одинаковых» колонок (две даты,
+    два адреса) смысловая лежит раньше — дата погрузки перед датой выгрузки.
+    """
+    best_index = -1
+    best_score = 0.0
+    for column in columns:
+        if column.index in taken or not column.filled:
+            continue
+        score = column.score(name)
+        if score < threshold:
+            continue
+        if score > best_score:
+            best_index = column.index
+            best_score = score
+    return best_index
+
+
+def detect_roles(profiles: Sequence[ColumnProfile]) -> Dict[str, int]:
+    """
+    Роли колонок по содержимому.
+
+    Порядок назначения важен:
+      1. VIN — самый надёжный признак (17 символов);
+      2. водитель и госномер — чтобы их НЕ принять за марку;
+      3. дата — чтобы её НЕ принять за марку;
+      4. места: первые две «точечные» колонки слева направо — это погрузка,
+         затем выгрузка. Порядок колонок в файлах заказчиков совпадает с
+         порядком маршрута (сначала завод/склад, потом салон);
+      5. марка/модель: колонка РЯДОМ с VIN (слева или справа) и
+         комплектация — следующая за ней;
+      6. юрлицо — только для подписи раскладки, в план не идёт.
+
+    Возвращает {роль: номер колонки}; отсутствующей роли в словаре нет.
+    """
+    roles: Dict[str, int] = {}
+    taken: List[int] = []
+
+    def assign(role: str, index: int) -> None:
+        if index >= 0:
+            roles[role] = index
+            taken.append(index)
+
+    assign(ROLE_VIN, _vin_column(profiles))
+    assign(ROLE_DRIVER, _best(profiles, taken, "fio", ROLE_THRESHOLD))
+    assign(ROLE_PLATE, _best(profiles, taken, "plate", ROLE_THRESHOLD))
+    assign(ROLE_DATE, _best(profiles, taken, "date", ROLE_THRESHOLD))
+
+    places = [
+        column.index for column in profiles
+        if column.index not in taken and column.filled
+        and column.score("place") >= ROLE_THRESHOLD
+    ]
+    if places:
+        assign(ROLE_LOADING, places[0])
+    if len(places) > 1:
+        assign(ROLE_UNLOADING, places[1])
+
+    vin_index = roles.get(ROLE_VIN, -1)
+    if vin_index >= 0:
+        for position in (vin_index + 1, vin_index - 1):
+            if not 0 <= position < len(profiles) or position in taken:
+                continue
+            column = profiles[position]
+            if not column.filled:
+                continue
+            if any(column.score(name) > FOREIGN_THRESHOLD
+                   for name in ("address", "date", "fio", "plate", "vin",
+                                "org", "place")):
+                continue
+            assign(ROLE_MODEL, position)
+            second = position + 1
+            if 0 <= second < len(profiles) and second not in taken:
+                candidate = profiles[second]
+                if candidate.filled and not any(
+                    candidate.score(name) > FOREIGN_THRESHOLD
+                    for name in ("address", "date", "fio", "plate", "vin",
+                                 "org", "place")
+                ):
+                    assign(ROLE_TRIM, second)
+            break
+
+    return roles
+
+
+def roles_are_valid(roles: Mapping[str, int], width: int) -> bool:
+    """
+    Роли пригодны для таблицы такой ширины.
+
+    Сохранённая раскладка применяется только если её колонки существуют и не
+    повторяются: иначе правка формата заказчиком молча перепутала бы VIN с
+    адресом.
+    """
+    used: List[int] = []
+    for role, index in roles.items():
+        if role not in ROLES:
+            return False
+        if not isinstance(index, int) or not 0 <= index < width:
+            return False
+        if index in used:
+            return False
+        used.append(index)
+    return True
+
+
+def describe_roles(roles: Mapping[str, int]) -> str:
+    """
+    Подпись ролей для журнала и диалога: «VIN=2, модель=3, погрузка=5».
+
+    Номер колонки человеческий (с единицы), как в Excel.
+    """
+    parts = [f"{ROLE_TITLES.get(role, role)}={index + 1}"
+             for role, index in sorted(roles.items(), key=lambda item: item[1])]
+    return ", ".join(parts)
+
+
+__all__ = [
+    "ADDRESS_MARKERS",
+    "CHECKS",
+    "DATE_RE",
+    "FOREIGN_THRESHOLD",
+    "IMPORT_ROLES",
+    "ColumnProfile",
+    "ROLES",
+    "ROLE_DATE",
+    "ROLE_DRIVER",
+    "ROLE_LOADING",
+    "ROLE_MODEL",
+    "ROLE_PLATE",
+    "ROLE_THRESHOLD",
+    "ROLE_TITLES",
+    "ROLE_TRIM",
+    "ROLE_UNLOADING",
+    "ROLE_VIN",
+    "VIN_RE",
+    "describe_roles",
+    "detect_roles",
+    "is_address",
+    "is_date",
+    "is_fio",
+    "is_model_like",
+    "is_number",
+    "is_org",
+    "is_place",
+    "is_plate",
+    "is_salon_code",
+    "is_vin",
+    "is_warehouse_code",
+    "layout_signature",
+    "profile_column",
+    "profile_columns",
+    "roles_are_valid",
+]

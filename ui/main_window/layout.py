@@ -240,6 +240,11 @@ class LayoutMixin:
         self.trailer_tab.recognize_requested.connect(self._on_tab_recognize_requested)
         self.contract_tab.recognize_requested.connect(self._on_tab_recognize_requested)
 
+        # ── Импорт таблицы Excel ──
+        # Кнопка живёт на вкладке «Перевозимые авто», а диалог открывает
+        # главное окно: вкладка не знает ни про файлы, ни про Excel.
+        self.vehicles_tab.import_requested.connect(self._on_import_table)
+
         # ── Действия вкладок (ЭТАП 2B) ──
         # Кнопка «Создать договор» есть и на вкладках, и в шапке: она собирает
         # данные со ВСЕХ вкладок — документ один. «Очистить форму» очищает
@@ -428,6 +433,21 @@ class LayoutMixin:
         logger.info("Открыт диалог загрузки документов")
         result = DocumentImportDialog(self).exec_()
         logger.info("Диалог загрузки документов закрыт: результат=%s", result)
+
+    def _on_import_table(self):
+        """
+        Импорт таблицы Excel заказчика (кнопка на вкладке «Перевозимые авто»).
+
+        Файл выбирается в диалоге; данные переносятся в ФОРМУ (вкладки
+        «Договор» и «Перевозимые авто»), в базу ничего не пишется.
+        Импорт внутри метода: модуль тянет openpyxl и справочник адресов, а
+        нужен он только по нажатию кнопки — при старте окна он не нужен.
+        """
+        from ui.table_import_dialog import TableImportDialog
+
+        logger.info("Открыт диалог импорта таблицы Excel")
+        result = TableImportDialog(self).exec_()
+        logger.info("Диалог импорта таблицы закрыт: результат=%s", result)
 
     # --------------------------------------------------------
     # ОЧИСТКА ФОРМЫ  ← ЭТАП 2B
