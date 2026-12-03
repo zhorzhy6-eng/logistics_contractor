@@ -14,11 +14,19 @@ db.database.read_salons_rows).
 
 Сортировка: включена по клику на заголовок, при загрузке — по алфавиту.
 
-Ширины колонок (ШАГ FIX-5, уточнено в ШАГЕ FIX-6/D): ВСЕ колонки можно
-тянуть мышью — ID 60, Код 100, Наименование 220, Город 140, Адрес 380,
-«Использован» 90; раскладка запоминается в QSettings и восстанавливается
-при следующем открытии, а длинный текст ячейки виден целиком во
-всплывающей подсказке.
+Колонок три: наименование салона, город, адрес. ID, код салона и счётчик
+использований из таблицы убраны (шаг «Справочник: три колонки»): оператору
+они не нужны, а ширина списка из-за них падала. Сами поля никуда не
+делись — код и ИНН по-прежнему ищутся поиском и правятся в карточке
+записи; id записи лежит в ячейке наименования (Qt.UserRole).
+
+Ширины колонок: наименование (320) и город (160) тянутся мышью, адрес
+растягивается на всё оставшееся место — на широком окне справа не
+остаётся пустого поля. Раскладка наименования и города запоминается в
+QSettings и восстанавливается при следующем открытии, а длинный текст
+ячейки виден целиком во всплывающей подсказке. Ключ раскладки
+версионирован (_V2): сохранённые ширины прежних шести колонок к новой
+таблице неприменимы.
 
 В connect — только методы и слоты, без lambda: lambda, захватывающая окно,
 создаёт цикл ссылок Python ↔ Qt.
@@ -42,49 +50,45 @@ from db.database import (
 from ui import theme
 from ui.widgets.table_helpers import (
     MODE_FIXED,
+    MODE_STRETCH,
     install_tooltip_on_table, save_column_widths, setup_point_table,
 )
 
 logger = logging.getLogger("ui.address_book_dialog")
 
-#: Колонки таблицы справочника: код, наименование салона, город, адрес, счётчик.
-COL_ID = 0
-COL_CODE = 1
-COL_SALON_NAME = 2
-COL_SALON_CITY = 3
-COL_ADDRESS = 4
-COL_USAGE = 5
+#: Колонки таблицы справочника: наименование салона, город, адрес.
+#: ID, код салона и счётчик использований в таблице не показываются.
+COL_SALON_NAME = 0
+COL_SALON_CITY = 1
+COL_ADDRESS = 2
 
 #: Поля салона, которые диалог хранит и возвращает наружу.
 SALON_FIELDS = ("salon_name", "salon_code", "salon_inn", "salon_city")
 
-#: Режимы и ширины колонок таблицы справочника (ШАГ FIX-6, часть D).
-#: ВСЕ колонки — Interactive: оператор тянет границу мышью, и ширина
-#: запоминается. Раньше наименование и адрес были Stretch, а остальные —
-#: по содержимому: такую колонку Qt пересчитывает сам, и ручная правка
-#: (а с ней и сохранение раскладки) не работала (см. ШАГ FIX-5).
+#: Режимы и ширины колонок таблицы справочника.
+#: Наименование и город — фиксированные и тянутся мышью (ширина
+#: запоминается в QSettings, см. ШАГ FIX-5/FIX-6). Адрес — Stretch: он
+#: самый длинный, и таблица из трёх колонок без растяжения оставляла бы
+#: справа пустое поле на широком окне. Руками тянуть адрес нечего: он и
+#: так занимает всё оставшееся место, а сузить наименование или город
+#: по-прежнему можно.
 COLUMNS_CONFIG = (
-    (COL_ID, MODE_FIXED, 60),
-    (COL_CODE, MODE_FIXED, 100),
-    (COL_SALON_NAME, MODE_FIXED, 220),
-    (COL_SALON_CITY, MODE_FIXED, 140),
-    (COL_ADDRESS, MODE_FIXED, 380),
-    (COL_USAGE, MODE_FIXED, 90),
+    (COL_SALON_NAME, MODE_FIXED, 320),
+    (COL_SALON_CITY, MODE_FIXED, 160),
+    (COL_ADDRESS, MODE_STRETCH, 0),
 )
 
 #: Нижние границы ширин: ниже этих значений колонка не сжимается —
-#: шапка не «схлопывается» до «Наиме», «Адре».
+#: шапка не «схлопывается» до «Наиме», «Горо».
 COLUMN_MINIMUMS = {
-    COL_ID: 50,
-    COL_CODE: 90,
-    COL_SALON_NAME: 150,
-    COL_SALON_CITY: 110,
-    COL_ADDRESS: 200,
-    COL_USAGE: 80,
+    COL_SALON_NAME: 200,
+    COL_SALON_CITY: 120,
 }
 
 #: Ключ QSettings для раскладки колонок справочника.
-WIDTHS_KEY = "ui/address_book_dialog/columns"
+#: Суффикс _V2 — состав колонок сменился (было шесть, стало три), и
+#: сохранённые ширины прежней таблицы к новой не подходят.
+WIDTHS_KEY = "ui/address_book_dialog/columns_v2"
 
 
 class EditAddressDialog(QDialog):
@@ -215,9 +219,11 @@ class AddressBookDialog(QDialog):
         layout.addLayout(search_layout)
 
         # ── Таблица ──
-        self.table = QTableWidget(0, 6)
+        # Колонок три: наименование салона, город, адрес. ID, код и счётчик
+        # использований убраны — оператору они не нужны.
+        self.table = QTableWidget(0, 3)
         self.table.setHorizontalHeaderLabels([
-            "ID", "Код", "Наименование салона", "Город", "Адрес", "Использован",
+            "Наименование салона", "Город", "Адрес",
         ])
 
         # ── СОРТИРОВКА ──
@@ -356,17 +362,12 @@ class AddressBookDialog(QDialog):
             row = self.table.rowCount()
             self.table.insertRow(row)
 
-            item_id = QTableWidgetItem(str(item.get("id", "")))
-            item_id.setData(Qt.UserRole, item)
-            self.table.setItem(row, COL_ID, item_id)
+            # Полная запись лежит в ячейке наименования (Qt.UserRole):
+            # по ней работают правка, удаление и возврат выбранного адреса.
+            item_name = QTableWidgetItem(item.get("salon_name", "") or "")
+            item_name.setData(Qt.UserRole, item)
+            self.table.setItem(row, COL_SALON_NAME, item_name)
 
-            self.table.setItem(
-                row, COL_CODE, QTableWidgetItem(item.get("salon_code", "") or "")
-            )
-            self.table.setItem(
-                row, COL_SALON_NAME,
-                QTableWidgetItem(item.get("salon_name", "") or ""),
-            )
             self.table.setItem(
                 row, COL_SALON_CITY,
                 QTableWidgetItem(item.get("salon_city", "") or ""),
@@ -374,12 +375,8 @@ class AddressBookDialog(QDialog):
             self.table.setItem(
                 row, COL_ADDRESS, QTableWidgetItem(item.get("address", "") or "")
             )
-            self.table.setItem(
-                row, COL_USAGE,
-                QTableWidgetItem(f"{item.get('usage_count', 0)} раз"),
-            )
 
-        # Включаем сортировку и сортируем по «Адрес» (колонка 4).
+        # Включаем сортировку и сортируем по «Адрес».
         self.table.setSortingEnabled(True)
         self.table.sortByColumn(COL_ADDRESS, Qt.AscendingOrder)
 
@@ -395,7 +392,7 @@ class AddressBookDialog(QDialog):
         row = self.table.currentRow()
         if row < 0:
             return None
-        item = self.table.item(row, COL_ID)
+        item = self.table.item(row, COL_SALON_NAME)
         if not item:
             return None
         return item.data(Qt.UserRole)
@@ -583,11 +580,14 @@ class AddressBookDialog(QDialog):
                 for value in (header or ())
                 if value is not None
             )
-            # Файл с графой «Наименование» — это таблица салонов, а не
-            # список адресов. Запасной путь по первой колонке залил бы
-            # наименования в адреса (так уже было до фикса).
-            if "наименован" in header_text or (
-                "салон" in header_text and "адрес" in header_text
+            # Файл с графой «Наименование» или «Юридическое название» —
+            # это таблица салонов, а не список адресов. Запасной путь по
+            # первой колонке залил бы наименования в адреса (так уже было
+            # до фикса).
+            if (
+                "наименован" in header_text
+                or "юридическ" in header_text
+                or ("салон" in header_text and "адрес" in header_text)
             ):
                 logger.warning(
                     "Файл похож на таблицу салонов — запасное чтение первой "

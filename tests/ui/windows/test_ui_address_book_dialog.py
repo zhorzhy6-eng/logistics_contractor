@@ -5,8 +5,9 @@
 
 Проверяется ui/address_book_dialog.py:
 
-  * колонки таблицы — код, наименование салона, город, адрес, счётчик
-    использований (значения берутся из полей записи, а не из адреса);
+  * колонки таблицы — наименование салона, город, адрес (значения берутся
+    из полей записи, а не из адреса); ID, код и счётчик использований в
+    таблицу не выводятся;
   * EditAddressDialog: поля кода, наименования, ИНН и города, get_data()
     и обязательность адреса;
   * импорт из Excel: графы ищутся по заголовкам (КОД / ИНН / Юр. Лицо /
@@ -27,13 +28,14 @@ os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 
 import openpyxl  # noqa: E402
 import pytest  # noqa: E402
+from PyQt5.QtCore import Qt  # noqa: E402
 from PyQt5.QtWidgets import (  # noqa: E402
     QApplication, QDialog, QHeaderView,
 )
 
 from db.database import get_addresses, save_address  # noqa: E402
 from ui.address_book_dialog import (  # noqa: E402
-    COL_ADDRESS, COL_CODE, COL_ID, COL_SALON_CITY, COL_SALON_NAME, COL_USAGE,
+    COL_ADDRESS, COL_SALON_CITY, COL_SALON_NAME,
     COLUMN_MINIMUMS, WIDTHS_KEY, AddressBookDialog, EditAddressDialog,
 )
 from ui.widgets.table_helpers import (  # noqa: E402
@@ -173,25 +175,37 @@ def names_without_addresses_xlsx(work_dir):
     return str(path)
 
 
+@pytest.fixture
+def dealer_names_only_xlsx(work_dir):
+    """Файл дилера с пустой адресной графой: имена не должны стать адресами."""
+    path = work_dir / "dealer_names_only.xlsx"
+    workbook = openpyxl.Workbook()
+    sheet = workbook.active
+    sheet.append(["Юридическое название", "Адрес доставки а/м"])
+    for name, _address, _clean in TWO_COLUMN_SALON_ROWS:
+        sheet.append([name, ""])
+    workbook.save(str(path))
+    return str(path)
+
+
 # ─────────────────────────────────────────────────────────────
 # Таблица справочника
 # ─────────────────────────────────────────────────────────────
 
 def test_table_columns(qt_app, isolated_db):
+    """В таблице три колонки: ID, код и «использован» убраны."""
     dialog = AddressBookDialog("unloading")
 
     headers = [
         dialog.table.horizontalHeaderItem(i).text()
         for i in range(dialog.table.columnCount())
     ]
-    assert headers == [
-        "ID", "Код", "Наименование салона", "Город", "Адрес", "Использован",
-    ]
+    assert headers == ["Наименование салона", "Город", "Адрес"]
 
 
 def test_table_shows_salon_fields(qt_app, isolated_db):
     """Колонки заполняются полями записи, а не только адресом."""
-    save_address(
+    record_id = save_address(
         "unloading", SALON_ROW[4],
         salon_name=SALON_ROW[2], salon_code=SALON_ROW[0],
         salon_inn=SALON_ROW[1], salon_city=SALON_ROW[3],
@@ -200,21 +214,22 @@ def test_table_shows_salon_fields(qt_app, isolated_db):
     dialog = AddressBookDialog("unloading")
 
     assert dialog.table.rowCount() == 1
-    assert dialog.table.item(0, COL_CODE).text() == "JMR-A048"
     assert dialog.table.item(0, COL_SALON_NAME).text() == 'ООО "КАР АЦ"'
     assert dialog.table.item(0, COL_SALON_CITY).text() == "Москва"
     assert dialog.table.item(0, COL_ADDRESS).text() == SALON_ROW[4]
-    assert dialog.table.item(0, COL_USAGE).text() == "1 раз"
+    # Кода и счётчика использований в таблице нет, а id записи не потерян:
+    # он лежит в ячейке наименования и по нему работают правка и удаление.
+    assert dialog.table.columnCount() == 3
+    assert dialog.table.item(0, COL_SALON_NAME).data(Qt.UserRole)["id"] == record_id
 
 
 def test_table_row_without_salon_fields(qt_app, isolated_db):
-    """Прежняя запись (только адрес) показывается пустыми колонками салона."""
+    """Прежняя запись (только адрес) показывается пустым наименованием."""
     save_address("loading", "г. Москва, ул. Южная, д. 2")
 
     dialog = AddressBookDialog("loading")
 
     assert dialog.table.rowCount() == 1
-    assert dialog.table.item(0, COL_CODE).text() == ""
     assert dialog.table.item(0, COL_SALON_NAME).text() == ""
     assert dialog.table.item(0, COL_ADDRESS).text() == "г. Москва, ул. Южная, д. 2"
 
@@ -234,7 +249,7 @@ def test_search_by_code_and_name(qt_app, isolated_db):
     dialog.search_input.setText("JMR-A048")
     dialog._reload_first_page()
     assert dialog.table.rowCount() == 1
-    assert dialog.table.item(0, COL_CODE).text() == "JMR-A048"
+    assert dialog.table.item(0, COL_SALON_NAME).text() == 'ООО "КАР АЦ"'
 
     dialog.search_input.setText("Другой")
     dialog._reload_first_page()
@@ -426,6 +441,23 @@ def test_import_does_not_take_name_column_as_address(
     assert get_addresses("unloading") == []
 
 
+def test_import_does_not_take_dealer_name_as_address(
+    qt_app, isolated_db, dealer_names_only_xlsx, monkeypatch, quiet_dialogs
+):
+    """
+    Файл дилера («Юридическое название» + «Адрес доставки а/м») с пустой
+    адресной графой запасным путём не читается: иначе наименования снова
+    попали бы в адреса.
+    """
+    _patch_file_dialog(monkeypatch, dealer_names_only_xlsx)
+    dialog = AddressBookDialog("unloading")
+    monkeypatch.setattr(dialog, "_reload_first_page", lambda: None)
+
+    dialog._on_import_excel()
+
+    assert get_addresses("unloading") == []
+
+
 def test_import_cancelled_does_nothing(
     qt_app, isolated_db, salon_xlsx, monkeypatch, quiet_dialogs
 ):
@@ -449,32 +481,26 @@ LONG_SALON_ADDRESS = (
     "Курьяновского бульвара, пост охраны № 2"
 )
 
-#: Ожидаемые ширины колонок (ШАГ FIX-6, часть D).
+#: Ожидаемые ширины колонок. Адрес — Stretch: его ширину считает Qt,
+#: поэтому в ожиданиях его нет.
 EXPECTED_WIDTHS = {
-    COL_ID: 60,
-    COL_CODE: 100,
-    COL_SALON_NAME: 220,
-    COL_SALON_CITY: 140,
-    COL_ADDRESS: 380,
-    COL_USAGE: 90,
+    COL_SALON_NAME: 320,
+    COL_SALON_CITY: 160,
 }
 
 
-def test_all_columns_interactive(qt_app, isolated_db):
-    """Все колонки тянутся мышью: ни одной Stretch / ResizeToContents."""
+def test_name_and_city_interactive_address_stretch(qt_app, isolated_db):
+    """Наименование и город тянутся мышью, адрес занимает остаток ширины."""
     dialog = AddressBookDialog("unloading")
     header = dialog.table.horizontalHeader()
 
-    modes = {
-        column: header.sectionResizeMode(column)
-        for column in range(dialog.table.columnCount())
-    }
-
-    assert modes == {column: QHeaderView.Interactive for column in modes}, modes
+    assert header.sectionResizeMode(COL_SALON_NAME) == QHeaderView.Interactive
+    assert header.sectionResizeMode(COL_SALON_CITY) == QHeaderView.Interactive
+    assert header.sectionResizeMode(COL_ADDRESS) == QHeaderView.Stretch
 
 
 def test_column_widths_are_configured(qt_app, isolated_db):
-    """Ширины колонок — как задано: ID 60, Код 100, Адрес 380, …"""
+    """Ширины колонок — как задано: Наименование 320, Город 160."""
     dialog = AddressBookDialog("unloading")
     header = dialog.table.horizontalHeader()
 
@@ -489,26 +515,26 @@ def test_columns_can_be_resized(qt_app, isolated_db):
     dialog = AddressBookDialog("unloading")
     header = dialog.table.horizontalHeader()
 
-    header.resizeSection(COL_ADDRESS, 520)
-    assert header.sectionSize(COL_ADDRESS) == 520
+    header.resizeSection(COL_SALON_NAME, 420)
+    assert header.sectionSize(COL_SALON_NAME) == 420
 
-    header.resizeSection(COL_ADDRESS, 10)          # ниже минимума не пустит
-    assert header.sectionSize(COL_ADDRESS) == header.minimumSectionSize()
+    header.resizeSection(COL_SALON_NAME, 10)       # ниже минимума не пустит
+    assert header.sectionSize(COL_SALON_NAME) == header.minimumSectionSize()
 
 
 def test_column_minimums_are_applied(qt_app, isolated_db):
     """
     Нижние границы ширин заданы.
 
-    Общий пол (minimumSectionSize) берётся по самой узкой колонке — 50 у
-    «ID»: ниже него Qt не даёт сжать ни одну колонку. При настройке каждая
-    колонка поднята до своего минимума (адрес — до 200), поэтому широкие
-    значения видны с самого открытия диалога.
+    Общий пол (minimumSectionSize) берётся по самой узкой колонке — 120 у
+    «Города»: ниже него Qt не даёт сжать ни одну колонку. При настройке
+    каждая колонка поднята до своего минимума, поэтому широкие значения
+    видны с самого открытия диалога.
     """
     dialog = AddressBookDialog("unloading")
     header = dialog.table.horizontalHeader()
 
-    assert header.minimumSectionSize() == min(COLUMN_MINIMUMS.values()) == 50
+    assert header.minimumSectionSize() == min(COLUMN_MINIMUMS.values()) == 120
 
     for column, minimum in COLUMN_MINIMUMS.items():
         assert header.sectionSize(column) >= minimum, column
@@ -534,12 +560,12 @@ def test_widths_persist_between_sessions(qt_app, isolated_db):
     """
     Раскладка колонок переживает перезапуск (QSettings).
 
-    Колонки Interactive, поэтому сохранённая ширина применяется к новой
-    таблице как есть — проверяется на адресе.
+    Наименование и город — Interactive, поэтому сохранённая ширина
+    применяется к новой таблице как есть — проверяется на наименовании.
     """
     save_address("unloading", SALON_ROW[4], salon_name=SALON_ROW[2])
     first = AddressBookDialog("unloading")
-    first.table.horizontalHeader().resizeSection(COL_ADDRESS, 460)
+    first.table.horizontalHeader().resizeSection(COL_SALON_NAME, 380)
     first.table._widths_saver.flush()
 
     saved = stored_widths(first.table, WIDTHS_KEY)
@@ -548,7 +574,7 @@ def test_widths_persist_between_sessions(qt_app, isolated_db):
 
     second = AddressBookDialog("unloading")
 
-    assert second.table.horizontalHeader().sectionSize(COL_ADDRESS) == 460
+    assert second.table.horizontalHeader().sectionSize(COL_SALON_NAME) == 380
     assert [
         second.table.horizontalHeader().sectionSize(column)
         for column in range(second.table.columnCount())

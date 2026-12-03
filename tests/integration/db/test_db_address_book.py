@@ -398,6 +398,39 @@ def test_read_salons_rows_by_headers(work_dir):
     assert "@" not in " ".join(rows[0])
 
 
+def test_read_salons_rows_legal_name_header(work_dir):
+    """
+    Файл дилера: «Юридическое название» + «Адрес доставки а/м».
+
+    Такую шапку присылают операторы вместо «Юр. Лицо» / «Адрес доставки
+    автомобилей»: кода, ИНН и города в файле нет — они остаются пустыми,
+    а наименование и адрес читаются.
+    """
+    path = work_dir / "dealer.xlsx"
+    workbook = openpyxl.Workbook()
+    sheet = workbook.active
+    sheet.append(["Юридическое название", "Адрес доставки а/м"])
+    sheet.append([
+        'ООО "АвтоТракт-Владимир"',
+        "Владимирская область, г.о. город Владимир, г. Владимир, "
+        "ул. Куйбышева, д. 24А",
+    ])
+    workbook.save(str(path))
+
+    rows = read_salons_rows(str(path))
+
+    assert rows == [{
+        "address": "Владимирская область, г.о. город Владимир, г. Владимир, "
+                   "ул. Куйбышева, д. 24А",
+        "salon_name": 'ООО "АвтоТракт-Владимир"',
+        "salon_code": "",
+        "salon_inn": "",
+        "salon_city": "",
+        "date": "",
+        "time_window": "",
+    }]
+
+
 def test_read_salons_rows_skips_empty_addresses(work_dir):
     """Строка без адреса доставки записью не считается."""
     path = _salon_xlsx(work_dir / "salons_gap.xlsx", rows=[SALON_ROW])
