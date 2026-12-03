@@ -231,6 +231,26 @@ def test_city_title_case():
     assert city_of(record, record.address) == "Нижний Новгород"
 
 
+def test_city_of_two_word_settlement():
+    """«с. Белый Раст» — город из двух слов: «Белый» без «Раст» не годится."""
+    record = DirectoryRecord(
+        id=2, point_type=POINT_LOADING,
+        address='ТЛЦ "Белый Раст", Московская обл., Дмитровский район, '
+                "с. Белый Раст, влад. 112",
+        city="тлц",
+    )
+    assert city_of(record, record.address) == "Белый Раст"
+
+
+def test_city_of_settlement_does_not_glue_lowercase_word():
+    record = DirectoryRecord(
+        id=1, point_type=POINT_UNLOADING,
+        address="Пермский край, д. Хмели, ш. Космонавтов, д. 304б",
+        city="космонавтов",
+    )
+    assert city_of(record, record.address) == "Хмели"
+
+
 def test_city_from_place_names_as_last_resort():
     assert city_of(None, "Kuchino Osnovnoy sklad (avto)", ["кучино"]) == "Кучино"
     assert city_of(None, "") == ""

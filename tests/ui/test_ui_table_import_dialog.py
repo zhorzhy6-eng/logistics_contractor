@@ -162,11 +162,53 @@ def test_load_file_shows_machines_and_route(qt_app, address_book, work_file):
 def test_roles_detected_for_file(qt_app, address_book, work_file):
     dialog = dialog_for(qt_app, storage=work_file("layouts.json"))
     dialog.load_file(make_file(work_file("table.xlsx")))
-    roles = dialog._roles_from_box()
+    roles = dialog._roles_from_map()
     assert roles[ROLE_VIN] == 1
     assert roles[ROLE_UNLOADING] == 6
     assert dialog.remember_check.isChecked() is True, \
         "новый файл — раскладку предлагается запомнить"
+    dialog.deleteLater()
+
+
+def test_column_map_shows_samples_next_to_number(qt_app, address_book, work_file):
+    """В карте колонок рядом с номером видно значение — не надо искать «колонку 5»."""
+    dialog = dialog_for(qt_app, storage=work_file("layouts.json"))
+    dialog.load_file(make_file(work_file("table.xlsx")))
+
+    assert dialog.columns_table.rowCount() >= 5
+    samples = [dialog.columns_table.item(row, 1).text()
+               for row in range(dialog.columns_table.rowCount())]
+    assert any(VIN_1 in sample for sample in samples)
+    assert any("Chekhov" in sample for sample in samples)
+    # Смысл колонки с VIN — в её строке, а не в отдельном списке ролей.
+    assert dialog._map_combos[1].currentData() == ROLE_VIN
+    dialog.deleteLater()
+
+
+def test_swap_button_flips_direction(qt_app, address_book, work_file):
+    """Склад — погрузка, салон — выгрузка: одно нажатие меняет направление."""
+    dialog = dialog_for(qt_app, storage=work_file("layouts.json"))
+    dialog.load_file(make_file(work_file("table.xlsx")))
+    assert dialog.route_edit.text() == "Чехов - Казань"
+
+    dialog.swap_button.click()
+
+    roles = dialog._roles_from_map()
+    assert roles[ROLE_LOADING] == 6, "салон стал погрузкой"
+    assert roles[ROLE_UNLOADING] == 4, "склад стал выгрузкой"
+    assert dialog.route_edit.text() == "Казань - Чехов"
+    assert "Погрузка: ООО" in dialog.points_label.text()
+    dialog.deleteLater()
+
+
+def test_swap_checks_remember(qt_app, address_book, work_file):
+    """После ручной правки раскладка запоминается сама."""
+    dialog = dialog_for(qt_app, storage=work_file("layouts.json"))
+    dialog.load_file(make_file(work_file("table.xlsx")))
+    dialog.remember_check.setChecked(False)
+
+    dialog.swap_button.click()
+    assert dialog.remember_check.isChecked() is True
     dialog.deleteLater()
 
 
@@ -200,19 +242,20 @@ def test_file_without_vin_disables_transfer(qt_app, address_book,
 # ── Правка колонок (часть «В») ──────────────────────────────────────────────
 
 def test_manual_role_change_rebuilds_plan(qt_app, address_book, work_file):
+    """Оператор снял VIN у колонки — план пересобран и перенос заблокирован."""
     dialog = dialog_for(qt_app, storage=work_file("layouts.json"))
     dialog.load_file(make_file(work_file("table.xlsx")))
-    assert dialog._plan is not None
-    assert len(dialog._plan.loadings) == 1
+    assert dialog.table.rowCount() == 2
 
-    # Колонка 9 — марка тягача «volvo»: это не точка маршрута.
-    loading_combo = dialog._role_combos[ROLE_LOADING]
-    loading_combo.setCurrentIndex(loading_combo.findData(8))
+    # Колонке 2 (VIN) сказали «пропустить» — машин в плане быть не может.
+    combo = dialog._map_combos[1]
+    combo.setCurrentIndex(combo.findData(""))
 
     assert dialog._plan is not None
-    assert len(dialog._plan.loadings) == 0, "погрузка перестала находиться"
-    assert dialog.table.rowCount() == 2, "машины при этом остались"
-    assert "Место погрузки" in dialog.problems_label.text()
+    assert dialog._plan.is_empty
+    assert dialog.table.rowCount() == 0
+    assert dialog.transfer_button.isEnabled() is False
+    assert "VIN" in dialog.problems_label.text()
     dialog.deleteLater()
 
 
@@ -220,10 +263,12 @@ def test_duplicate_roles_are_reported(qt_app, address_book, work_file):
     dialog = dialog_for(qt_app, storage=work_file("layouts.json"))
     dialog.load_file(make_file(work_file("table.xlsx")))
 
-    combo = dialog._role_combos[ROLE_UNLOADING]
-    combo.setCurrentIndex(combo.findData(1))  # та же колонка, что у VIN
+    # Колонке выгрузки (7) назначили VIN — а он уже у колонки 2.
+    combo = dialog._map_combos[6]
+    combo.setCurrentIndex(combo.findData(ROLE_VIN))
     assert dialog._plan is None
-    assert "разных полей" in dialog.problems_label.text()
+    assert "двух колонок" in dialog.problems_label.text()
+    assert "VIN-код" in dialog.problems_label.text()
     dialog.deleteLater()
 
 
@@ -249,7 +294,7 @@ def test_transfer_fills_window_and_remembers_layout(qt_app, address_book,
     signature = dialog._signature
     saved = find_layout(signature, width, storage)
     assert saved is not None, "раскладка сохранена"
-    assert saved["roles"] == dialog._roles_from_box()
+    assert saved["roles"] == dialog._roles_from_map()
 
 
 def test_transfer_does_not_remember_when_unchecked(qt_app, address_book,

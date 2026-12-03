@@ -1,32 +1,44 @@
 #!/usr/bin/env python3
 # -*- coding: utf-8 -*-
 """
-Импорт таблицы Excel: выбрать файл → проверить → перенести в форму.
+Импорт таблицы Excel: выбрать файл → проверить → поправить, если понял не так
+→ перенести в форму.
 
 Как это выглядит для оператора
 ------------------------------
-    Файл: Новая таблица (3).xlsx            [+ Выбрать файл…]
-    Машин: 6 · точек: 3 · раскладка: определена по файлу
-    ┌───┬───────────────────┬──────────────────┬──────────────┬──────────────┐
-    │ № │ VIN               │ Марка/Модель     │ Погрузка     │ Выгрузка     │
-    │ 1 │ LMGJF3S83T1001403 │ S9 SX Premium    │ Чехов, …     │ ТЕРРА АВТО,… │
-    └───┴───────────────────┴──────────────────┴──────────────┴──────────────┘
-    Маршрут: Чехов - Пермь, Владимир
-    ▸ Колонки файла (раскладка определена по содержимому)
+    Файл: Новая таблица (1).xlsx            [+ Выбрать файл…]
+    Машин: 2 · точек: 2 · раскладка определена по файлу
+    Погрузка: Белый Раст   →   Выгрузка: ООО АК «Юг-Авто»
+    [⇄ Поменять местами погрузку и выгрузку]
+    ┌───┬───────────────────┬──────────────┬─────────────────┬──────────────┐
+    │ № │ VIN               │ Марка/Модель │ Погрузка        │ Выгрузка     │
+    └───┴───────────────────┴──────────────┴─────────────────┴──────────────┘
+    Маршрут: Белый Раст - Адыгея
+    Какая колонка что значит
+    ┌─────────┬──────────────────────────────────┬───────────────────┐
+    │ Колонка │ Пример значения                  │ Что это           │
+    │ 1       │ 26.11.2026                       │ [Дата ▾]          │
+    │ 5       │ JMR-A171                         │ [— пропустить —▾] │
+    │ 6       │ ТЛЦ "Белый Раст", …              │ [Место погрузки ▾]│
+    └─────────┴──────────────────────────────────┴───────────────────┘
     [x] Запомнить раскладку для таких файлов
                                     [ Отмена ] [ Перенести в форму ]
 
 Почему так
 -----------
-  * В файлах заказчиков НЕТ шапки, поэтому главный экран — то, что импорт
-    ПОНЯЛ: машины, точки и маршрут. Ошибку видно сразу, до переноса.
-  * Раскладка определяется по содержимому, но её можно поправить в блоке
-    «Колонки файла»; галочка «Запомнить» сохраняет правку для файлов этого
-    заказчика (следующий файл разберётся без догадки).
+  * В файлах заказчиков НЕТ шапки, поэтому раскладка определяется по
+    содержимому. Но догадка бывает НЕВЕРНОЙ — и тогда оператору нужен
+    быстрый способ поправить её руками, а не искать «колонку 5» в списке.
+  * Главная правка — направление: «Белый Раст» у заказчика почти всегда
+    ПОГРУЗКА, а салон — выгрузка. Поэтому кнопка «⇄ Поменять местами»
+    переставляет две колонки одним нажатием.
+  * Карта колонок показывает РЯДОМ с каждым номером пример значения из файла
+    и выбор «что это»: понятно, не листая номера.
+  * После любой ручной правки галочка «Запомнить раскладку» включается сама:
+    следующая таблица этого заказчика разберётся уже правильно.
   * Если форма уже заполнена, диалог СПРАШИВАЕТ: заменить данные формы или
-    добавить к ним. Молча ничего не перезаписывается.
-  * В базу импорт не пишет: данные попадают только в форму, сохранение
-    договора — отдельной кнопкой, как и раньше.
+    добавить к ним. В базу импорт не пишет — данные попадают в форму,
+    сохранение договора отдельной кнопкой, как и раньше.
 """
 
 from __future__ import annotations
@@ -35,11 +47,12 @@ import logging
 from pathlib import Path
 from typing import Any, Dict, List, Optional
 
+from PyQt5.QtCore import Qt
 from PyQt5.QtGui import QBrush
 from PyQt5.QtWidgets import (
     QAbstractItemView, QCheckBox, QComboBox, QDialog, QFileDialog,
-    QGridLayout, QGroupBox, QHBoxLayout, QLabel, QLineEdit, QMessageBox,
-    QTableWidget, QTableWidgetItem, QVBoxLayout, QWidget,
+    QGroupBox, QHBoxLayout, QLabel, QLineEdit, QMessageBox, QTableWidget,
+    QTableWidgetItem, QVBoxLayout, QWidget,
 )
 
 from services.table_import import (
@@ -53,6 +66,7 @@ from services.table_import import (
     read_xlsx,
     roles_are_valid,
 )
+from services.table_import.columns import ROLE_LOADING, ROLE_UNLOADING
 from services.table_import.directory import load_directory
 from services.table_import.layout_store import find_layout, remember_layout
 from services.table_import.plan import ImportPlan
@@ -75,6 +89,11 @@ COL_NUM, COL_VIN, COL_BRAND, COL_LOADING, COL_UNLOADING, COL_WARN = range(6)
 HEADERS = ("№", "VIN", "Марка/Модель", "Погрузка", "Выгрузка", "Проверьте")
 COLUMN_WIDTHS = (40, 180, 190, 280, 280, 220)
 
+#: Колонки карты «какая колонка что значит»: номер, пример, смысл.
+MAP_COL_NUMBER, MAP_COL_SAMPLE, MAP_COL_ROLE = range(3)
+MAP_HEADERS = ("Колонка", "Пример значения", "Что это")
+MAP_COLUMN_WIDTHS = (70, 520, 260)
+
 #: Ключ QSettings: папка последнего выбранного файла (не рабочие настройки).
 LAST_DIR_KEY = "ui/table_import/last_dir"
 
@@ -83,10 +102,17 @@ FILE_FILTER = "Таблицы Excel (*.xlsx *.xlsm)"
 
 #: Длина адреса в ячейке таблицы (полный — в подсказке).
 ADDRESS_PREVIEW = 70
+#: Длина примера значения в карте колонок.
+SAMPLE_PREVIEW = 90
+#: Выше этого карта колонок прокручивается.
+MAP_MAX_HEIGHT = 180
+
+#: Пункт «колонка не нужна» в карте колонок.
+NO_ROLE_TITLE = "— пропустить —"
 
 
 class TableImportDialog(QDialog):
-    """Окно импорта таблицы Excel с предпросмотром и переносом в форму."""
+    """Окно импорта таблицы Excel с предпросмотром и правкой раскладки."""
 
     def __init__(self, window: Any = None, parent: Optional[QWidget] = None,
                  storage_path: Optional[Any] = None):
@@ -110,11 +136,11 @@ class TableImportDialog(QDialog):
         self._layout_known = False
         self._layout_title = ""
 
-        #: {роль: QComboBox} — блок «Колонки файла».
-        self._role_combos: Dict[str, QComboBox] = {}
+        #: {номер колонки файла: QComboBox «что это»} — карта колонок.
+        self._map_combos: Dict[int, QComboBox] = {}
 
         self.setWindowTitle("Импорт из Excel — перевозимые машины")
-        self.resize(1040, 720)
+        self.resize(1040, 780)
         self._build_ui()
 
     # ─────────────────────────────────────────────────────────
@@ -122,7 +148,7 @@ class TableImportDialog(QDialog):
     # ─────────────────────────────────────────────────────────
 
     def _build_ui(self) -> None:
-        """Собирает окно: файл, сводка, таблица, маршрут, колонки, кнопки."""
+        """Собирает окно: файл, сводка, таблица, маршрут, карта, кнопки."""
         layout = QVBoxLayout(self)
         layout.setSpacing(8)
 
@@ -156,6 +182,22 @@ class TableImportDialog(QDialog):
         self.summary_label.setWordWrap(True)
         layout.addWidget(self.summary_label)
 
+        # ── Что распознано как направление + быстрая перестановка ──
+        points_row = QHBoxLayout()
+        self.points_label = QLabel("")
+        self.points_label.setWordWrap(True)
+        points_row.addWidget(self.points_label, 1)
+
+        self.swap_button = theme.secondary_button(
+            "⇄ Поменять местами погрузку и выгрузку",
+            tooltip="Нажать, если импорт перепутал направление: например, "
+                    "«Белый Раст» должен быть погрузкой, а салон — выгрузкой",
+        )
+        self.swap_button.clicked.connect(self._on_swap_clicked)
+        self.swap_button.setEnabled(False)
+        points_row.addWidget(self.swap_button)
+        layout.addLayout(points_row)
+
         # ── Таблица машин ──
         self.table = QTableWidget(0, len(HEADERS))
         self.table.setHorizontalHeaderLabels(list(HEADERS))
@@ -188,8 +230,8 @@ class TableImportDialog(QDialog):
         self.problems_label.setVisible(False)
         layout.addWidget(self.problems_label)
 
-        # ── Колонки файла (раскладка) ──
-        layout.addWidget(self._build_roles_group())
+        # ── Карта колонок ──
+        layout.addWidget(self._build_columns_group())
 
         # ── Кнопки ──
         buttons = QHBoxLayout()
@@ -214,32 +256,36 @@ class TableImportDialog(QDialog):
         buttons.addWidget(self.transfer_button)
         layout.addLayout(buttons)
 
-    def _build_roles_group(self) -> QGroupBox:
+    def _build_columns_group(self) -> QGroupBox:
         """
-        Блок «Колонки файла»: какие графы файла считаются чем.
+        Карта колонок: «номер — пример значения — что это».
 
-        Сворачиваемый: по умолчанию импорт уже определил колонки, и трогать
-        здесь ничего не нужно. Открывают, когда файл новый и раскладка
-        угадана неверно.
+        Смысл колонки выбирается В СТРОКЕ рядом с её примером, поэтому
+        оператору не нужно держать в голове, что «Колонка 5» — это JMR-A171.
+        Показываются только колонки с данными; если файл поменялся, набор
+        строк пересобирается.
         """
-        group = QGroupBox("Колонки файла — определение по содержимому")
-        group.setCheckable(True)
-        group.setChecked(False)
-        grid = QGridLayout(group)
-        grid.setHorizontalSpacing(12)
-        grid.setVerticalSpacing(6)
+        group = QGroupBox("Какая колонка что значит")
+        group_layout = QVBoxLayout(group)
+        group_layout.setSpacing(4)
 
-        for position, role in enumerate(IMPORT_ROLES):
-            row, column = divmod(position, 2)
-            label = QLabel(ROLE_TITLES.get(role, role) + ":")
-            combo = QComboBox()
-            combo.setMinimumWidth(240)
-            combo.addItem("— нет —", -1)
-            # Слот без lambda: роли перечитываются из всех списков сразу.
-            combo.currentIndexChanged.connect(self._on_roles_changed)
-            self._role_combos[role] = combo
-            grid.addWidget(label, row, column * 2)
-            grid.addWidget(combo, row, column * 2 + 1)
+        hint = QLabel(
+            "Если импорт понял не так — поправьте здесь. "
+            "«Погрузку» и «выгрузку» можно поменять местами кнопкой ⇄ выше."
+        )
+        hint.setWordWrap(True)
+        hint.setEnabled(False)
+        group_layout.addWidget(hint)
+
+        self.columns_table = QTableWidget(0, len(MAP_HEADERS))
+        self.columns_table.setHorizontalHeaderLabels(list(MAP_HEADERS))
+        self.columns_table.setEditTriggers(QAbstractItemView.NoEditTriggers)
+        self.columns_table.verticalHeader().setVisible(False)
+        self.columns_table.setSelectionMode(QAbstractItemView.NoSelection)
+        for index, width in enumerate(MAP_COLUMN_WIDTHS):
+            self.columns_table.setColumnWidth(index, width)
+        self.columns_table.setMaximumHeight(MAP_MAX_HEIGHT)
+        group_layout.addWidget(self.columns_table)
         return group
 
     # ─────────────────────────────────────────────────────────
@@ -289,7 +335,7 @@ class TableImportDialog(QDialog):
             roles = detect_roles(self._profiles)
 
         self.file_label.setText(f"Файл: {sheet.source}")
-        self._fill_roles_box(roles)
+        self._fill_columns_map(roles)
         self.remember_check.setChecked(not self._layout_known)
         self._rebuild_plan()
         logger.info(
@@ -300,49 +346,153 @@ class TableImportDialog(QDialog):
         )
         return True
 
-    def _fill_roles_box(self, roles: Dict[str, int]) -> None:
-        """Заполняет списки колонок: «— нет —» + по пункту на колонку файла."""
-        for role, combo in self._role_combos.items():
-            combo.blockSignals(True)
-            combo.clear()
-            combo.addItem("— нет —", -1)
-            for index, profile in enumerate(self._profiles):
-                sample = str(getattr(profile, "sample", "") or "")[:45]
-                combo.addItem(f"Колонка {index + 1}: {sample or '—'}", index)
-            chosen = int(roles.get(role, -1))
+    # ─────────────────────────────────────────────────────────
+    # Карта колонок
+    # ─────────────────────────────────────────────────────────
+
+    def _fill_columns_map(self, roles: Dict[str, int]) -> None:
+        """
+        Заполняет карту колонок по текущим ролям.
+
+        Показываются только колонки, в которых есть значения: пустые графы
+        оператору не нужны и только удлиняют список.
+        """
+        by_index = {index: role for role, index in roles.items()}
+        self._map_combos = {}
+
+        self.columns_table.setRowCount(0)
+        for index, profile in enumerate(self._profiles):
+            if not getattr(profile, "filled", 0):
+                continue
+            row = self.columns_table.rowCount()
+            self.columns_table.insertRow(row)
+
+            number = QTableWidgetItem(str(index + 1))
+            number.setTextAlignment(Qt.AlignCenter)
+            self.columns_table.setItem(row, MAP_COL_NUMBER, number)
+
+            sample = str(getattr(profile, "sample", "") or "")
+            if len(sample) > SAMPLE_PREVIEW:
+                sample = sample[:SAMPLE_PREVIEW] + "…"
+            sample_item = QTableWidgetItem(sample)
+            sample_item.setToolTip(str(getattr(profile, "sample", "") or ""))
+            self.columns_table.setItem(row, MAP_COL_SAMPLE, sample_item)
+
+            combo = QComboBox()
+            combo.addItem(NO_ROLE_TITLE, "")
+            for role in IMPORT_ROLES:
+                combo.addItem(ROLE_TITLES.get(role, role), role)
+            chosen = by_index.get(index, "")
             position = combo.findData(chosen)
+            combo.blockSignals(True)
             combo.setCurrentIndex(position if position >= 0 else 0)
             combo.blockSignals(False)
+            # Слот без lambda: смысл колонки перечитывается из всей карты.
+            combo.currentIndexChanged.connect(self._on_map_changed)
+            self.columns_table.setCellWidget(row, MAP_COL_ROLE, combo)
+            self._map_combos[index] = combo
 
-    def _roles_from_box(self) -> Dict[str, int]:
-        """Роли из списков окна: {роль: номер колонки}."""
+        self.columns_table.setColumnWidth(MAP_COL_SAMPLE, 520)
+
+    def _roles_from_map(self) -> Dict[str, int]:
+        """
+        Роли из карты колонок: {роль: номер колонки}.
+
+        Если одно и то же поле выбрано у двух колонок, побеждает ЛЕВАЯ, а
+        повтор виден в `_duplicate_roles` — молча терять колонку нельзя.
+        """
         roles: Dict[str, int] = {}
-        for role, combo in self._role_combos.items():
-            data = combo.currentData()
-            if isinstance(data, int) and data >= 0:
-                roles[role] = data
+        for index in sorted(self._map_combos):
+            role = self._map_combos[index].currentData()
+            if isinstance(role, str) and role and role not in roles:
+                roles[role] = index
         return roles
 
-    def _on_roles_changed(self, _index: int = 0) -> None:
-        """Оператор поправил раскладку — пересобирает план."""
+    def _duplicate_roles(self) -> List[str]:
+        """Роли, выбранные у нескольких колонок (их надо назвать оператору)."""
+        seen = set()
+        duplicates: List[str] = []
+        for index in sorted(self._map_combos):
+            role = self._map_combos[index].currentData()
+            if not isinstance(role, str) or not role:
+                continue
+            if role in seen:
+                duplicates.append(role)
+            else:
+                seen.add(role)
+        return duplicates
+
+    def _on_map_changed(self, _index: int = 0) -> None:
+        """Оператор изменил смысл колонки — пересобирает план."""
         if not self._profiles:
             return
         logger.info("Импорт таблицы: раскладка исправлена вручную")
+        self._mark_manual_change()
+        self._rebuild_plan()
+
+    def _on_swap_clicked(self) -> None:
+        """
+        Меняет местами погрузку и выгрузку.
+
+        Самый частый случай: заказчик пишет «Белый Раст» в колонке выгрузки,
+        хотя машины со склада ВЫЕЗЖАЮТ. Одно нажатие — и направление верное,
+        а галочка «Запомнить» сохранит это для следующих файлов.
+        """
+        roles = self._roles_from_map()
+        loading = roles.pop(ROLE_LOADING, None)
+        unloading = roles.pop(ROLE_UNLOADING, None)
+        if loading is None and unloading is None:
+            self._set_problems([
+                "В файле не нашлись места погрузки и выгрузки — менять нечего. "
+                "Укажите их в карте колонок ниже."
+            ])
+            return
+
+        if loading is not None:
+            roles[ROLE_UNLOADING] = loading
+        if unloading is not None:
+            roles[ROLE_LOADING] = unloading
+
+        logger.info("Импорт таблицы: погрузка и выгрузка поменяны местами")
+        self._mark_manual_change()
+        self._fill_columns_map(roles)
+        self._rebuild_plan()
+
+    def _mark_manual_change(self) -> None:
+        """
+        Отмечает, что раскладку поправили руками.
+
+        Галочка «Запомнить» включается сама: если оператор потратил время на
+        правку, следующая таблица того же заказчика должна разбираться уже
+        правильно — иначе правку придётся повторять каждый раз.
+        """
         self._layout_known = False
         self._layout_title = ""
-        self._rebuild_plan()
+        if not self.remember_check.isChecked():
+            self.remember_check.setChecked(True)
 
     def _rebuild_plan(self) -> None:
         """Строит план по текущим колонкам и обновляет предпросмотр."""
         if self._sheet is None:
             return
 
-        roles = self._roles_from_box()
+        roles = self._roles_from_map()
+        duplicates = self._duplicate_roles()
+        if duplicates:
+            titles = ", ".join(ROLE_TITLES.get(role, role) for role in duplicates)
+            self._plan = None
+            self._set_problems([
+                f"«{titles}» выбрано у двух колонок — оставьте это поле "
+                f"только у одной колонки."
+            ])
+            self._refresh_view()
+            return
+
         if roles and not roles_are_valid(roles, self._sheet.width):
             self._plan = None
             self._set_problems([
-                "Одна и та же колонка выбрана для разных полей — "
-                "укажите для каждого поля свою колонку."
+                "Одно и то же значение выбрано у двух колонок — "
+                "для каждого поля укажите свою колонку."
             ])
             self._refresh_view()
             return
@@ -366,14 +516,16 @@ class TableImportDialog(QDialog):
     # ─────────────────────────────────────────────────────────
 
     def _refresh_view(self) -> None:
-        """Показывает план: сводка, таблица машин, маршрут, замечания."""
+        """Показывает план: сводка, направление, машины, маршрут, замечания."""
         plan = self._plan
         if plan is None:
             # Роли противоречат друг другу: замечание уже выставлено в
             # _rebuild_plan, здесь его НЕ стираем.
             self.table.setRowCount(0)
-            self.summary_label.setText("Проверьте колонки файла.")
+            self.summary_label.setText("Проверьте, что где в колонках файла.")
+            self.points_label.setText("")
             self.transfer_button.setEnabled(False)
+            self.swap_button.setEnabled(False)
             return
 
         origin = ("сохранённая раскладка" if plan.layout_known
@@ -384,6 +536,7 @@ class TableImportDialog(QDialog):
             f"Машин: {plan.vehicle_count()} · точек: {plan.point_count()} · "
             f"{origin}"
         )
+        self.points_label.setText(self._direction_text(plan))
 
         self._fill_table(plan)
 
@@ -393,6 +546,29 @@ class TableImportDialog(QDialog):
 
         self._set_problems(list(plan.problems))
         self.transfer_button.setEnabled(plan.vehicle_count() > 0)
+        self.swap_button.setEnabled(plan.point_count() > 0)
+
+    @staticmethod
+    def _direction_text(plan: ImportPlan) -> str:
+        """
+        Одна строка «куда откуда»: по ней сразу видно, верно ли направление.
+
+        В скобках — сколько точек, если их несколько.
+        """
+        def titles(points: Any) -> str:
+            names = [(point.name or point.city or point.raw)
+                     for point in points]
+            names = [name for name in names if name]
+            if not names:
+                return "—"
+            unique = list(dict.fromkeys(names))
+            text = ", ".join(unique[:3])
+            if len(unique) > 3:
+                text += f" и ещё {len(unique) - 3}"
+            return text
+
+        return (f"Погрузка: {titles(plan.loadings)}   →   "
+                f"Выгрузка: {titles(plan.unloadings)}")
 
     def _fill_table(self, plan: ImportPlan) -> None:
         """Заполняет таблицу машин (строки с предупреждениями подсвечены)."""
@@ -497,7 +673,7 @@ class TableImportDialog(QDialog):
             remember_layout(
                 self._signature,
                 self._sheet.width,
-                self._roles_from_box(),
+                self._roles_from_map(),
                 title=self._file_title(),
                 path=self._storage_path,
             )
@@ -563,4 +739,10 @@ class TableImportDialog(QDialog):
         return Path(self._path).stem if self._path else ""
 
 
-__all__ = ["FILE_FILTER", "HEADERS", "LAST_DIR_KEY", "TableImportDialog"]
+__all__ = [
+    "FILE_FILTER",
+    "HEADERS",
+    "LAST_DIR_KEY",
+    "MAP_HEADERS",
+    "TableImportDialog",
+]
