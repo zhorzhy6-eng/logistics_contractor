@@ -5,7 +5,7 @@
 ;   1) pyinstaller --noconfirm --clean logistics_contractor.spec
 ;   2) "C:\Program Files\Inno Setup 7\ISCC.exe" installer.iss
 ;
-; Результат: installer\LogisticsContractor_Setup_v1.4.1.exe
+; Результат: installer\LogisticsContractor_Setup_v1.5.0.exe
 ; Или одной командой: .\rebuild.ps1 (тесты → PyInstaller → Inno Setup).
 ;
 ; ⚠️ Нужен именно Inno Setup 7: директивы SetupArchitecture там новая, а
@@ -35,8 +35,8 @@
 
 [Setup]
 AppName=Logistics Contractor
-AppVersion=1.4.1
-AppVerName=Logistics Contractor 1.4.1
+AppVersion=1.5.0
+AppVerName=Logistics Contractor 1.5.0
 AppPublisher=Сергей
 AppPublisherURL=https://github.com/zhorzhy6-eng/logistics_contractor
 AppSupportURL=https://github.com/zhorzhy6-eng/logistics_contractor
@@ -46,7 +46,7 @@ DisableProgramGroupPage=yes
 ; per-user: без запроса прав администратора и с правом записи рядом с .exe
 PrivilegesRequired=lowest
 OutputDir=installer
-OutputBaseFilename=LogisticsContractor_Setup_v1.4.1
+OutputBaseFilename=LogisticsContractor_Setup_v1.5.0
 SetupIconFile=resources\icon.ico
 UninstallDisplayIcon={app}\LogisticsContractor.exe
 Compression=lzma2/max

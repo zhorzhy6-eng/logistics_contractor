@@ -1223,7 +1223,14 @@ class GigaChatClient:
                             )
                         continue
                     raise RuntimeError(f"GigaChat: HTTP {response.status_code}.")
-                return response.json()
+                # Расход токенов Vision (шаг «учёт токенов», 04.12.2026).
+                response_data = response.json()
+                self._record_usage(
+                    response_data,
+                    model=self.vision_model,
+                    operation="recognize_image",
+                )
+                return response_data
 
         def upload_variant(picture):
             check_cancel(cancel)
@@ -1717,6 +1724,7 @@ class GigaChatClient:
             break
 
         data = resp.json()
+        self._record_usage(data, model=self.model, operation="agent")
         message = (
             data.get("choices", [{}])[0].get("message", {}) or {}
         )
@@ -1736,6 +1744,24 @@ class GigaChatClient:
     def _backoff_delay(attempt: int) -> float:
         """Задержка перед повтором: 1с → 2с → 4с."""
         return GigaChatClient.RETRY_BASE_DELAY * (2 ** attempt)
+
+    @staticmethod
+    def _record_usage(payload, *, model: str, operation: str) -> None:
+        """
+        Фиксирует расход токенов из ответа (шаг «учёт токенов», 04.12.2026).
+
+        Импорт `core.api_usage` — ЛЕНИВЫЙ и осознанно: `core/__init__.py`
+        импортирует этот модуль, и импорт `from core import …` на уровне
+        модуля замкнул бы цикл (та же ловушка, что у
+        `infrastructure/secrets/store.py`). Ошибка учёта не должна ломать
+        распознавание: наружу ничего не пробрасывается.
+        """
+        try:
+            from core import api_usage
+
+            api_usage.record_usage(payload, model=model, operation=operation)
+        except Exception:  # noqa: BLE001 — учёт не повод терять ответ
+            logger.debug("Учёт токенов недоступен", exc_info=True)
 
     def recognize_text(self, text: str, prompt: Optional[str] = None,
                        retries: Optional[int] = None,
@@ -1948,6 +1974,7 @@ class GigaChatClient:
             break  # успешный ответ
 
         data = resp.json()
+        self._record_usage(data, model=self.model, operation="recognize_text")
         raw_content = (
             data.get("choices", [{}])[0]
             .get("message", {})

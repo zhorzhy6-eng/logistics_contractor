@@ -622,3 +622,30 @@ def test_tooltip_on_salon_name(qt_app, isolated_db):
         "ООО «Очень длинное наименование салона для проверки»"
     )
     assert table.item(0, COL_SALON_CITY).toolTip() == ""
+
+# ─────────────────────────────────────────────────────────────
+# Проверка справочника (шаг 04.12.2026)
+# ─────────────────────────────────────────────────────────────
+
+def test_audit_button_opens_audit_dialog(qt_app, isolated_db, monkeypatch):
+    """Кнопка «Проверить справочник» открывает окно проверки (только чтение)."""
+    opened = []
+
+    class _AuditStub:
+        """Заглушка окна проверки: запоминает, что её открыли."""
+
+        def __init__(self, parent=None):
+            opened.append(parent)
+
+        def exec_(self):
+            return 0
+
+    monkeypatch.setattr(
+        "ui.address_book_audit_dialog.AddressBookAuditDialog", _AuditStub
+    )
+    dialog = AddressBookDialog("unloading")
+
+    assert dialog.btn_audit.isEnabled()
+    dialog.btn_audit.click()
+
+    assert len(opened) == 1, "окно проверки справочника не открыто"

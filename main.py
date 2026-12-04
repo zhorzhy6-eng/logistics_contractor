@@ -288,6 +288,29 @@ def _startup_database_checks() -> str:
     return ""
 
 
+def _register_usage_listener() -> None:
+    """
+    Подключает учёт токенов GigaChat к базе (шаг «учёт токенов»).
+
+    Клиент GigaChat разбирает блок `usage` из ответа и передаёт запись
+    подписчикам (`core/api_usage.py`); подписчик — `record_api_usage` из
+    `db/crud/api_usage.py` — пишет строку в таблицу `api_usage`. Сами
+    модули друг о друге не знают: связь собирается здесь, в точке входа.
+
+    Ошибка регистрации не мешает запуску: без учёта программа работает.
+    """
+    try:
+        from core import api_usage
+        from db.crud.api_usage import record_api_usage
+
+        api_usage.set_listener(record_api_usage)
+        logger.info("Учёт токенов GigaChat включён")
+    except Exception as error:  # noqa: BLE001 — учёт не должен мешать запуску
+        logger.warning(
+            "Учёт токенов GigaChat недоступен: %s", type(error).__name__
+        )
+
+
 def _show_database_problem(problem: str) -> bool:
     """
     Показывает окно о повреждённой базе (у .exe консоли нет).
@@ -630,6 +653,12 @@ def main() -> int:
         # при миграции схемы — месяцами её не было). Если база повреждена,
         # причина запоминается и покажется окном после создания QApplication.
         database_problem = _startup_database_checks()
+
+        # ── Учёт токенов GigaChat (шаг «учёт токенов», 04.12.2026) ──
+        # Клиент GigaChat разбирает расход из ответа и зовёт подписчика,
+        # подписчик пишет строку в api_usage. Регистрация — на стыке ядра и
+        # базы, сразу после init_database(): до первых запросов к модели.
+        _register_usage_listener()
 
         # Создаём приложение
         app = QApplication(sys.argv)

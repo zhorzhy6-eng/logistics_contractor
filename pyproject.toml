@@ -12,7 +12,10 @@
 
 [project]
 name = "logistics-contractor"
-version = "1.4.1"
+# Версия — ЕДИНЫЙ источник: core/version.py::APP_VERSION.
+# Здесь она повторяется потому, что pyproject — метаданные пакета; тест
+# tests/unit/core/test_version.py сверяет числа и не даёт им разойтись.
+version = "1.5.0"
 description = "Подготовка договоров перевозки, аренды и заявок"
 readme = "README.md"
 requires-python = ">=3.14"

@@ -270,6 +270,15 @@ class AddressBookDialog(QDialog):
         btn_import.clicked.connect(self._on_import_excel)
         buttons.addWidget(btn_import)
 
+        # Проверка справочника (шаг «справочник», 04.12.2026): дубли,
+        # наименование в адресе, пустые и сомнительные города. Только чтение.
+        self.btn_audit = theme.secondary_button(
+            "🔍 Проверить справочник",
+            tooltip="Показать дубли, наименования в адресах и проблемы городов",
+        )
+        self.btn_audit.clicked.connect(self._on_audit)
+        buttons.addWidget(self.btn_audit)
+
         btn_edit = QPushButton("✏ Редактировать")
         btn_edit.clicked.connect(self._on_edit)
         buttons.addWidget(btn_edit)
@@ -543,6 +552,20 @@ class AddressBookDialog(QDialog):
         )
 
         self._reload_first_page()
+
+    def _on_audit(self):
+        """
+        Проверка справочника: дубли, наименование в адресе, города.
+
+        Открывает окно `AddressBookAuditDialog` (только чтение — ничего не
+        правит). Импорт внутри метода: окно проверки нужно по кнопке, а не
+        при каждом открытии справочника.
+        """
+        from ui.address_book_audit_dialog import AddressBookAuditDialog
+
+        logger.info("Открыта проверка справочника адресов")
+        AddressBookAuditDialog(self).exec_()
+        logger.info("Проверка справочника закрыта")
 
     @staticmethod
     def _read_first_column(path: str) -> List[Dict[str, str]]:

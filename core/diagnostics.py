@@ -52,14 +52,11 @@ logger = logging.getLogger("core.diagnostics")
 # ─────────────────────────────────────────────────────────────
 # Версия программы
 # ─────────────────────────────────────────────────────────────
-
-#: Версия программы. Одно место: раньше её не было вовсе, и в отчёте
-#: диагностики нечего было написать. Меняется вместе с выпуском
-#: (сейчас — 1.4.1: данные пользователя переехали в %APPDATA%).
-APP_VERSION = "1.4.1"
-
-#: Название программы (в отчёте и в теме письма разработчику).
-APP_NAME = "Logistics Contractor"
+# Имена оставлены здесь ради совместимости (`core.diagnostics.APP_VERSION`
+# читают отчёт и тесты), но значение — из ЕДИНСТВЕННОГО места:
+# `core/version.py`. Раньше номер дублировался здесь, в pyproject.toml и в
+# installer.iss и расходился (04.12.2026 — см. docstring core/version.py).
+from core.version import APP_NAME, APP_VERSION
 
 #: Статусы проверок (✅ / ⚠ / ❌ из задания, часть B.1).
 STATUS_OK = "ok"
@@ -958,6 +955,77 @@ def check_version() -> CheckResult:
     )
 
 
+def check_api_usage() -> CheckResult:
+    """
+    Расход токенов GigaChat за текущий месяц (учёт с 04.12.2026).
+
+    Справочная проверка: сколько токенов израсходовано и на что —
+    распознавание текста, Vision или Максимилиан. Нужна, чтобы оператор
+    видел приближение к лимиту учётной записи (361,5 млн до 23.09.2027).
+
+    Нет таблицы или записей — не отказ: учёт включается при запуске
+    программы (`main.py::_register_usage_listener`), и на свежей базе он
+    просто пуст. Ошибка чтения — предупреждение, а не красный отказ:
+    диагностика не должна пугать оператора из-за учётной таблицы.
+    """
+    from core.api_usage import month_start
+
+    since = month_start()
+    try:
+        from db.crud.api_usage import usage_summary
+
+        summary = usage_summary(since=since)
+    except Exception as error:  # noqa: BLE001 — учёт не повод для отказа
+        return CheckResult(
+            key="api_usage",
+            title="Расход токенов GigaChat",
+            status=STATUS_WARN,
+            summary=f"учёт недоступен ({type(error).__name__})",
+            details=[
+                "Таблица api_usage не читается. Учёт включается при запуске "
+                "программы (main.py).",
+            ],
+        )
+
+    total = int(summary.get("total_tokens") or 0)
+    requests = int(summary.get("requests") or 0)
+    details = [
+        f"период: с {since}",
+        f"запросов: {requests}",
+        f"prompt: {_thousands(summary.get('prompt_tokens'))}",
+        f"completion: {_thousands(summary.get('completion_tokens'))}",
+        f"всего: {_thousands(total)}",
+    ]
+    for item in summary.get("by_operation") or []:
+        details.append(
+            f"операция {item['name']}: запросов {item['requests']}, "
+            f"токенов {_thousands(item['total_tokens'])}"
+        )
+    for item in summary.get("by_model") or []:
+        details.append(
+            f"модель {item['name']}: запросов {item['requests']}, "
+            f"токенов {_thousands(item['total_tokens'])}"
+        )
+    if requests == 0:
+        details.append("записей за месяц нет: запросов к GigaChat не было")
+
+    return CheckResult(
+        key="api_usage",
+        title="Расход токенов GigaChat",
+        status=STATUS_OK,
+        summary=f"за месяц: {_thousands(total)} токенов · запросов {requests}",
+        details=details,
+    )
+
+
+def _thousands(value: Any) -> str:
+    """Число с пробелами между тысячами: 1234567 → «1 234 567»."""
+    try:
+        return f"{int(value or 0):,}".replace(",", " ")
+    except (TypeError, ValueError):
+        return str(value)
+
+
 # ─────────────────────────────────────────────────────────────
 # Все проверки вместе
 # ─────────────────────────────────────────────────────────────
@@ -965,7 +1033,7 @@ def check_version() -> CheckResult:
 #: Порядок проверок в интерфейсе (стабильный — по нему идут тесты).
 CHECK_ORDER: Tuple[str, ...] = (
     "database", "settings", "logs", "gigachat", "dadata",
-    "agent_memory", "disk", "version",
+    "agent_memory", "disk", "version", "api_usage",
 )
 
 
@@ -980,6 +1048,7 @@ def check_factories(live: bool = False) -> Dict[str, Callable[[], CheckResult]]:
         "agent_memory": check_agent_memory,
         "disk": check_disk,
         "version": check_version,
+        "api_usage": check_api_usage,
     }
 
 
@@ -1322,6 +1391,7 @@ __all__ = [
     "archive_name",
     "build_archive",
     "check_agent_memory",
+    "check_api_usage",
     "check_dadata",
     "check_database",
     "check_disk",

@@ -140,7 +140,12 @@ REQUIRED_GROUPS = {
 #: формы), `tests/ui/main_window/test_ui_validation_repeat.py` (повторные
 #: замечания не показываются второй раз), `tests/ui/main_window/
 #: test_ui_autosave_draft.py` (автосохранение и восстановление формы).
-EXPECTED_FILES = {"unit": 87, "integration": 29, "ui": 81}
+#: Волна 3 (04.12.2026): unit 87 → 89 (`test_version.py` — единый источник
+#: версии, `test_gigachat_usage.py` — расход токенов из клиента),
+#: integration 29 → 31 (`test_db_api_usage.py` — таблица расхода,
+#: `test_db_address_audit.py` — проверка справочника), ui 81 → 82
+#: (`test_ui_address_book_audit_dialog.py` — окно проверки справочника).
+EXPECTED_FILES = {"unit": 89, "integration": 31, "ui": 82}
 
 #: Файлы, которым положено остаться в корне tests/.
 ROOT_KEEP = {"conftest.py", "test_tests_layout.py"}

@@ -96,14 +96,18 @@ REQUIRED_NAMES = (
 #: Колонки существующих таблиц снова не менялись.
 #:
 #: Обновлён 04.12.2026 шагом «журнал договоров»: осознанно добавлена колонка
-#: contracts.contract_type (ключ типа договора для журнала и фильтра). Новых
-#: объектов sqlite_master нет — 63; колонок contracts 17 → 18.
-SCHEMA_SHA256 = "e077514d7eaa58acfc437e6514b47ef384ff4233b75f2550ad1a964168227fa2"
-SCHEMA_OBJECTS = 63
+#: contracts.contract_type (ключ типа договора для журнала и фильтра).
+#:
+#: Обновлён 04.12.2026 шагом «учёт токенов GigaChat»: осознанно добавлены
+#: таблица api_usage и индекс idx_api_usage_created — 63 → 65 объектов;
+#: колонки существующих таблиц не менялись.
+SCHEMA_SHA256 = "7bc2e4909edc3a05a52ff5e415d26fb19a4a95efab48a00008acd66b7d3be9f5"
+SCHEMA_OBJECTS = 65
 SCHEMA_COLUMNS = {
     "drivers": 19, "customers": 20, "carriers": 22, "vehicles": 9,
     "driver_vehicles": 10, "driver_carriers": 6, "contracts": 18,
     "contract_points": 8, "address_book": 12, "counterparties": 20,
+    "api_usage": 8,
 }
 
 #: Модули пакета db/ (кроме фасада) — в них не должно быть импорта фасада.
@@ -111,7 +115,7 @@ DB_MODULES = (
     "agent_queries", "connection", "write_access", "schema", "migrations",
     "salons", "fts",
     "crud.addresses", "crud.agent_history", "crud.agent_memory",
-    "crud.analytics", "crud.carriers",
+    "crud.analytics", "crud.api_usage", "crud.carriers",
     "crud.contracts", "crud.customers",
     "crud.counterparties", "crud.drivers", "crud.organizations",
     "crud.search", "crud.vehicles",

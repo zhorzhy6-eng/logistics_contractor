@@ -1,5 +1,5 @@
-#!/usr/bin/env python3
-# -*- coding: utf-8 -*-
+#!/usr/bin/env python3
+# -*- coding: utf-8 -*-
 """
 Справочник адресов (места загрузки и выгрузки) — таблица address_book.
 
@@ -10,10 +10,12 @@ LIKE-резерв (цифры, середина слова, поля салон�
 """
 
 import logging
+import re
 import sqlite3
 from typing import Any, Dict, List, Optional
 
 from core import audit
+from core.address_utils import clean_address_from_index
 from core.address_utils import extract_city as _extract_city, split_salon_name
 
 from db import fts
@@ -726,7 +728,160 @@ def import_addresses_from_list(
         conn.close()
 
 
+#: Правовые формы в адресе: признак, что в графе адреса лежит наименование
+#: юрлица (остаток импорта файлов дилеров, см. STATE 03.12.2026).
+_ORG_FORM_IN_ADDRESS = re.compile(
+    r"\b(ООО|ОАО|ЗАО|ПАО|НАО|АО|ИП|ГУП|МУП|АНО|НКО|ОО)\b", re.IGNORECASE
+)
+
+#: Окончания названий регионов: «Оренбургская», «Краснодарский» — это не
+#: город, хотя стоят в графе «Город». Отчёт показывает их как сомнительные.
+_REGION_ENDING = re.compile(r"(ская|ский|цкая|цкий)$", re.IGNORECASE)
+
+
+def _audit_key(address: str) -> str:
+    """
+    Ключ для поиска дублей: индекс, регистр, пробелы, знаки препинания.
+
+    «183052, г. Мурманск, пр. Кольский, д. 53» и «г. Мурманск, пр. Кольский,
+    д. 53» дают один ключ: индекс и пунктуация не делают адрес другим.
+    """
+    text = clean_address_from_index(_text(address)).casefold()
+    text = re.sub(r"[.,;:\"'«»()\-–—/\\]+", " ", text)
+    return re.sub(r"\s+", " ", text).strip()
+
+
+def _city_problem(city: str) -> str:
+    """Почему город сомнителен ("" — всё в порядке)."""
+    text = _text(city)
+    if not text:
+        return ""
+    if text.endswith("-"):
+        return "город обрезан"
+    if _REGION_ENDING.search(text):
+        return "вместо города регион"
+    return ""
+
+
+def audit_addresses(
+    limit: int = 500,
+    conn: Optional[sqlite3.Connection] = None,
+) -> Dict[str, Any]:
+    """
+    Проверка справочника адресов: дубли, наименование в адресе, города.
+
+    Зачем: после импортов файлов дилеров (03.12.2026) в рабочей базе
+    оставались записи, где в адресе стоит наименование юрлица, дубли и
+    испорченные города («санкт-», «Оренбургская»). Проверка показывает это
+    оператору, а не ждёт, когда ошибка попадёт в договор.
+
+    Функция только ЧИТАЕТ: ничего не правит и не удаляет. Слияние дублей —
+    отдельное действие, его в этом шаге нет.
+
+    :param limit: сколько примеров вернуть в каждой категории;
+    :param conn: открытое соединение (None — своё).
+    :return: ``{"total", "duplicates", "name_in_address", "empty_address",
+        "empty_city", "suspicious_city"}``; в списках — до `limit` записей.
+    """
+    own_connection = conn is None
+    if conn is None:
+        conn = get_connection()
+    try:
+        cursor = conn.cursor()
+        cursor.execute(
+            "SELECT id, point_type, address, COALESCE(salon_name, ''), "
+            "       COALESCE(city, '') "
+            "FROM address_book ORDER BY id"
+        )
+        rows = cursor.fetchall()
+    finally:
+        if own_connection:
+            conn.close()
+
+    total = len(rows)
+    groups: Dict[tuple, List[int]] = {}
+    seen_address: Dict[tuple, str] = {}
+    name_in_address: List[Dict[str, Any]] = []
+    empty_address: List[int] = []
+    empty_city: List[Dict[str, Any]] = []
+    suspicious_city: List[Dict[str, Any]] = []
+
+    for address_id, point_type, address, salon_name, city in rows:
+        address_text = _text(address)
+
+        if not address_text:
+            empty_address.append(address_id)
+            continue
+
+        key = (point_type, _audit_key(address_text))
+        if key[1]:
+            groups.setdefault(key, []).append(address_id)
+            seen_address.setdefault(key, address_text)
+
+        if _ORG_FORM_IN_ADDRESS.search(address_text):
+            name_in_address.append({
+                "id": address_id,
+                "address": address_text,
+                "salon_name": _text(salon_name),
+            })
+        else:
+            # Хвост-наименование без явной правовой формы (например,
+            # «…, Автобиография») ловит общее правило импорта.
+            _clean, found = split_salon_name(address_text, "")
+            if found:
+                name_in_address.append({
+                    "id": address_id,
+                    "address": address_text,
+                    "salon_name": _text(salon_name) or found,
+                })
+
+        if not _text(city):
+            empty_city.append({"id": address_id, "address": address_text})
+        else:
+            problem = _city_problem(city)
+            if problem:
+                suspicious_city.append({
+                    "id": address_id,
+                    "address": address_text,
+                    "city": _text(city),
+                    "reason": problem,
+                })
+
+    duplicates = [
+        {
+            "point_type": key[0],
+            "address": seen_address.get(key, ""),
+            "ids": ids,
+            "count": len(ids),
+        }
+        for key, ids in groups.items()
+        if len(ids) > 1
+    ]
+    duplicates.sort(key=lambda item: (-item["count"], item["address"]))
+
+    logger.info(
+        "Проверка справочника: записей %s, дублей %s, наименование в адресе %s, "
+        "без города %s, сомнительный город %s, пустой адрес %s",
+        total, len(duplicates), len(name_in_address), len(empty_city),
+        len(suspicious_city), len(empty_address),
+    )
+    return {
+        "total": total,
+        "duplicates": duplicates[:max(1, int(limit))],
+        "duplicates_count": len(duplicates),
+        "name_in_address": name_in_address[:max(1, int(limit))],
+        "name_in_address_count": len(name_in_address),
+        "empty_address": empty_address[:max(1, int(limit))],
+        "empty_address_count": len(empty_address),
+        "empty_city": empty_city[:max(1, int(limit))],
+        "empty_city_count": len(empty_city),
+        "suspicious_city": suspicious_city[:max(1, int(limit))],
+        "suspicious_city_count": len(suspicious_city),
+    }
+
+
 __all__ = [
+    "audit_addresses",
     "count_addresses",
     "delete_address",
     "get_addresses",

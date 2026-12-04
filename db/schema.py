@@ -17,7 +17,7 @@
 import logging
 import sqlite3
 
-from db.crud import agent_history, agent_memory
+from db.crud import agent_history, agent_memory, api_usage
 
 logger = logging.getLogger("db.schema")
 
@@ -59,6 +59,9 @@ INDEXES = (
     # парой «вид + ключ», оценки — по сообщению истории.
     ("idx_agent_memory_kind",         "agent_memory(kind, key)"),
     ("idx_agent_feedback_message",    "agent_feedback(message_id)"),
+    # Расход токенов GigaChat (04.12.2026): сводка за период и последние
+    # записи выбираются по дате.
+    ("idx_api_usage_created",         "api_usage(created_at)"),
 )
 
 
@@ -322,6 +325,12 @@ def create_all(conn: sqlite3.Connection) -> None:
     # таблицы агента: «Забыть всё» чистит только их.
     cursor.execute(agent_memory.CREATE_TABLE_SQL)
     cursor.execute(agent_memory.CREATE_FEEDBACK_SQL)
+
+    # ── api_usage: расход токенов GigaChat (шаг «учёт токенов», 04.12.2026) ──
+    # Одна строка на успешный запрос к GigaChat: операция, модель и три числа
+    # токенов. Персональных данных нет. Пишет подписчик из main.py
+    # (core/api_usage.set_listener → record_api_usage).
+    cursor.execute(api_usage.CREATE_TABLE_SQL)
 
     # ── counterparties: справочник контрагентов (шаг 3 инфраструктуры) ──
     # Таблица независима от carriers/customers и привязана к типу договора
