@@ -2,8 +2,8 @@
 #
 # Почему по слоям, а не одним процессом: на машине оператора полный набор в
 # одном процессе роняет pytest с 0xC0000409 (свойство окружения — PyQt5 на
-# Python 3.14). После Этапа 7 слои запускаются раздельно и не требуют деления
-# на части: `tests/ui/` (1687 тестов) проходит одним процессом.
+# Python 3.14). Слои запускаются раздельно: `tests/ui/` на машине оператора
+# проходит одним процессом, на раннере — частями (см. job test-ui).
 #
 # python-version: стоит ТОЧНАЯ версия 3.14.4 — та же, что на рабочей машине
 # оператора, а не «последняя 3.14.x». Причина измеренная: на раннере с
@@ -13,44 +13,45 @@
 # CPython + PyQt5 5.15.11, а не код проекта: чинить его из тестов нечем.
 # Если 3.14.4 станет недоступен — замена одна строка: '3.14' или '3.12'.
 #
-# Слои идут ВСЕ и целиком: список «известных отказов» (`.ci/known_failures.txt`)
-# больше не нужен — оба оставшихся теста читали РАБОЧИЙ `config/settings.json`
-# и теперь честно пропускаются, когда файла нет (он локальный, у каждого
-# оператора свой; в репозитории лежит только образец `settings.example.json`).
-# Файл удалён вместе со ссылками на него здесь — как и было записано в его
-# шапке.
-#
 # ─────────────────────────────────────────────────────────────
-# ПОЧЕМУ ОТКАЗЫ ПЕЧАТАЮТСЯ АННОТАЦИЯМИ (шаг «Publish failures»)
+# ЧТО ИЗМЕНИЛОСЬ В ШАГЕ «ПОКРЫТИЕ И CI» (04.12.2026)
 # ─────────────────────────────────────────────────────────────
-# Логи GitHub Actions отдаёт ТОЛЬКО владельцу репозитория: `/actions/jobs/
-# <id>/logs` отвечает 403 без входа, артефакты — 401. А вот аннотации
-# check-run читаются публично:
-#     https://api.github.com/repos/<owner>/<repo>/check-runs/<job_id>/annotations
-# Поэтому имена упавших тестов, итоговая строка pytest и размер отчёта
-# печатаются workflow-командами `::error::` (`.ci/publish_failures.ps1`) —
-# GitHub превращает их в аннотации. Шаг выполняется ВСЕГДА (`if: always()`)
-# и никогда не роняет работу.
+# 1. Зависимости ставятся из LOCK-файлов, а не из requirements.txt:
+#      pip install --require-hashes -r requirements.lock
+#      pip install --no-deps -r requirements-git.txt
+#    Это заодно ЖИВАЯ проверка lock-файлов на каждом прогоне: если пакет
+#    пропал из индекса, хеш разошёлся или git-репозиторий переехал — CI
+#    скажет об этом раньше оператора.
+# 2. Кэш pip (`cache: pip` + `cache-dependency-path: requirements.lock`):
+#    зависимости не скачиваются заново в каждом job.
+# 3. unit и integration идут в несколько процессов (`pytest-xdist -n auto`
+#    с `--dist loadfile`): слои быстрее, а падение одного теста видно по
+#    имени в junit. `loadfile` обязателен: тесты одного файла работают с
+#    общими файлами в `tests/_tmp` (например, `salons.xlsx` в интеграционном
+#    тесте справочника) и при построчном распределении сталкивались бы.
+# 4. Покрытие: pytest-cov в unit/integration/UI, отчёты XML — артефактами.
+#    Порог не выставлен сознательно: сначала измеряем baseline на реальном
+#    прогоне, потом ставим `--cov-fail-under`.
+# 5. Job `build` (только на тег или вручную): собирает exe и запускает
+#    `--selftest` — проверка, что PyInstaller-сборка не развалилась.
 #
-# Что НЕ делается в CI:
-#   * приватная часть (`logistics_contractor_private`) — отдельный
-#     репозиторий, в публичном CI её нет; тесты с маркером `needs_private`
-#     в этих слоях не собираются;
-#   * Tesseract OCR не ставится: тесты офлайн-OCR при его отсутствии
-#     пропускаются (`skip`), а не падают;
-#   * `config/settings.json` не создаётся: файл локальный и в репозитории
-#     его нет намеренно — есть `settings.example.json`. Тесты, которые
-#     читают рабочий файл, пропускаются по `skipif`;
-#   * два теста сверки с рабочей `contracts.db` в CI не падают, а
-#     пропускаются: в свежем checkout базы оператора нет.
+# Слои идут ВСЕ и целиком: `config/settings.json` локальный, тесты честно
+# пропускаются, когда файла нет; Tesseract и приватная часть в CI
+# отсутствуют — соответствующие тесты пропускаются маркерами.
+#
+# Отказы печатаются аннотациями (`.ci/publish_failures.ps1`): логи GitHub
+# Actions доступны только владельцу репозитория, а check-run annotations —
+# публично.
 
 name: Tests
 
 on:
   push:
     branches: [main]
+    tags: ['v*']
   pull_request:
     branches: [main]
+  workflow_dispatch:
 
 env:
   #: Qt без экрана: UI-тесты идут в offscreen-режиме во всех слоях.
@@ -69,20 +70,26 @@ jobs:
         uses: actions/setup-python@v5
         with:
           python-version: '3.14.4'
+          cache: 'pip'
+          cache-dependency-path: requirements.lock
 
-      - name: Install dependencies
+      - name: Install dependencies (lock)
         run: |
           python -m pip install --upgrade pip
-          pip install -r requirements.txt
-          pip install pytest
+          pip install --require-hashes -r requirements.lock
+          pip install --no-deps -r requirements-git.txt
+          pip install pytest pytest-cov pytest-xdist
 
       - name: Run unit tests
         shell: pwsh
         run: |
           New-Item -ItemType Directory -Force -Path tests/_tmp | Out-Null
-          python -m pytest tests/unit/ -o addopts="" -q -rf --tb=line --basetemp=tests/_tmp/_ci `
-            --junitxml=tests/_tmp/junit-unit.xml 2>&1 |
-            Tee-Object -FilePath tests/_tmp/unit-output.txt
+          python -m pytest tests/unit/ -o addopts="" -q -rf --tb=line -n auto `
+            --dist loadfile --basetemp=tests/_tmp/_ci_unit `
+            --junitxml=tests/_tmp/junit-unit.xml `
+            --cov=core --cov=db --cov=services --cov=infrastructure --cov=ui `
+            --cov=main --cov-report=xml:tests/_tmp/coverage-unit.xml `
+            2>&1 | Tee-Object -FilePath tests/_tmp/unit-output.txt
           $code = $LASTEXITCODE
           Write-Output "pytest вернул: $code"
           exit $code
@@ -101,6 +108,14 @@ jobs:
           path: tests/_tmp/junit-unit.xml
           if-no-files-found: ignore
 
+      - name: Upload coverage
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: coverage-unit
+          path: tests/_tmp/coverage-unit.xml
+          if-no-files-found: ignore
+
   test-integration:
     name: Integration tests
     runs-on: windows-latest
@@ -112,19 +127,26 @@ jobs:
         uses: actions/setup-python@v5
         with:
           python-version: '3.14.4'
+          cache: 'pip'
+          cache-dependency-path: requirements.lock
 
-      - name: Install dependencies
+      - name: Install dependencies (lock)
         run: |
           python -m pip install --upgrade pip
-          pip install -r requirements.txt
+          pip install --require-hashes -r requirements.lock
+          pip install --no-deps -r requirements-git.txt
+          pip install pytest pytest-cov pytest-xdist
 
       - name: Run integration tests
         shell: pwsh
         run: |
           New-Item -ItemType Directory -Force -Path tests/_tmp | Out-Null
-          python -m pytest tests/integration/ -o addopts="" -q -rf --tb=line --basetemp=tests/_tmp/_ci `
-            --junitxml=tests/_tmp/junit-integration.xml 2>&1 |
-            Tee-Object -FilePath tests/_tmp/integration-output.txt
+          python -m pytest tests/integration/ -o addopts="" -q -rf --tb=line -n auto `
+            --dist loadfile --basetemp=tests/_tmp/_ci_integration `
+            --junitxml=tests/_tmp/junit-integration.xml `
+            --cov=core --cov=db --cov=services --cov=infrastructure --cov=ui `
+            --cov=main --cov-report=xml:tests/_tmp/coverage-integration.xml `
+            2>&1 | Tee-Object -FilePath tests/_tmp/integration-output.txt
           $code = $LASTEXITCODE
           Write-Output "pytest вернул: $code"
           exit $code
@@ -143,6 +165,14 @@ jobs:
           path: tests/_tmp/junit-integration.xml
           if-no-files-found: ignore
 
+      - name: Upload coverage
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: coverage-integration
+          path: tests/_tmp/coverage-integration.xml
+          if-no-files-found: ignore
+
   test-ui:
     name: UI tests (offscreen)
     runs-on: windows-latest
@@ -154,11 +184,15 @@ jobs:
         uses: actions/setup-python@v5
         with:
           python-version: '3.14.4'
+          cache: 'pip'
+          cache-dependency-path: requirements.lock
 
-      - name: Install dependencies
+      - name: Install dependencies (lock)
         run: |
           python -m pip install --upgrade pip
-          pip install -r requirements.txt
+          pip install --require-hashes -r requirements.lock
+          pip install --no-deps -r requirements-git.txt
+          pip install pytest pytest-cov
 
       - name: Run UI tests
         shell: pwsh
@@ -168,17 +202,15 @@ jobs:
           # в закрытый stdout — именно это случилось в прогоне №14.
           New-Item -ItemType Directory -Force -Path tests/_tmp | Out-Null
           # UI-слой идёт ЧАСТЯМИ, по папкам. Локально он проходит одним
-          # процессом (16 минут), а на раннере GitHub процесс обрывался
+          # процессом (~20 минут), а на раннере GitHub процесс обрывался
           # нативно (0xC0000409) после ~390 тестов — ровно там, где впервые
           # строится настоящее окно MainWindow (junit пустой, сводки нет).
           # Это та же болезнь окружения, из-за которой в проекте не гоняют
           # весь набор одним процессом; лечение то же — своя часть, свой
           # процесс, свой `--basetemp`. Плюс `-v`: если часть всё-таки
           # оборвётся, в хвосте вывода видно, НА КАКОМ тесте.
-          # Части по папкам, а `main_window` — ещё на две по файлам: именно
-          # он обрывался нативно. Разделение по файлам заодно проверяет
-          # догадку «обрыв связан с тестами, которые шли ПЕРЕД ним»
-          # (`test_qt_crash_handler.py` запускает `main.py` подпроцессом).
+          # Покрытие: `--cov-append` — каждая часть дописывает в общий
+          # `.coverage`, после цикла `coverage xml` собирает один отчёт.
           $parts = [ordered]@{
             'agent_widget'  = @('tests/ui/agent_widget')
             'main_window_a' = @('tests/ui/main_window/test_action_logging.py',
@@ -201,12 +233,15 @@ jobs:
             Write-Output "=== $part ==="
             python -m pytest @($parts[$part]) -o addopts="" -v -rf --tb=line `
               --basetemp="tests/_tmp/_ci_$part" `
-              --junitxml="tests/_tmp/junit-ui-$part.xml" 2>&1 |
-              Tee-Object -FilePath "tests/_tmp/ui-$part-output.txt"
+              --junitxml="tests/_tmp/junit-ui-$part.xml" `
+              --cov=core --cov=db --cov=services --cov=infrastructure --cov=ui `
+              --cov=main --cov-append `
+              2>&1 | Tee-Object -FilePath "tests/_tmp/ui-$part-output.txt"
             $code = $LASTEXITCODE
             Write-Output "pytest (${part}) вернул: $code"
             if ($code -ne 0) { $failed = 1 }
           }
+          python -m coverage xml -o tests/_tmp/coverage-ui.xml
           exit $failed
 
       - name: Publish failures
@@ -226,6 +261,14 @@ jobs:
           path: tests/_tmp/junit-ui-*.xml
           if-no-files-found: ignore
 
+      - name: Upload coverage
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: coverage-ui
+          path: tests/_tmp/coverage-ui.xml
+          if-no-files-found: ignore
+
   lint:
     name: Ruff
     runs-on: windows-latest
@@ -242,3 +285,60 @@ jobs:
 
       - name: Run ruff
         run: ruff check .
+
+  build:
+    name: Build EXE + selftest
+    # Сборка НЕ на каждый push: она долгая (PyInstaller ~2-3 минуты и ~300 МБ
+    # диска), а смысл у неё — проверка релизной сборки. Запускается вручную
+    # (workflow_dispatch) и на тег версии (v*).
+    if: github.event_name == 'workflow_dispatch' || startsWith(github.ref, 'refs/tags/v')
+    runs-on: windows-latest
+    needs: [test-unit, lint]
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Setup Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: '3.14.4'
+          cache: 'pip'
+          cache-dependency-path: requirements.lock
+
+      - name: Install dependencies (lock)
+        run: |
+          python -m pip install --upgrade pip
+          pip install --require-hashes -r requirements.lock
+          pip install --no-deps -r requirements-git.txt
+
+      - name: Build EXE
+        shell: pwsh
+        run: |
+          python -m PyInstaller --noconfirm --clean logistics_contractor.spec `
+            2>&1 | Tee-Object -FilePath build-output.txt
+          $code = $LASTEXITCODE
+          Write-Output "PyInstaller вернул: $code"
+          exit $code
+
+      - name: Self-test built EXE
+        shell: pwsh
+        run: |
+          # Сборку проверяем на диске C: (раннер и так на C:): у оператора
+          # с E: свежий exe не может писать из-за K7, здесь это не мешает,
+          # но путь с пробелами лучше не давать.
+          New-Item -ItemType Directory -Force -Path "$env:RUNNER_TEMP\LC_ci_check" | Out-Null
+          Copy-Item -Recurse -Force "dist\LogisticsContractor\*" "$env:RUNNER_TEMP\LC_ci_check\"
+          & "$env:RUNNER_TEMP\LC_ci_check\LogisticsContractor.exe" --selftest
+          $code = $LASTEXITCODE
+          Get-Content "$env:RUNNER_TEMP\LC_ci_check\selftest.txt" -ErrorAction SilentlyContinue |
+            Write-Output
+          Copy-Item "$env:RUNNER_TEMP\LC_ci_check\selftest.txt" "selftest-report.txt" -ErrorAction SilentlyContinue
+          Write-Output "selftest вернул: $code"
+          exit $code
+
+      - name: Upload selftest report
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: selftest-report
+          path: selftest-report.txt
+          if-no-files-found: ignore

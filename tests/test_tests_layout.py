@@ -145,7 +145,8 @@ REQUIRED_GROUPS = {
 #: integration 29 → 31 (`test_db_api_usage.py` — таблица расхода,
 #: `test_db_address_audit.py` — проверка справочника), ui 81 → 82
 #: (`test_ui_address_book_audit_dialog.py` — окно проверки справочника).
-EXPECTED_FILES = {"unit": 89, "integration": 31, "ui": 82}
+#: unit 89 → 90 — `test_requirements_lock.py` (lock зависимостей и CI).
+EXPECTED_FILES = {"unit": 90, "integration": 31, "ui": 82}
 
 #: Файлы, которым положено остаться в корне tests/.
 ROOT_KEEP = {"conftest.py", "test_tests_layout.py"}

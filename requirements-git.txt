@@ -1,0 +1,23 @@
+# ─────────────────────────────────────────────────────────────
+# GIT-ЗАВИСИМОСТИ — отдельно от requirements.lock.
+#
+# Почему отдельным файлом: pip и uv не умеют хешировать VCS-репозитории,
+# поэтому `--require-hashes` на файле с git-строками отказывается работать
+# («Can't verify hashes for these requirements because we don't have a way
+# to hash version control repositories»). Здесь — только пины по КОММИТУ.
+#
+# Установка на чистую машину (ПОСЛЕ requirements.lock):
+#   pip install --require-hashes -r requirements.lock
+#   pip install --no-deps -r requirements-git.txt
+#
+# Почему --no-deps: метаданные форка Natasha указывают yargy на ВЕТКУ
+# `pymorphy3` (git+…@pymorphy3). Второй адрес того же проекта конфликтует
+# с нашим пином по коммиту, и pip не может разрешить зависимость. Сами
+# зависимости (pymorphy3, razdel, navec, slovnet, numpy, …) уже пришли из
+# requirements.lock, поэтому --no-deps безопасен.
+#
+# Обновление пина: взять новый коммит форка в requirements.txt, пересоздать
+# requirements.lock (`uv pip compile …`) и перенести сюда две строки.
+# ─────────────────────────────────────────────────────────────
+natasha @ git+https://github.com/hodzanassredin/natasha.git@e5774f29c9439d14d9358543031e63412a5bbb09
+yargy @ git+https://github.com/hodzanassredin/yargy.git@a7efc988bc79e4f57db22a02bca4276048c9da76

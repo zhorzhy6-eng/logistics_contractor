@@ -1,3 +1,21 @@
+# ─────────────────────────────────────────────────────────────
+# ЗАВИСИМОСТИ ПРОЕКТА
+#
+# Этот файл — ИСТОЧНИК ИСТИНЫ по СОСТАВУ (что за библиотека и зачем).
+# Точные версии и хеши — в requirements.lock, git-пины — в
+# requirements-git.txt (генерируются uv, шаг «lock зависимостей» 04.12.2026):
+#
+#   установка как у оператора:  pip install --require-hashes -r requirements.lock
+#                               pip install --no-deps -r requirements-git.txt
+#   пересоздать lock:           uv pip compile requirements.txt --generate-hashes -o requirements.lock
+#                               (git-строки перенести в requirements-git.txt)
+#
+# Зачем lock: форк Natasha ставится с GitHub по коммиту, у шести пакетов
+# были диапазоны версий, хешей не было вовсе. Окружение сборки уже
+# расходилось с requirements.txt (natasha 1.6.0 + pymorphy2 вместо форка
+# + pymorphy3) — из-за этого падала сборка EXE 27.11.2026.
+# ─────────────────────────────────────────────────────────────
+
 # PyQt5 для графического интерфейса
 PyQt5==5.15.11
 
