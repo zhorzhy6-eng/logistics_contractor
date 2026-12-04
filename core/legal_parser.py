@@ -1614,7 +1614,8 @@ class LegalParser:
     def update(self, days: int = 30, query: Optional[str] = None,
                categories: Optional[Iterable[str]] = None,
                limit: int = 200, keywords: Optional[Iterable[str]] = None,
-               max_pages: int = 40, download: bool = False) -> Dict[str, Any]:
+               max_pages: int = 40, download: bool = False,
+               now: Optional[datetime] = None) -> Dict[str, Any]:
         """
         Ищет (и по желанию скачивает) новые акты за последние N дней.
 
@@ -1641,9 +1642,15 @@ class LegalParser:
         :param keywords: свои ключевые слова для отбора (None — из списка источников);
         :param max_pages: сколько страниц ленты просматривать;
         :param download: скачивать ли найденное;
+        :param now: момент, от которого считается окно проверки. None —
+            текущее время. Параметр нужен тестам и повторным прогонам:
+            «тридцать дней» от календарной даты делают результат
+            невоспроизводимым (акт от 14.10.2026 выпал из окна 13.11.2026,
+            и тесты, которые его ждали, покраснели без правок кода);
         :return: сводка «найдено / скачано / ошибок / документы».
         """
-        since = datetime.now().timestamp() - max(1, int(days)) * 86400
+        reference = now if now is not None else datetime.now()
+        since = reference.timestamp() - max(1, int(days)) * 86400
         since_date = datetime.fromtimestamp(since).strftime("%Y-%m-%d")
         category = next(iter(categories), "") if categories else ""
 

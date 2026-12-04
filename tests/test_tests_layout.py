@@ -120,7 +120,16 @@ REQUIRED_GROUPS = {
 #: в форму добавляются в шаге 2.
 #: ui 75 → 78 в шаге 2: диалог предпросмотра, перенос в форму (заглушки
 #: вкладок) и кнопка «Импорт из Excel» на вкладке «Перевозимые авто».
-EXPECTED_FILES = {"unit": 84, "integration": 27, "ui": 78}
+#: unit 84 → 85 в шаге «занятый файл при генерации» 04.12.2026 — добавлен
+#: `tests/unit/contracts/test_output_file.py` (выбор свободного пути:
+#: занятый Word файл даёт `_v2`, сообщение без пути с фамилией водителя).
+#: Тесты самого генератора (копия `_v2` на занятом файле, отказ от ручной
+#: замены) дописаны в существующий `tests/unit/contracts/test_contract_generator.py`.
+#: integration 27 → 28 в шаге «ежедневная копия базы» 04.12.2026 — добавлен
+#: `tests/integration/db/test_startup_checks.py` (копия не чаще суток,
+#: ротация, `integrity_check`, битый файл). Окна старта и вызовы из main.py
+#: проверяются в существующем `tests/ui/widgets/test_main_db_readonly_notice.py`.
+EXPECTED_FILES = {"unit": 85, "integration": 28, "ui": 78}
 
 #: Файлы, которым положено остаться в корне tests/.
 ROOT_KEEP = {"conftest.py", "test_tests_layout.py"}
@@ -267,9 +276,20 @@ def test_layer_file_count_matches_map(layer):
 
 
 def test_total_file_count():
-    """Всего тестовых файлов — 189 (без test_tests_layout.py)."""
+    """
+    Всего тестовых файлов — сумма карты слоёв (без test_tests_layout.py).
+
+    Итог считается из `EXPECTED_FILES`, а не пишется третьим числом: иначе
+    добавление файла требовало бы синхронной правки в трёх местах, и карта
+    расходилась бы с набором (так и вышло при добавлении теста в шаге
+    «занятый файл» 04.12.2026: слой обновили, итог — забыли).
+    """
+    expected = sum(EXPECTED_FILES.values())
     found = [p for p in all_test_files() if p.name != "test_tests_layout.py"]
-    assert len(found) == 189, f"тестовых файлов {len(found)}, ожидается 189"
+    assert len(found) == expected, (
+        f"тестовых файлов {len(found)}, ожидается {expected} "
+        f"(сумма карты слоёв {EXPECTED_FILES})"
+    )
 
 
 def test_no_test_module_name_collision():

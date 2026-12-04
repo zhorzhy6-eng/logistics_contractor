@@ -27,6 +27,7 @@ import json
 import os
 import sys
 import zipfile
+from datetime import datetime
 from pathlib import Path
 
 import pytest
@@ -44,6 +45,12 @@ os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 
 from core import legal_parser as lp  # noqa: E402
 from db.crud import legal_metadata  # noqa: E402
+
+#: Момент проверки для тестов мониторинга. Окно «за последние 30 дней»
+#: считается от него, а не от календарной даты прогона: иначе акт от
+#: 14.10.2026 выпадает из окна начиная с 13.11.2026, и тесты краснеют
+#: без единой правки кода (`update(now=...)`).
+CHECK_MOMENT = datetime(2026, 10, 20, 12, 0, 0)
 
 # ─────────────────────────────────────────────────────────────
 # MOCK сети
@@ -942,10 +949,31 @@ def test_update_summary(legal_db, sources_file, tmp_path):
     routes = [("api/Documents", FakeResponse(payload={"items": items})),
               ("file/pdf/", FakeResponse(content=b"%PDF-1.4 mock"))]
     parser = build_parser(sources_file, tmp_path, routes=routes)
-    summary = parser.update(days=30, query="перевозка")
+    summary = parser.update(days=30, query="перевозка", now=CHECK_MOMENT)
     assert summary["found"] >= 1
     assert summary["since"] < "2100-01-01"
     assert legal_metadata.get_meta("last_update_check")
+
+
+def test_update_window_is_computed_from_reference_moment(legal_db, sources_file,
+                                                         tmp_path):
+    """
+    Окно проверки считается от переданного момента, а не от «сегодня».
+
+    Акт от 14.10.2026: 20.10.2026 он в окне 30 дней, 01.01.2027 — уже нет.
+    Без параметра `now` этот тест зависел бы от календаря прогона.
+    """
+    items = [api_item("0001202610140033", "1344", "Свежий акт", "2026-10-14")]
+    routes = [("api/Documents", FakeResponse(payload={"items": items})),
+              ("file/pdf/", FakeResponse(content=b"%PDF-1.4 mock"))]
+    parser = build_parser(sources_file, tmp_path, routes=routes)
+
+    near = parser.update(days=30, query="перевозка", now=CHECK_MOMENT)
+    far = parser.update(days=30, query="перевозка", now=datetime(2027, 1, 1, 12, 0))
+
+    assert near["since"] == "2026-09-20"
+    assert near["found"] == 1
+    assert far["found"] == 0, "старый акт не должен попадать в позднее окно"
 
 
 def test_update_without_download_does_not_touch_registry(legal_db, sources_file, tmp_path):
@@ -954,7 +982,8 @@ def test_update_without_download_does_not_touch_registry(legal_db, sources_file,
     routes = [("api/Documents", FakeResponse(payload={"items": items})),
               ("file/pdf/", FakeResponse(content=b"%PDF-1.4 mock"))]
     parser = build_parser(sources_file, tmp_path, routes=routes)
-    summary = parser.update(days=30, query="перевозка", download=False)
+    summary = parser.update(days=30, query="перевозка", download=False,
+                            now=CHECK_MOMENT)
     assert summary["found"] >= 1
     assert summary["downloaded"] == 0
     assert summary["download_enabled"] is False
@@ -968,7 +997,8 @@ def test_update_with_download_saves_to_registry(legal_db, sources_file, tmp_path
     routes = [("api/Documents", FakeResponse(payload={"items": items})),
               ("file/pdf/", FakeResponse(content=b"%PDF-1.4 mock"))]
     parser = build_parser(sources_file, tmp_path, routes=routes)
-    summary = parser.update(days=30, query="перевозка", download=True)
+    summary = parser.update(days=30, query="перевозка", download=True,
+                            now=CHECK_MOMENT)
     assert summary["download_enabled"] is True
     assert len(parser.documents()) == 1
 

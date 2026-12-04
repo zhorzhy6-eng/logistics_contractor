@@ -167,6 +167,13 @@ class DriverTab(DadataDriverMixin, QWidget):
         self.passport_issue_date = PasteableDateEdit(date_edit)
         passport_layout.addRow("Дата выдачи паспорта", self.passport_issue_date)
 
+        # Код подразделения — создаётся ДО кнопки ФМС: кнопка берёт значение
+        # именно из этого поля (DADATA_CHANNELS["fms"]["query_field"]), и при
+        # её создании проверяется, что такое поле у вкладки есть. Строка
+        # формы при этом остаётся ниже «Кем выдан» — порядок addRow прежний.
+        self.passport_code = PasteableLineEdit("XXX-XXX")
+        self.passport_code.setMaxLength(7)
+
         # Кем выдан паспорт
         self.passport_issuer = PasteableLineEdit("Отделом УФМС России по г. Москве")
         # Кнопка «🔎» — подразделение ФМС по коду подразделения (DaData).
@@ -176,8 +183,6 @@ class DriverTab(DadataDriverMixin, QWidget):
         )
 
         # Код подразделения
-        self.passport_code = PasteableLineEdit("XXX-XXX")
-        self.passport_code.setMaxLength(7)
         passport_layout.addRow("Код подразделения *", self.passport_code)
 
         # Адрес регистрации

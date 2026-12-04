@@ -384,6 +384,15 @@ class _DadataChannelMixin(TabMixin):
         self._dadata_query_widgets: Dict[str, QWidget] = {}
         self._dadata_busy_channels: set = set()
         self._dadata_cursor_shown = False
+        #: Каналы, чьё поле-источник не нашлось ПРИ ПОСТРОЕНИИ кнопки.
+        #: Это не приговор: вкладка строит интерфейс сверху вниз, и поле
+        #: может появиться ниже кнопки (так у «Кода подразделения» во
+        #: вкладке «Водитель»). Поэтому предупреждение откладывается до
+        #: первого запроса — там поле уже обязано существовать.
+        self._dadata_missing_query_fields: set = set()
+        #: По каким каналам предупреждение о запасном источнике уже сказано
+        #: (одно на вкладку, а не на каждое нажатие и не на каждую сборку).
+        self._dadata_warned_fallback: set = set()
 
     @property
     def _dadata_task(self):
@@ -414,6 +423,17 @@ class _DadataChannelMixin(TabMixin):
             return widget
 
         self._ensure_dadata_state()
+        # Поля нет и при запросе — вот теперь это настоящая ошибка в
+        # DADATA_CHANNELS (опечатка в имени поля). Предупреждаем ОДИН раз
+        # на вкладку: иначе журнал оператора забивается одинаковыми строками.
+        if channel in self._dadata_missing_query_fields \
+                and channel not in self._dadata_warned_fallback:
+            self._dadata_warned_fallback.add(channel)
+            logger.warning(
+                "DaData: канал %s ссылается на поле %r, которого нет "
+                "у вкладки %s — значение возьмётся из поля у кнопки",
+                channel, field, self.DADATA_TAB_TITLE,
+            )
         return self._dadata_query_widgets.get(channel)
 
     # ---------------------------------------------------------
@@ -438,12 +458,16 @@ class _DadataChannelMixin(TabMixin):
         # читается именно из него (см. _dadata_query_widget).
         self._dadata_query_widgets[channel] = field_widget
         if getattr(self, spec["query_field"], None) is None:
-            # Опечатка в имени поля в DADATA_CHANNELS (например, «bic» вместо
-            # «bik»): значение будет прочитано из поля у кнопки, но
-            # декларация канала неверна — это видно в логе.
-            logger.warning(
-                "DaData: канал %s ссылается на поле %r, которого нет "
-                "у вкладки %s — значение возьмётся из поля у кнопки",
+            # Поле может появиться ПОЗЖЕ: вкладка строит интерфейс сверху
+            # вниз, и кнопка ФМС создаётся раньше поля «Код подразделения».
+            # Поэтому здесь только отметка и debug, а предупреждение — при
+            # первом запросе (см. _dadata_query_widget). Иначе на каждую
+            # постройку вкладки уходила ложная warning-строка: в журнале
+            # оператора таких набралось 56.
+            self._dadata_missing_query_fields.add(channel)
+            logger.debug(
+                "DaData: канал %s — поля %r ещё нет при построении вкладки "
+                "%s (проверка при первом запросе)",
                 channel, spec["query_field"], self.DADATA_TAB_TITLE,
             )
 

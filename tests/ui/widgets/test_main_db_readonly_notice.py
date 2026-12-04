@@ -122,3 +122,106 @@ def test_problem_is_shown_once(main_module, monkeypatch, qt_app):
     assert "вторую копию" in call["text"]
     assert "Только чтение" in call["text"]
     assert call["text"] == message, "окно и журнал говорят одно и то же"
+
+
+# ─────────────────────────────────────────────────────────────
+# Повреждённая база и ежедневная копия (шаг 04.12.2026)
+# ─────────────────────────────────────────────────────────────
+# `_startup_database_checks()` работает ДО QApplication: копия и
+# integrity_check в Qt не нуждаются. Текст для окна возвращается, а само
+# окно показывает `_show_database_problem()` уже после старта Qt.
+
+class CriticalRecorder:
+    """Подмена QMessageBox.critical: помнит заголовок и текст."""
+
+    def __init__(self):
+        self.calls = []
+
+    def __call__(self, parent, title, text, *args, **kwargs):
+        self.calls.append({"parent": parent, "title": title, "text": text})
+        return QMessageBox.Ok
+
+
+def _make_database(path) -> None:
+    """Маленькая настоящая база SQLite."""
+    import sqlite3
+
+    connection = sqlite3.connect(str(path))
+    try:
+        connection.execute("CREATE TABLE IF NOT EXISTS contracts (id INTEGER PRIMARY KEY)")
+        connection.commit()
+    finally:
+        connection.close()
+
+
+def test_no_problem_no_corrupt_window(main_module, monkeypatch, qt_app):
+    """Пустой текст — окна о повреждении нет."""
+    recorder = CriticalRecorder()
+    monkeypatch.setattr(QMessageBox, "critical", recorder)
+
+    assert main_module._show_database_problem("") is False
+    assert recorder.calls == []
+
+
+def test_corrupt_database_window_has_steps(main_module, monkeypatch, qt_app):
+    """Окно о повреждении: заголовок, папка backup и шаги восстановления."""
+    recorder = CriticalRecorder()
+    monkeypatch.setattr(QMessageBox, "critical", recorder)
+
+    problem = main_module._database_corrupt_message()
+    assert main_module._show_database_problem(problem) is True
+
+    assert len(recorder.calls) == 1
+    call = recorder.calls[0]
+    assert call["title"] == main_module.DATABASE_CORRUPT_TITLE
+    assert "повреждён" in call["text"]
+    assert "backup" in call["text"]
+    assert "contracts.db" in call["text"]
+    # Шаги пронумерованы — оператору нужна инструкция, а не диагноз.
+    assert "1." in call["text"] and "4." in call["text"]
+
+
+def test_startup_checks_healthy_database_makes_backup_once(main_module, monkeypatch,
+                                                           tmp_path):
+    """Здоровая база: копия появляется при первом вызове и не дублируется."""
+    import db.database as database
+
+    db_path = tmp_path / "contracts.db"
+    _make_database(db_path)
+    monkeypatch.setattr(database, "DB_PATH", str(db_path))
+
+    assert main_module._startup_database_checks() == ""
+    backup_dir = tmp_path / "backup"
+    first = sorted(backup_dir.glob("*.db"))
+    assert len(first) == 1, "ежедневная копия не создана"
+
+    assert main_module._startup_database_checks() == ""
+    assert len(sorted(backup_dir.glob("*.db"))) == 1, "копия продублирована"
+
+
+def test_startup_checks_missing_database_is_not_an_error(main_module, monkeypatch,
+                                                         tmp_path):
+    """Базы ещё нет (первый запуск) — ни ошибки, ни копии."""
+    import db.database as database
+
+    monkeypatch.setattr(database, "DB_PATH", str(tmp_path / "contracts.db"))
+
+    assert main_module._startup_database_checks() == ""
+    assert not (tmp_path / "backup").exists()
+
+
+def test_startup_checks_corrupt_database_returns_message(main_module, monkeypatch,
+                                                         tmp_path):
+    """Битый файл: причина уходит в журнал и возвращается для окна."""
+    import db.database as database
+
+    db_path = tmp_path / "contracts.db"
+    db_path.write_bytes(b"broken database" * 100)
+    monkeypatch.setattr(database, "DB_PATH", str(db_path))
+
+    problem = main_module._startup_database_checks()
+
+    assert problem, "окно о повреждении не подготовлено"
+    assert "повреждён" in problem
+    # Копию битой базы не делаем: она затёрла бы свежие копии в ротации.
+    assert not (tmp_path / "backup").exists()

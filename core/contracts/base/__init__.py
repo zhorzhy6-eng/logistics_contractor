@@ -9,7 +9,8 @@
   * formatting.py  — копирование стилей, обход абзацев;
   * postprocess.py — PostprocessStep + шаги постобработки;
   * payments.py    — разбивка оплаты, суммы прописью;
-  * dates.py       — форматы дат для шаблонов.
+  * dates.py       — форматы дат для шаблонов;
+  * output_file.py — свободный путь файла (занятый Word не роняет генерацию).
 
 Публичный API не меняется: BaseContractGenerator, PostprocessStep,
 ConvertNewlinesStep, NormalizeSpacesStep доступны отсюда.

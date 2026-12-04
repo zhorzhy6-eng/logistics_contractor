@@ -229,6 +229,81 @@ def _ask_keys_if_missing() -> bool:
 #: Заголовок окна о правах на базу (текст готовит db/write_access.py).
 DATABASE_PROBLEM_TITLE = "База данных доступна только для чтения"
 
+#: Заголовок окна о повреждённой базе (текст готовит main.py ниже).
+DATABASE_CORRUPT_TITLE = "База данных повреждена"
+
+
+def _database_corrupt_message() -> str:
+    """
+    Текст окна для повреждённой базы: что случилось и что делать.
+
+    Путь к папке `backup` называется целиком — это не ПДн, а без него
+    оператор не найдёт копию. Полный путь к самому файлу базы в текст не
+    попадает: он длинный и ничего не добавляет к инструкции.
+    """
+    from db.database import DB_PATH
+
+    backup_folder = os.path.join(os.path.dirname(os.path.abspath(DB_PATH)), "backup")
+    return (
+        "Проверка целостности базы не пройдена: файл contracts.db повреждён.\n\n"
+        "Программа продолжит работу, но часть данных может не читаться.\n"
+        "Сразу сделайте копию папки данных, если она ещё не сделана.\n\n"
+        f"Последние резервные копии лежат здесь:\n{backup_folder}\n\n"
+        "Что делать:\n"
+        "1. Закройте программу.\n"
+        "2. Сохраните текущий файл contracts.db в надёжное место.\n"
+        "3. Возьмите самый свежий файл из папки backup и положите его вместо "
+        "contracts.db в папке данных.\n"
+        "4. Запустите программу снова."
+    )
+
+
+def _startup_database_checks() -> str:
+    """
+    Ежедневная копия базы и проверка целостности — при старте приложения.
+
+    Вызывается сразу после `init_database()`, ДО создания QApplication:
+    ни копия (`VACUUM INTO`), ни `PRAGMA integrity_check` в Qt не нуждаются.
+    Копия делается не чаще раза в сутки — `db/startup_checks.py` смотрит на
+    самую свежую копию в папке `backup/`, поэтому копия, которую сделала
+    миграция схемы, повторной не создаёт.
+
+    :return: текст для окна, если база повреждена; иначе пустая строка.
+        Показать его можно только после создания QApplication
+        (`_show_database_problem`).
+    """
+    from db import database as database_module
+    from db.startup_checks import check_integrity, ensure_daily_backup
+
+    db_path = getattr(database_module, "DB_PATH", "")
+
+    ok, detail = check_integrity(db_path)
+    if not ok:
+        logger.error(f"Проверка целостности базы не пройдена: {detail}")
+        return _database_corrupt_message()
+
+    backup = ensure_daily_backup(db_path)
+    if backup:
+        logger.info(f"Ежедневная копия базы создана: {os.path.basename(backup)}")
+    return ""
+
+
+def _show_database_problem(problem: str) -> bool:
+    """
+    Показывает окно о повреждённой базе (у .exe консоли нет).
+
+    :return: True, если окно показано.
+    """
+    if not problem:
+        return False
+
+    # Qt импортируется здесь: main.py импортируется и в тестах, где Qt не нужен.
+    from PyQt5.QtWidgets import QMessageBox
+
+    logger.warning("Показываю предупреждение о повреждении базы данных")
+    QMessageBox.critical(None, DATABASE_CORRUPT_TITLE, problem)
+    return True
+
 
 def _warn_if_database_readonly() -> bool:
     """
@@ -550,6 +625,12 @@ def main() -> int:
         from db.database import init_database
         init_database()
 
+        # ── База: ежедневная копия и проверка целостности ──
+        # Копия делается не чаще раза в сутки (раньше копия возникала только
+        # при миграции схемы — месяцами её не было). Если база повреждена,
+        # причина запоминается и покажется окном после создания QApplication.
+        database_problem = _startup_database_checks()
+
         # Создаём приложение
         app = QApplication(sys.argv)
 
@@ -575,6 +656,7 @@ def main() -> int:
         # ── Права на базу: сказать оператору ДО того, как он заполнит форму ──
         # Причина найдена при первом соединении (init_database выше):
         # «только чтение» / запрет записи / занятая база. Окно одно на запуск.
+        _show_database_problem(database_problem)
         _warn_if_database_readonly()
 
         # ── Первый запуск: ключи API (Часть 2 задания от 18.10.2026) ──

@@ -21,7 +21,8 @@
   * `tables.py`      — таблицы машин;
   * `postprocess.py` — PostprocessStep и штатные шаги;
   * `payments.py`    — разбивка оплаты, суммы прописью;
-  * `dates.py`       — форматы дат для шаблонов.
+  * `dates.py`       — форматы дат для шаблонов;
+  * `output_file.py` — свободный путь файла (занятый Word не роняет генерацию).
 
 **Публичный API не изменился.** Все переехавшие приватные методы остались
 здесь тонкими делегатами с прежними подписями и прежними
@@ -54,6 +55,7 @@ from core.contracts.base.postprocess import (
     set_paragraph_text,
 )
 from core.contracts.base.render import TemplateRenderer
+from core.contracts.base.output_file import OutputFileBusyError, pick_writable_path
 from core.contracts.base.tables import TableBuilder
 from core.contracts.paths import contract_output_path
 from core.trace import trace
@@ -265,6 +267,12 @@ class BaseContractGenerator(ABC):
         # те же, — и ляжет рядом с договором, а не в общий output/.
         output_path = contract_output_path(output_dir, filename, contract_data)
 
+        # Файл, открытый в Word, перезаписать нельзя: PermissionError
+        # прерывал генерацию (5 случаев за октябрь–ноябрь 2026). Занятый
+        # файл не трогаем — рядом выбирается свободное имя `..._v2.docx`,
+        # так что договор всё равно создаётся (core/contracts/base/output_file.py).
+        output_path, _ = pick_writable_path(output_path)
+
         # В лог идёт только имя файла: в имени папки — фамилия водителя, а
         # логи проекта идут без ПДн (AGENTS.md § 3).
         logger.info(f"generate(): файл={filename}")
@@ -298,6 +306,17 @@ class BaseContractGenerator(ABC):
             logger.info(f"DOCX сохранён ({engine}): {os.path.basename(output_path)}")
             return output_path
 
+        except PermissionError as e:
+            # Файл занят другой программой (обычно Word) или защищён от
+            # записи. Понятный текст вместо «[Errno 13] Permission denied:
+            # 'C:\\...\\Иванов_И.И._…'» — и ни одного пути с фамилией
+            # водителя в журнале (AGENTS.md § 3).
+            logger.error(
+                "DOCX не записан: целевой файл занят (%s)",
+                os.path.basename(output_path),
+            )
+            raise OutputFileBusyError(output_path) from e
+
         except ImportError as e:
             logger.error(f"Не установлена библиотека для генерации DOCX: {e}")
             raise RuntimeError(
@@ -329,6 +348,11 @@ class BaseContractGenerator(ABC):
             return self.renderer.render_docxtpl(
                 template_path, replacements, output_path
             )
+        except PermissionError:
+            # Занятый файл — НЕ повод для ручной замены: она пишет в тот же
+            # файл и упадёт так же, только стопкой из двух ошибок. Решение
+            # принимает вызывающий (generate_docx): он объяснит причину.
+            raise
         except ImportError:
             logger.warning(
                 "docxtpl не установлен — используется ручная замена плейсхолдеров"
@@ -403,6 +427,15 @@ class BaseContractGenerator(ABC):
                 step.apply(doc, data)
 
             doc.save(path)
+        except PermissionError as e:
+            # Файл успели открыть между рендером и постобработкой. Молча
+            # оставить документ недоделанным нельзя (в нём могли остаться
+            # лишние строки таблицы ТС) — оператор должен узнать причину.
+            logger.error(
+                "Постобработка DOCX прервана: файл занят (%s)",
+                os.path.basename(path),
+            )
+            raise OutputFileBusyError(path) from e
         except Exception as e:
             logger.warning(f"Не удалось выполнить постобработку документа: {e}")
 

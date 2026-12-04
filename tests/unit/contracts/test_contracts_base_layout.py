@@ -49,7 +49,9 @@ CONTRACTS = PROJECT_ROOT / "core" / "contracts"
 BASE_DIR = CONTRACTS / "base"
 OLD_FILE = CONTRACTS / "base_generator.py"
 
-#: Семь модулей пакета `core/contracts/base/` и то, за что каждый отвечает.
+#: Модули пакета `core/contracts/base/` и то, за что каждый отвечает.
+#: output_file.py добавлен в шаге «занятый файл» 04.12.2026: он отвечает
+#: за выбор свободного пути, когда договор открыт в Word.
 BASE_MODULES = [
     "__init__.py",
     "generator.py",
@@ -59,6 +61,7 @@ BASE_MODULES = [
     "postprocess.py",
     "payments.py",
     "dates.py",
+    "output_file.py",
 ]
 
 #: Публичный API пакета (доступен из обоих путей).

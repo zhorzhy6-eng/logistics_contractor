@@ -16,8 +16,10 @@
 import copy
 import gc
 import logging
+import os
 import re
 import shutil
+import stat
 import tempfile
 import zipfile
 from datetime import datetime
@@ -28,6 +30,7 @@ from docx import Document
 
 from core.contract_data import ContractData
 from core.contract_generator import ContractGenerator
+from core.contracts.base.output_file import OutputFileBusyError
 from core.contracts.paths import contract_folder_name
 
 TEMPLATES = (
@@ -2644,3 +2647,98 @@ def test_real_templates_still_render(generator, contract_payload, work_file):
     assert engine == "docxtpl"
     assert placeholders_left(output) == []
     assert "Foton Auman" in document_text(output)
+
+
+# ─────────────────────────────────────────────────────────────
+# Занятый файл (договор открыт в Word) — генерация не падает
+# (шаг «занятый файл», 04.12.2026; правило — core/contracts/base/output_file.py)
+# ─────────────────────────────────────────────────────────────
+
+def test_generate_saves_copy_when_target_is_open_in_word(light_generator,
+                                                         contract_payload,
+                                                         work_dir):
+    """
+    Целевой файл занят — рядом появляется `_v2`, занятый не меняется.
+
+    Раньше повторная генерация падала с PermissionError, и оператор
+    оставался без документа (5 случаев в журнале, октябрь–ноябрь 2026).
+    """
+    payload = copy.deepcopy(contract_payload)
+    first = Path(light_generator.generate(payload, output_dir=str(work_dir)))
+    try:
+        previous = first.read_bytes()
+        os.chmod(first, stat.S_IREAD)
+
+        second = Path(light_generator.generate(payload, output_dir=str(work_dir)))
+
+        assert second != first
+        assert second.name.endswith("_v2.docx")
+        assert second.exists()
+        # Занятый файл не тронут: в нём прежний договор.
+        assert first.read_bytes() == previous
+        # Копия — настоящий документ, а не пустышка.
+        assert "Foton Auman" in document_text(second)
+    finally:
+        os.chmod(first, stat.S_IWRITE)
+        shutil.rmtree(first.parent, ignore_errors=True)
+
+
+def test_locked_target_does_not_fall_back_to_manual_render(light_generator,
+                                                           contract_payload,
+                                                           work_file,
+                                                           monkeypatch):
+    """
+    PermissionError не запускает ручную замену плейсхолдеров.
+
+    Ручная замена пишет в ТОТ ЖЕ занятый файл и падает так же — получалась
+    стопка из двух ошибок. Теперь причина называется один раз и словами.
+    """
+    target = work_file("busy_target.docx")
+    target.write_bytes(b"busy")
+    os.chmod(target, stat.S_IREAD)
+    manual_calls = []
+
+    def busy_render(template_path, replacements, output_path):
+        raise PermissionError("locked")
+
+    monkeypatch.setattr(light_generator.renderer, "render_docxtpl", busy_render)
+    monkeypatch.setattr(
+        light_generator, "_render_manual",
+        lambda *args, **kwargs: manual_calls.append(args) or "manual",
+    )
+    try:
+        with pytest.raises(OutputFileBusyError) as caught:
+            light_generator.generate_docx(contract_payload, str(target))
+    finally:
+        os.chmod(target, stat.S_IWRITE)
+
+    assert manual_calls == [], "ручная замена запущена на занятом файле"
+    assert "Word" in str(caught.value)
+    # В тексте ошибки нет пути: в папке рейса лежит фамилия водителя.
+    assert str(target.parent) not in str(caught.value)
+
+
+def test_postprocess_permission_error_is_reported_as_busy(light_generator,
+                                                          contract_payload,
+                                                          work_file,
+                                                          monkeypatch):
+    """
+    Файл заняли между рендером и постобработкой — это ошибка, а не warning.
+
+    Иначе документ остался бы без постобработки (лишние/недописанные строки
+    таблицы ТС) и оператор об этом не узнал бы.
+    """
+
+    class BusyStep:
+        """Шаг постобработки, который «упирается» в занятый файл."""
+
+        name = "занятый файл"
+
+        def apply(self, doc, data):
+            raise PermissionError("locked")
+
+    output = work_file("postprocess_busy.docx")
+    monkeypatch.setattr(light_generator, "postprocess_steps", lambda data: [BusyStep()])
+
+    with pytest.raises(OutputFileBusyError):
+        light_generator.generate_docx(contract_payload, str(output))

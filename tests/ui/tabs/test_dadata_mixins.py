@@ -300,3 +300,62 @@ def test_task_state_is_reset_after_lookup(qt_app, fake_client):
 
     assert carrier._dadata_tasks.get("bank") is None
     assert carrier.btn_fill_by_bic.isEnabled() is True
+
+
+# ─────────────────────────────────────────────────────────────
+# Поле-источник: проверка отложена, журнал без спама (04.12.2026)
+# ─────────────────────────────────────────────────────────────
+# В журнале оператора одна и та же warning-строка «канал fms ссылается на
+# поле 'passport_code', которого нет» повторялась 56 раз: вкладка строит
+# интерфейс сверху вниз, и кнопка ФМС создавалась РАНЬШЕ поля «Код
+# подразделения». Предупреждение отложено до первого запроса, когда поле
+# уже обязано существовать.
+
+def test_driver_tab_builds_without_dadata_warning(qt_app, caplog):
+    """Сборка вкладки «Водитель» не пишет warning про поле-источник."""
+    with caplog.at_level(logging.WARNING, logger="ui.tabs.base_tab"):
+        driver = DriverTab()
+
+    borrowed = [
+        record.getMessage() for record in caplog.records
+        if "ссылается на поле" in record.getMessage()
+    ]
+    assert borrowed == [], f"ложное предупреждение при сборке: {borrowed}"
+    # Поле действительно создано и выбрано источником канала fms.
+    assert driver._dadata_query_widget("fms") is driver.passport_code
+
+
+def test_missing_query_field_warns_once_at_first_lookup(qt_app, caplog, monkeypatch):
+    """
+    Настоящая опечатка в DADATA_CHANNELS видна, но предупреждает ОДИН раз.
+
+    При сборке — только debug (поле может появиться ниже кнопки), при
+    первом запросе — warning, при втором — уже молчание.
+    """
+    monkeypatch.setitem(
+        base_tab.DADATA_CHANNELS, "party",
+        dict(base_tab.DADATA_CHANNELS["party"], query_field="нет_такого_поля"),
+    )
+
+    with caplog.at_level(logging.DEBUG, logger="ui.tabs.base_tab"):
+        carrier = CarrierTab()
+    build_warnings = [
+        record for record in caplog.records
+        if record.levelno >= logging.WARNING
+        and "ссылается на поле" in record.getMessage()
+    ]
+    assert build_warnings == [], "warning при сборке вкладки"
+
+    with caplog.at_level(logging.WARNING, logger="ui.tabs.base_tab"):
+        # Запасной путь: значение берётся из поля у самой кнопки.
+        assert carrier._dadata_query_widget("party") is carrier.inn
+        carrier._dadata_query_widget("party")
+
+    warnings = [
+        record.getMessage() for record in caplog.records
+        if record.levelno == logging.WARNING
+        and "ссылается на поле" in record.getMessage()
+    ]
+    assert len(warnings) == 1, f"ожидалось одно предупреждение, got {warnings}"
+    assert "нет_такого_поля" in warnings[0]
+    assert "Перевозчик" in warnings[0]
