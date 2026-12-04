@@ -46,6 +46,7 @@ from db.crud.addresses import (
     update_address,
 )
 from db.crud.contracts import (
+    list_contracts,
     load_contract_points,
     save_contract,
     save_contract_points,
@@ -178,7 +179,7 @@ __all__ = [
     "count_addresses", "delete_address", "get_addresses",
     "import_addresses_from_list", "save_address", "update_address",
     "load_contract_points", "save_contract", "save_contract_points",
-    "save_contract_with_details",
+    "save_contract_with_details", "list_contracts",
     "COUNTERPARTY_FIELDS", "delete_counterparty", "get_all_counterparties",
     "load_counterparty", "restore_counterparty", "save_counterparty",
     "search_counterparties", "update_counterparty",

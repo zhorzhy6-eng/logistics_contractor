@@ -190,6 +190,16 @@ class LayoutMixin:
         self.btn_open_db.clicked.connect(self._on_open_db_manager)
         top_bar.addWidget(self.btn_open_db)
 
+        # Журнал договоров (шаг «журнал договоров», 04.12.2026): до него
+        # сохранённые договоры в интерфейсе не показывались нигде — только
+        # в таблице contracts и в папках output/.
+        self.btn_journal = theme.secondary_button(
+            "Журнал договоров",
+            tooltip="Сохранённые договоры: поиск, папка рейса, экспорт в Excel",
+        )
+        self.btn_journal.clicked.connect(self._on_open_contracts_journal)
+        top_bar.addWidget(self.btn_journal)
+
         self.btn_settings = theme.secondary_button("Настройки")
         self.btn_settings.setIcon(_action_icon("settings.svg"))
         self.btn_settings.setIconSize(QSize(18, 18))
@@ -448,6 +458,36 @@ class LayoutMixin:
         logger.info("Открыт диалог импорта таблицы Excel")
         result = TableImportDialog(self).exec_()
         logger.info("Диалог импорта таблицы закрыт: результат=%s", result)
+
+    def _on_open_contracts_journal(self):
+        """
+        Окно «Журнал договоров» (кнопка в панели действий, 04.12.2026).
+
+        Окно немодальное и одно на главное окно: оператор держит его рядом и
+        обновляет кнопкой «Найти». Импорт внутри метода — журнал тянет
+        openpyxl для экспорта, а при старте окна он не нужен.
+        """
+        from PyQt5.QtCore import Qt
+        from ui.contracts_journal_dialog import ContractsJournalDialog
+
+        self._log_ui_action("нажата кнопка «Журнал договоров»")
+        dialog = getattr(self, "_journal_dialog", None)
+        if dialog is not None:
+            try:
+                dialog.reload()
+                dialog.show()
+                dialog.raise_()
+                dialog.activateWindow()
+                return
+            except RuntimeError:
+                # Окно уже уничтожено Qt — создаём заново.
+                self._journal_dialog = None
+
+        logger.info("Открыт журнал договоров")
+        dialog = ContractsJournalDialog(self)
+        dialog.setAttribute(Qt.WA_DeleteOnClose, False)
+        self._journal_dialog = dialog
+        dialog.show()
 
     # --------------------------------------------------------
     # ОЧИСТКА ФОРМЫ  ← ЭТАП 2B

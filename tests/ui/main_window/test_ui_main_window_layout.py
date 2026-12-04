@@ -109,6 +109,9 @@ METHOD_HOMES = {
         # Импорт таблицы Excel (03.12.2026): кнопка на вкладке
         # «Перевозимые авто», диалог открывает главное окно.
         "_on_import_table",
+        # Журнал договоров (04.12.2026): кнопка в панели действий,
+        # немодальное окно сохранённых договоров.
+        "_on_open_contracts_journal",
         "_on_clear_form", "_on_tab_clear_requested", "_on_clear_tab",
     ),
     "ui.main_window.settings": ("_init_gigachat_client", "_on_open_settings"),
@@ -116,7 +119,13 @@ METHOD_HOMES = {
         "_apply_theme_choice", "_sync_system_theme_watcher",
         "_on_system_theme_changed", "_refresh_nav_icons",
     ),
-    "ui.main_window.data": ("_collect_data", "_confirm_validation", "_mark_saved"),
+    "ui.main_window.data": (
+        "_collect_data", "_confirm_validation", "_mark_saved",
+        # Автосохранение/повторные замечания (04.12.2026): отпечаток
+        # результата проверки, чтобы тот же набор замечаний не показывался
+        # второй раз.
+        "_validation_signature",
+    ),
     "ui.main_window.contract": (
         "_on_create_contract", "_show_contract_created", "_open_folder",
         # Задача 2 (05.11.2026): связанные договоры.
@@ -130,6 +139,11 @@ METHOD_HOMES = {
     "ui.main_window.save": (
         "_sync_organization_with_db", "_safe_organization_record",
         "_on_save_to_db",
+        # Автосохранение черновика формы (04.12.2026): периодическая запись
+        # в <данные>/autosave/, восстановление спрашивает main.py.
+        "_init_autosave", "_draft_payload", "_autosave_draft",
+        "_draft_signature", "_apply_draft", "_maybe_restore_draft",
+        "_clear_draft",
     ),
     "ui.main_window.load": (
         "_on_open_db_manager", "_load_driver_from_db", "_load_customer_from_db",

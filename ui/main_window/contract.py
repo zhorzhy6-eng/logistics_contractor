@@ -353,6 +353,10 @@ class ContractMixin:
             logger.info("Создание договора: генерация файла")
             path = self.contract_generator.generate(data)
             logger.info(f"Договор создан: {path}")
+            # Договор готов — черновик формы больше не нужен (в нём ПДн).
+            # autosave-таймер продолжает работать: если оператор заполнит
+            # форму заново, черновик появится снова.
+            self._clear_draft()
             audit.log_event(
                 "contract_created",
                 contract_number=data.contract.get("number", ""),

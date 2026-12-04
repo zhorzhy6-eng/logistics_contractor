@@ -44,8 +44,8 @@ def save_contract(contract_data: Dict[str, Any], conn: Optional[sqlite3.Connecti
             contract_number, contract_date, start_date, end_date,
             route, price_without_vat, vat_rate, price_with_vat,
             currency, special_conditions, driver_id, customer_id, carrier_id,
-            prepayment_amount, prepayment_percent
-        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+            prepayment_amount, prepayment_percent, contract_type
+        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
     """, (
         contract_data.get("number", ""),
         contract_data.get("date", ""),
@@ -62,6 +62,9 @@ def save_contract(contract_data: Dict[str, Any], conn: Optional[sqlite3.Connecti
         contract_data.get("carrier_id", None),
         contract_data.get("prepayment_amount", 0) or 0,
         contract_data.get("prepayment_percent", 0) or 0,
+        # Ключ типа договора (шаг «журнал договоров»): старые вызовы без
+        # этого ключа пишут пустую строку — как NULL, только без NULL.
+        contract_data.get("contract_type", "") or "",
     ))
     contract_id = cursor.lastrowid
     if own_connection:
@@ -177,9 +180,7 @@ CONTRACT_SEARCH_FIELDS = (
     "c.id", "c.contract_number", "c.contract_date", "c.start_date",
     "c.end_date", "c.route", "c.price_with_vat", "c.currency",
     "c.driver_id", "c.customer_id", "c.carrier_id",
-)
-
-#: Имена сторон подставляются подзапросами: JOIN на три таблицы сразу
+)#: Имена сторон подставляются подзапросами: JOIN на три таблицы сразу
 #: раздувает выборку, а нужны только названия.
 _SIDE_NAMES_SQL = """
     (SELECT d.full_name FROM drivers d WHERE d.id = c.driver_id) AS driver_name,
@@ -313,9 +314,94 @@ def get_expiring_contracts(
         conn.close()
 
 
+#: Поля журнала договоров: шапка + тип + предоплата. Стороны добавляются
+#: подзапросами (`_SIDE_NAMES_SQL`), как и в поиске агента.
+CONTRACT_JOURNAL_FIELDS = (
+    "c.id", "c.contract_number", "c.contract_date", "c.start_date",
+    "c.end_date", "c.route", "c.price_with_vat", "c.currency",
+    "c.contract_type", "c.prepayment_amount", "c.prepayment_percent",
+    "c.created_at",
+)
+
+
+def list_contracts(
+    search_term: str = "",
+    contract_type: str = "",
+    limit: int = 500,
+) -> List[Dict[str, Any]]:
+    """
+    Журнал договоров: сохранённые договоры с именами сторон.
+
+    Зачем отдельная функция, если есть `search_contracts`: у журнала другой
+    набор полей (тип договора, предоплата, дата сохранения) и другой порядок
+    по умолчанию — новые сверху. Поиск агента отдаёт «свежие сверху» по id и
+    не знает про тип.
+
+    :param search_term: номер, дата, маршрут, ФИО водителя, название стороны;
+    :param contract_type: ключ типа договора (пусто — все типы);
+    :param limit: сколько записей вернуть (по умолчанию 500 — журнал за год
+        у оператора на порядок меньше);
+    :return: список словарей: поля шапки + driver_name/customer_name/
+        carrier_name.
+    """
+    conn = get_connection()
+    try:
+        cursor = conn.cursor()
+        columns = ", ".join(CONTRACT_JOURNAL_FIELDS)
+        params: List[Any] = []
+
+        conditions = []
+        term = str(search_term or "").strip()
+        if term:
+            like = f"%{term}%"
+            conditions.append(
+                "("
+                "      COALESCE(c.contract_number, '') LIKE ? "
+                "   OR COALESCE(c.contract_date, '') LIKE ? "
+                "   OR COALESCE(c.route, '') LIKE ? "
+                "   OR COALESCE((SELECT d.full_name FROM drivers d "
+                "                WHERE d.id = c.driver_id), '') LIKE ? "
+                "   OR COALESCE((SELECT COALESCE(NULLIF(TRIM(cu.full_name), ''), "
+                "                cu.short_name, '') FROM customers cu "
+                "                WHERE cu.id = c.customer_id), '') LIKE ? "
+                "   OR COALESCE((SELECT COALESCE(NULLIF(TRIM(ca.full_name), ''), "
+                "                ca.short_name, '') FROM carriers ca "
+                "                WHERE ca.id = c.carrier_id), '') LIKE ? "
+                ")"
+            )
+            params.extend([like] * 6)
+
+        type_key = str(contract_type or "").strip()
+        if type_key:
+            conditions.append("COALESCE(c.contract_type, '') = ?")
+            params.append(type_key)
+
+        where = ("WHERE " + " AND ".join(conditions)) if conditions else ""
+        cursor.execute(
+            f"SELECT {columns}, {_SIDE_NAMES_SQL} FROM contracts c {where} "
+            "ORDER BY c.id DESC LIMIT ?",
+            (*params, max(1, int(limit))),
+        )
+        rows = cursor.fetchall()
+        cols = [desc[0] for desc in cursor.description]
+        result = [dict(zip(cols, row)) for row in rows]
+        # У договоров, сохранённых до миграции, тип = NULL. Наружу отдаём
+        # пустую строку: вызывающему коду не нужно различать «нет данных» и
+        # «пусто», а журнал показывает «Экспедиторство» (раньше в эту
+        # таблицу писал только этот тип).
+        for item in result:
+            if item.get("contract_type") is None:
+                item["contract_type"] = ""
+        return result
+    finally:
+        conn.close()
+
+
 __all__ = [
+    "CONTRACT_JOURNAL_FIELDS",
     "CONTRACT_SEARCH_FIELDS",
     "get_expiring_contracts",
+    "list_contracts",
     "load_contract_points",
     "save_contract",
     "save_contract_points",

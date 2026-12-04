@@ -60,6 +60,9 @@ def _needs_migration(cursor: sqlite3.Cursor) -> bool:
         # Экспедиторство — остальные типы пишут 0 по умолчанию.
         ("contracts", "prepayment_amount"),
         ("contracts", "prepayment_percent"),
+        # Ключ типа договора (шаг «журнал договоров», 04.12.2026): без него
+        # журнал не мог показать вид договора и отфильтровать список.
+        ("contracts", "contract_type"),
         # Вид лица и основание полномочий стороны (ШАГ «Полные стороны +
         # склонение с учётом рода»). В форме редактирования заказчика и
         # перевозчика поля были, а в базе их не было: после сохранения вид
@@ -219,6 +222,17 @@ def run(
                 logger.info(f"Добавлена колонка contracts.{column}")
             except Exception as e:
                 logger.warning(f"Не удалось добавить contracts.{column}: {e}")
+
+    # ── Миграция: contracts.contract_type (шаг «журнал договоров», 04.12.2026) ──
+    # Ключ типа договора: журнал показывает по нему вид и фильтрует список.
+    # У уже сохранённых договоров тип неизвестен (раньше в таблицу писал
+    # только «Экспедиторство»), поэтому значение пустое, а не выдуманное.
+    if not _column_exists(cursor, "contracts", "contract_type"):
+        try:
+            cursor.execute("ALTER TABLE contracts ADD COLUMN contract_type TEXT")
+            logger.info("Добавлена колонка contracts.contract_type")
+        except Exception as e:
+            logger.warning(f"Не удалось добавить contracts.contract_type: {e}")
 
     # ── Миграция: организации — вид лица и основание (ШАГ «Полные стороны
     # + склонение с учётом рода») ──

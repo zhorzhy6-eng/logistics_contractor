@@ -21,7 +21,7 @@ from typing import Any, Dict, Optional
 
 from PyQt5.QtWidgets import QMessageBox
 
-from core import audit
+from core import audit, draft_store
 from core.trace import filled_fields_summary
 
 from db import write_access
@@ -50,6 +50,182 @@ class SaveMixin:
     Своего `__init__` у миксина нет: вкладки, статус-бар и клиента готовит
     `MainWindow.__init__` вместе с `LayoutMixin` и `SettingsMixin`.
     """
+
+    #: Как часто сохранять черновик формы (шаг «автосохранение», 04.12.2026).
+    #: 30 секунд — компромисс: чаще — лишняя запись на диск, реже — теряется
+    #: больше ввода при аварийном завершении.
+    AUTOSAVE_INTERVAL_MS = 30 * 1000
+
+    # ---------------------------------------------------------
+    # Черновик формы (автосохранение)
+    # ---------------------------------------------------------
+    def _init_autosave(self) -> None:
+        """Запускает периодическое сохранение черновика формы."""
+        from PyQt5.QtCore import QTimer
+
+        self._autosave_timer = QTimer(self)
+        self._autosave_timer.setInterval(self.AUTOSAVE_INTERVAL_MS)
+        self._autosave_timer.timeout.connect(self._autosave_draft)
+        self._autosave_timer.start()
+        logger.debug("Автосохранение черновика включено")
+
+    def _draft_payload(self) -> Dict[str, Any]:
+        """
+        Текущая форма в виде словаря разделов для черновика.
+
+        Точки маршрута кладутся В раздел «contract»: именно оттуда их берёт
+        сборка данных (`_collect_data`), и туда же их читает fill_data()
+        вкладки «Договор».
+        """
+        data = self._collect_data()
+        contract = dict(data.contract or {})
+        contract["loadings"] = [dict(point) for point in (data.loadings or [])]
+        contract["unloadings"] = [dict(point) for point in (data.unloadings or [])]
+        return {
+            "driver": dict(data.driver or {}),
+            "customer": dict(data.customer or {}),
+            "carrier": dict(data.carrier or {}),
+            "vehicles": [dict(vehicle) for vehicle in (data.vehicles or [])],
+            "tractor": dict(data.tractor or {}),
+            "trailer": dict(data.trailer or {}),
+            "contract": contract,
+        }
+
+    def _autosave_draft(self) -> None:
+        """
+        Сохраняет черновик, если форма не пустая и изменилась.
+
+        Пустую форму не пишем: иначе после каждого запуска появлялся бы
+        вопрос «восстановить несохранённую форму?» без данных. Не пишем и
+        тот случай, когда форма не менялась с момента сохранения в базу или
+        создания договора: черновик уже удалён, и возвращать его не нужно.
+        """
+        try:
+            payload = self._draft_payload()
+        except Exception:  # noqa: BLE001 — автосохранение не должно мешать работе
+            logger.warning("Черновик: данные формы не собраны", exc_info=True)
+            return
+        if not draft_store.has_meaningful_data(payload):
+            return
+        if self._draft_signature(payload) == getattr(
+            self, "_draft_cleared_signature", ""
+        ):
+            return
+        try:
+            draft_store.save_draft(payload)
+        except Exception:  # noqa: BLE001 — сбой записи не роняет окно
+            logger.warning("Черновик: не удалось сохранить", exc_info=True)
+
+    @staticmethod
+    def _draft_signature(payload: Dict[str, Any]) -> str:
+        """Отпечаток состояния формы: по нему видно, менялась ли она."""
+        import hashlib
+        import json
+
+        encoded = json.dumps(
+            payload, ensure_ascii=False, sort_keys=True, default=str
+        )
+        return hashlib.sha256(encoded.encode("utf-8")).hexdigest()
+
+    def _apply_draft(self, payload: Dict[str, Any]) -> None:
+        """
+        Раскладывает черновик по вкладкам формы.
+
+        Используются те же fill_data(), что и при распознавании: пустые
+        значения они пропускают, а маршрут и машины пересобираются после
+        заполнения (списки точек должны знать про точки маршрута).
+        """
+        sections = (
+            ("driver", "driver_tab"),
+            ("customer", "customer_tab"),
+            ("carrier", "carrier_tab"),
+            ("contract", "contract_tab"),
+        )
+        for section, tab_name in sections:
+            values = payload.get(section) or {}
+            tab = getattr(self, tab_name, None)
+            if values and tab is not None:
+                tab.fill_data(dict(values))
+
+        vehicles = payload.get("vehicles") or []
+        vehicles_tab = getattr(self, "vehicles_tab", None)
+        if vehicles and vehicles_tab is not None:
+            vehicles_tab.fill_data([dict(vehicle) for vehicle in vehicles])
+
+        tractor = payload.get("tractor") or {}
+        trailer = payload.get("trailer") or {}
+        trailer_tab = getattr(self, "trailer_tab", None)
+        if (tractor or trailer) and trailer_tab is not None:
+            trailer_tab.fill_data(dict(tractor), dict(trailer))
+
+        # Точки маршрута → списки «Погрузка/Выгрузка» в таблице ТС.
+        self._sync_loadings_to_vehicles()
+        self._sync_unloadings_to_vehicles()
+
+    def _maybe_restore_draft(self) -> bool:
+        """
+        Спрашивает оператора, восстанавливать ли черновик прошлого запуска.
+
+        Вызывается ОДИН раз при запуске программы (main.py), а не из
+        `__init__` окна: в тестах окно строится сотни раз, и модальный
+        вопрос там не нужен.
+
+        :return: True, если данные восстановлены.
+        """
+        document = draft_store.load_draft()
+        if document is None:
+            return False
+
+        payload = document.get("data") or {}
+        if not draft_store.has_meaningful_data(payload):
+            draft_store.clear_draft()
+            return False
+
+        saved_at = draft_store.describe_saved_at(document)
+        answer = QMessageBox.question(
+            self,
+            "Несохранённая форма",
+            "При прошлом запуске форма осталась заполненной.\n"
+            f"Данные сохранены {saved_at or 'в прошлый раз'}.\n\n"
+            "Восстановить их?",
+            QMessageBox.Yes | QMessageBox.No,
+            QMessageBox.Yes,
+        )
+        if answer != QMessageBox.Yes:
+            draft_store.clear_draft()
+            logger.info("Черновик формы: оператор отказался восстанавливать")
+            return False
+
+        try:
+            self._apply_draft(payload)
+        except Exception:  # noqa: BLE001 — черновик не должен мешать запуску
+            logger.exception("Черновик формы: не удалось восстановить")
+            QMessageBox.warning(
+                self, "Несохранённая форма",
+                "Не удалось восстановить черновик — форма останется пустой.",
+            )
+            return False
+
+        draft_store.clear_draft()
+        self.statusBar().showMessage("Форма восстановлена из черновика", 5000)
+        logger.info("Черновик формы: данные восстановлены")
+        return True
+
+    def _clear_draft(self) -> None:
+        """
+        Удаляет черновик: данные уже сохранены в базу или договор создан.
+
+        Перед удалением запоминается отпечаток ТЕКУЩЕЙ формы: иначе
+        автосохранение через 30 секунд вернуло бы черновик обратно, и при
+        следующем запуске программа спросила бы про уже сданную работу.
+        """
+        try:
+            self._draft_cleared_signature = self._draft_signature(
+                self._draft_payload()
+            )
+        except Exception:  # noqa: BLE001 — отпечаток не важнее очистки
+            self._draft_cleared_signature = ""
+        draft_store.clear_draft()
 
     def _sync_organization_with_db(
         self, org: Dict[str, Any], is_carrier: bool, create: bool = True
@@ -257,6 +433,10 @@ class SaveMixin:
 
             # ── Договор ──
             contract = data.to_db_dict()
+            # Ключ типа договора (шаг «журнал договоров», 04.12.2026): по нему
+            # журнал показывает вид и фильтрует список. В ContractData типа
+            # нет — его знает ОКНО (CONTRACT_TYPE), поэтому дописываем здесь.
+            contract["contract_type"] = str(self.CONTRACT_TYPE or "")
             contract_id = save_contract_with_details(
                 contract, data.loadings, data.unloadings, all_vehicles
             )
@@ -280,6 +460,8 @@ class SaveMixin:
             )
 
             self._mark_saved()
+            # Данные уже в базе — черновик больше не нужен (в нём ПДн).
+            self._clear_draft()
             self._refresh_status_indicators()
             QMessageBox.information(self, "Успех", "Данные сохранены в базу!")
         except Exception as e:

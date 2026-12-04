@@ -129,7 +129,18 @@ REQUIRED_GROUPS = {
 #: `tests/integration/db/test_startup_checks.py` (копия не чаще суток,
 #: ротация, `integrity_check`, битый файл). Окна старта и вызовы из main.py
 #: проверяются в существующем `tests/ui/widgets/test_main_db_readonly_notice.py`.
-EXPECTED_FILES = {"unit": 85, "integration": 28, "ui": 78}
+#: integration 28 → 29 и ui 78 → 79 в шаге «журнал договоров» 04.12.2026 —
+#: добавлены `tests/integration/db/test_db_contracts_journal.py` (тип
+#: договора в базе, чтение журнала, поиск/фильтр, миграция старой базы) и
+#: `tests/ui/windows/test_ui_contracts_journal_dialog.py` (таблица, папка
+#: рейса, экспорт в Excel, кнопка главного окна).
+#: unit 85 → 87, ui 79 → 81 в остальных улучшениях Волны 2 (04.12.2026):
+#: `tests/unit/core/test_mirror_times.py` (время погрузки и дата/время
+#: выгрузки в зеркале), `tests/unit/core/test_draft_store.py` (черновик
+#: формы), `tests/ui/main_window/test_ui_validation_repeat.py` (повторные
+#: замечания не показываются второй раз), `tests/ui/main_window/
+#: test_ui_autosave_draft.py` (автосохранение и восстановление формы).
+EXPECTED_FILES = {"unit": 87, "integration": 29, "ui": 81}
 
 #: Файлы, которым положено остаться в корне tests/.
 ROOT_KEEP = {"conftest.py", "test_tests_layout.py"}

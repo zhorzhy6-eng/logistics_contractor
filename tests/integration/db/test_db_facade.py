@@ -69,6 +69,8 @@ REQUIRED_NAMES = (
     # договоры
     "save_contract", "save_contract_points", "save_contract_with_details",
     "load_contract_points",
+    # журнал договоров (04.12.2026)
+    "list_contracts",
     # ТС
     "save_vehicles",
     # справочник адресов и салоны
@@ -92,11 +94,15 @@ REQUIRED_NAMES = (
 #: добавлены таблицы agent_memory (алиасы, привычки, исправления) и
 #: agent_feedback (оценки ответов) с их индексами — 59 → 63 объекта.
 #: Колонки существующих таблиц снова не менялись.
-SCHEMA_SHA256 = "8aba6348fcd9cf224246437c0eea82a42770c5c78babb84818c1070a09cd4596"
+#:
+#: Обновлён 04.12.2026 шагом «журнал договоров»: осознанно добавлена колонка
+#: contracts.contract_type (ключ типа договора для журнала и фильтра). Новых
+#: объектов sqlite_master нет — 63; колонок contracts 17 → 18.
+SCHEMA_SHA256 = "e077514d7eaa58acfc437e6514b47ef384ff4233b75f2550ad1a964168227fa2"
 SCHEMA_OBJECTS = 63
 SCHEMA_COLUMNS = {
     "drivers": 19, "customers": 20, "carriers": 22, "vehicles": 9,
-    "driver_vehicles": 10, "driver_carriers": 6, "contracts": 17,
+    "driver_vehicles": 10, "driver_carriers": 6, "contracts": 18,
     "contract_points": 8, "address_book": 12, "counterparties": 20,
 }
 

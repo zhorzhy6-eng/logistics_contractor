@@ -820,6 +820,90 @@ def loading_plan_date(source: Mapping[str, Any]) -> str:
     return text(_first_point(source, "loadings").get("date"))
 
 
+#: Разделитель окна времени: «08:00-20:00», «08:00 – 20:00», «с 8:00 до 20:00».
+_TIME_RANGE_SPLIT = re.compile(r"\s*(?:-|–|—|\bпо\b|\bдо\b)\s*", re.IGNORECASE)
+
+#: Приставка «с» перед временем начала: «с 08:00» → «08:00».
+_TIME_PREFIX = re.compile(r"^(?:с)\s+", re.IGNORECASE)
+
+
+def split_time_window(value: Any) -> Tuple[str, str]:
+    """
+    Окно времени строкой → («с», «по»): «08:00-20:00» → («08:00», «20:00»).
+
+    Точки маршрута Экспедиторства хранят время ОДНИМ окном
+    (``time_window``), а целевые вкладки — двумя полями «с» и «по».
+    Понимаем дефис (в том числе длинный), «по» и «до»: оператор пишет
+    по-разному, терять время из-за тире нельзя.
+
+    Одно значение («09:00») считается началом, конец пустой. Пустая строка —
+    («», «»). Формат не проверяется: целевая вкладка сама сообщит, если
+    время не «ЧЧ:ММ» (``_set_time`` пишет warning и не трогает поле).
+    """
+    raw = text(value)
+    if not raw:
+        return "", ""
+
+    parts = _TIME_RANGE_SPLIT.split(raw, maxsplit=1)
+    cleaned = [_TIME_PREFIX.sub("", part).strip() for part in parts]
+    if len(cleaned) == 1:
+        return cleaned[0], ""
+    return cleaned[0], cleaned[1]
+
+
+def loading_plan_time(source: Mapping[str, Any]) -> Tuple[str, str]:
+    """
+    Плановое окно погрузки источника: («с», «по»).
+
+    Основной путь — поля раздела «условия договора»
+    (``loading_plan_time_from`` / ``loading_plan_time_to``): их печатает бланк
+    Экспедиторства и их ждут цели. Запасной путь — окно времени ПЕРВОЙ
+    погрузки: у старых записей плановое время не заполнялось.
+
+    Дефект 04.12.2026 (тот же класс, что дата погрузки 05.11.2026): карты
+    зеркала время погрузки не переносили, и в целях оставалось заводское
+    «08:00–20:00» — независимо от данных рейса.
+    """
+    start = _contract_field(source, "loading_plan_time_from")
+    end = _contract_field(source, "loading_plan_time_to")
+    if start or end:
+        return start, end
+    return split_time_window(_first_point(source, "loadings").get("time_window"))
+
+
+def unloading_plan_date(source: Mapping[str, Any]) -> str:
+    """
+    Дата выгрузки: первая выгрузка, у которой она заполнена (ISO или как есть).
+
+    У выгрузок Экспедиторства своя дата (``unloadings[*]["date"]``), и
+    «плановая дата выгрузки» цели считается по ней. Дата договора сюда не
+    подставляется: это ровно та ошибка, что была с датой погрузки.
+
+    :return: дата первой заполненной выгрузки или "" — если дат нет.
+    """
+    if not isinstance(source, Mapping):
+        return ""
+    points = source.get("unloadings")
+    for point in (points if isinstance(points, (list, tuple)) else []):
+        if not isinstance(point, Mapping):
+            continue
+        value = text(point.get("date"))
+        if value:
+            return value
+    return ""
+
+
+def unloading_plan_time(source: Mapping[str, Any]) -> Tuple[str, str]:
+    """
+    Окно времени выгрузки: («с», «по») из ``time_window`` первой выгрузки.
+
+    Пусто, если у выгрузки время не заполнено. Первая выгрузка — та же, по
+    которой берётся дата (``unloading_plan_date``), чтобы дата и время в
+    цели относились к одной точке маршрута.
+    """
+    return split_time_window(_first_point(source, "unloadings").get("time_window"))
+
+
 def _drop_empty(data: Mapping[str, Any]) -> Dict[str, Any]:
     """Поля плана без пустых значений: пустое место значения не несёт."""
     return {key: value for key, value in data.items() if not is_empty(value)}
@@ -1268,6 +1352,10 @@ __all__ = [
     "collect_conflicts",
     "current_target_data",
     "loading_plan_date",
+    "loading_plan_time",
+    "unloading_plan_date",
+    "unloading_plan_time",
+    "split_time_window",
     "mirror_from_expedition",
     "mirror_from_source",
     "source_has_data",

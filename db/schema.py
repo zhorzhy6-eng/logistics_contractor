@@ -265,6 +265,12 @@ def create_all(conn: sqlite3.Connection) -> None:
             carrier_id INTEGER,
             prepayment_amount REAL DEFAULT 0,
             prepayment_percent REAL DEFAULT 0,
+            -- contract_type — ключ типа договора («perevozka», «formika», …):
+            -- по нему журнал договоров показывает вид и фильтрует список.
+            -- У договоров, сохранённых до миграции, значение NULL — журнал
+            -- показывает «Экспедиторство» (раньше другие типы в эту таблицу
+            -- не писали).
+            contract_type TEXT,
             created_at TEXT DEFAULT CURRENT_TIMESTAMP,
             FOREIGN KEY (driver_id) REFERENCES drivers(id) ON DELETE SET NULL,
             FOREIGN KEY (customer_id) REFERENCES customers(id) ON DELETE SET NULL,

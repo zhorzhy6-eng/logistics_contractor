@@ -696,6 +696,14 @@ def main() -> int:
             logger.error(f"Не удалось открыть окно типа договора: {contract_type}")
             return _return_or_exit(1)
 
+        # ── Несохранённая форма прошлого запуска (автосохранение) ──
+        # Спрашиваем здесь, а не в __init__ окна: в тестах окно строится
+        # сотни раз, и модальный вопрос там не нужен. У окон клиентских
+        # типов черновика нет — метод просто отсутствует.
+        restore_draft = getattr(window, "_maybe_restore_draft", None)
+        if callable(restore_draft):
+            restore_draft()
+
         logger.info(f"Открыт тип договора: {contract_type}")
         logger.info("Приложение успешно запущено")
 
