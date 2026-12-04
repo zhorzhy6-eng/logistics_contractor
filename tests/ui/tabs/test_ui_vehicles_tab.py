@@ -176,12 +176,17 @@ def test_clear_resets_to_empty(tab):
 # ─────────────────────────────────────────────────────────────
 
 def test_column_widths_configured(tab):
-    """Ширины колонок — из описания FIX-6 (VIN 180, Выгрузка 350 и т.д.)."""
+    """
+    Ширины колонок компактные: точки подписаны коротко («Погрузка 1 — Чехов»).
+
+    Раньше подпись точки содержала весь адрес, и колонки «Погрузка»/
+    «Выгрузка» растягивались до 250/350, уводя таблицу за край окна.
+    """
     header = tab.table.horizontalHeader()
 
-    for field, expected in ((FIELD_VIN, 180), (FIELD_BRAND, 180),
-                            (FIELD_TYPE, 140), ("loading_index", 250),
-                            ("unloading_index", 350)):
+    for field, expected in ((FIELD_VIN, 170), (FIELD_BRAND, 180),
+                            (FIELD_TYPE, 120), ("loading_index", 200),
+                            ("unloading_index", 200)):
         index = tab.COLUMN_INDEX[field]
         assert header.sectionSize(index) == expected, (
             f"{field}: ширина {header.sectionSize(index)}, ожидалось {expected}"

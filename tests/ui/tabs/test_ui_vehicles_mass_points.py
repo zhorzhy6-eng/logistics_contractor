@@ -234,3 +234,46 @@ def test_row_reorder_keeps_point_references(tab):
     assert [vehicle[FIELD_VIN] for vehicle in vehicles] == [VIN_2, VIN_1]
     assert vehicles[0][FIELD_LOADING_ADDRESS_ID] == 12
     assert vehicles[1][FIELD_LOADING_ADDRESS_ID] == 11
+
+
+# ─────────────────────────────────────────────────────────────
+# Подписи точек в ячейках: короткие, полный адрес — в подсказке
+# ─────────────────────────────────────────────────────────────
+
+def test_point_labels_are_short(tab):
+    """
+    В ячейке — «Погрузка 1 — Салон Север», а не весь адрес.
+
+    Раньше подпись содержала адрес целиком: колонка занимала пол-экрана,
+    адрес резался посреди слова, и выбрать точку списком было неудобно.
+    """
+    tab._on_add_vehicle()
+    loading = tab.table.cellWidget(0, tab.COL_LOADING)
+    unloading = tab.table.cellWidget(0, tab.COL_UNLOADING)
+
+    assert loading.itemText(1) == "Погрузка 1 — Салон Север"
+    assert loading.itemText(2) == "Погрузка 2 — Салон Юг"
+    assert unloading.itemText(1) == "Выгрузка 1 — Салон Кавказ"
+    # У второй выгрузки наименования нет — берётся город из адреса.
+    assert unloading.itemText(2) == "Выгрузка 2 — Пятигорск"
+
+
+def test_point_item_tooltip_keeps_full_address(tab):
+    """Полный адрес точки никуда не делся — он в подсказке пункта списка."""
+    from PyQt5.QtCore import Qt
+
+    tab._on_add_vehicle()
+    combo = tab.table.cellWidget(0, tab.COL_LOADING)
+
+    assert combo.itemData(1, Qt.ToolTipRole) == LOADINGS[0]["address"]
+    assert combo.itemData(2, Qt.ToolTipRole) == LOADINGS[1]["address"]
+
+
+def test_selected_point_keeps_address_and_link(tab):
+    """Короткая подпись не ломает данные: адрес и ссылка на справочник на месте."""
+    tab.fill_data([{FIELD_VIN: VIN_1}])
+    _select_point(tab, 0, FIELD_LOADING, 1)
+
+    vehicle = tab.get_data()[0]
+    assert vehicle[FIELD_LOADING_ADDRESS] == LOADINGS[0]["address"]
+    assert vehicle[FIELD_LOADING_ADDRESS_ID] == LOADINGS[0]["address_id"]

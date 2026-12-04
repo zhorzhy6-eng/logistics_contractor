@@ -57,13 +57,14 @@ from typing import Any, Dict, List, Optional, Tuple
 from PyQt5.QtWidgets import (
     QWidget, QVBoxLayout, QHBoxLayout,
     QTableWidget, QTableWidgetItem, QMessageBox,
-    QComboBox, QSpinBox, QLabel,
+    QComboBox, QSpinBox, QLabel, QToolTip,
 )
-from PyQt5.QtCore import pyqtSignal
+from PyQt5.QtCore import QEvent, Qt, pyqtSignal
 
 from PyQt5.QtGui import QBrush
 
 from core.mirror import address_link
+from core.utils.address_utils import short_place_label
 from ui.tabs.base_tab import TabMixin
 from ui.widgets import RecognitionPanel
 from ui.widgets.columns import (
@@ -104,29 +105,33 @@ VIN_LENGTH = 17
 
 #: Ключ QSettings: состав колонок и раскладка ширин этой таблицы.
 COLUMNS_STORAGE_KEY = "ui/vehicles/columns"
-WIDTHS_STORAGE_KEY = "ui/vehicles/widths"
+#: Ключ ширин поднят до v2 вместе с короткими подписями точек: сохранённые
+#: раньше ширины оператор растягивал под длинные адреса в ячейках, и с
+#: короткими подписями они оставляли половину таблицы пустой. Раскладка
+#: восстанавливается заново, дальше тянется мышью и запоминается как обычно.
+WIDTHS_STORAGE_KEY = "ui/vehicles/widths_v2"
 
 #: Ширины колонок по умолчанию (ШАГ FIX-6, часть B2).
 COLUMN_WIDTHS: Dict[str, int] = {
-    FIELD_VIN: 180,
+    FIELD_VIN: 170,
     FIELD_BRAND: 180,
-    FIELD_TYPE: 140,
-    FIELD_LOADING: 250,
-    FIELD_UNLOADING: 350,
-    FIELD_MASS: 100,
-    FIELD_PLATE: 140,
-    FIELD_YEAR: 100,
-    FIELD_COLOR: 120,
+    FIELD_TYPE: 120,
+    FIELD_LOADING: 200,
+    FIELD_UNLOADING: 200,
+    FIELD_MASS: 90,
+    FIELD_PLATE: 120,
+    FIELD_YEAR: 90,
+    FIELD_COLOR: 110,
 }
 
 #: Нижние границы: уже этого колонка не сжимается (шапка не «схлопывается»).
 COLUMN_MINIMUMS: Dict[str, int] = {
     FIELD_VIN: 120,
     FIELD_BRAND: 140,
-    FIELD_TYPE: 110,
-    FIELD_LOADING: 160,
-    FIELD_UNLOADING: 200,
-    FIELD_MASS: 80,
+    FIELD_TYPE: 100,
+    FIELD_LOADING: 150,
+    FIELD_UNLOADING: 150,
+    FIELD_MASS: 70,
     FIELD_PLATE: 100,
     FIELD_YEAR: 80,
     FIELD_COLOR: 90,
@@ -160,6 +165,27 @@ class _NoDefaultSpin(QSpinBox):
     def year(self) -> int:
         """Год числом; 0 — «не указан»."""
         return int(self.value())
+
+
+class _PointCombo(QComboBox):
+    """
+    Список точек маршрута: в подсказке — полный адрес выбранной точки.
+
+    В ячейке таблицы подпись короткая («Погрузка 1 — Чехов»): иначе адрес в
+    шесть строк не помещается и режется посреди «тер. Пром…». Полный адрес
+    нужен здесь же — навести мышь и прочитать.
+    """
+
+    def event(self, event):
+        if event.type() == QEvent.ToolTip:
+            data = self.currentData()
+            address = ""
+            if isinstance(data, dict):
+                address = str(data.get("address") or "").strip()
+            if address:
+                QToolTip.showText(event.globalPos(), address, self)
+                return True
+        return super().event(event)
 
 
 class VehiclesTab(TabMixin, QWidget):
@@ -618,27 +644,44 @@ class VehiclesTab(TabMixin, QWidget):
         """
         Пункты выпадающего списка точек: [(подпись, запись точки)].
 
-        Первый пункт — «— (все)» с пустой записью, далее
-        «Погрузка 1 (наименование, адрес)». Наименование салона идёт первым —
-        как в заголовке блока договора; без него в скобках остаётся только
-        адрес. Адрес обрезается до 60 символов.
+        Первый пункт — «— (все)» с пустой записью, далее КОРОТКО:
+        «Погрузка 1 — Чехов», «Выгрузка 2 — Автобиография». В ячейке видно,
+        куда машина едет, и список читается за секунду; полный адрес точки
+        (шесть строк «Московская область, …») — в подсказке пункта и в
+        подсказке ячейки.
+
+        Раньше подпись содержала весь адрес: строка таблицы занимала всю
+        ширину, адрес обрезался посреди «тер. Пром…», а выбрать точку
+        списком было тяжело.
 
         Запись точки едет в пункте скрытыми данными: по ней `get_data()`
         берёт адрес и id записи справочника — сама подпись для этого
-        не годится (она обрезана и склеена для оператора).
+        не годится (она короткая и склеена для оператора).
         """
         entries: List[Tuple[str, Dict[str, Any]]] = [(NO_POINT, {})]
         for i, p in enumerate(points or [], 1):
             if not isinstance(p, dict):
                 continue
-            address = (p.get("address") or "").strip()
-            if len(address) > 60:
-                address = address[:60] + "…"
-
-            name = (p.get("name") or p.get("salon_name") or "").strip()
-            label = f"{name}, {address}" if name else address
-            entries.append((f"{title} {i} ({label})", dict(p)))
+            short = short_place_label(p.get("address"), p.get("name")
+                                      or p.get("salon_name") or "")
+            label = f"{title} {i} — {short}" if short else f"{title} {i}"
+            entries.append((label, dict(p)))
         return entries
+
+    @staticmethod
+    def _add_point_items(combo: QComboBox,
+                         entries: List[Tuple[str, Dict[str, Any]]]) -> None:
+        """
+        Кладёт пункты точек в список и вешает на каждый полный адрес.
+
+        Подсказка пункта — единственное место в таблице, где адрес виден
+        целиком: в самой ячейке он не помещается, а вкладка «Договор» далеко.
+        """
+        for label, point in entries:
+            combo.addItem(label, point)
+            address = str((point or {}).get("address") or "").strip()
+            if address:
+                combo.setItemData(combo.count() - 1, address, Qt.ToolTipRole)
 
     def _refresh_all_combos(self, column: int,
                             entries: List[Tuple[str, Dict[str, Any]]]) -> None:
@@ -659,8 +702,7 @@ class VehiclesTab(TabMixin, QWidget):
 
             combo.blockSignals(True)
             combo.clear()
-            for label, point in entries:
-                combo.addItem(label, point)
+            self._add_point_items(combo, entries)
 
             if combo.findText(current_text) >= 0:
                 combo.setCurrentText(current_text)
@@ -681,9 +723,8 @@ class VehiclesTab(TabMixin, QWidget):
             points = self._unloadings_points
             title = "Выгрузка"
 
-        combo = QComboBox()
-        for label, point in self._build_point_entries(points, title):
-            combo.addItem(label, point)
+        combo = _PointCombo()
+        self._add_point_items(combo, self._build_point_entries(points, title))
         return combo
 
     def _point_data(self, row: int, field: str) -> Dict[str, Any]:

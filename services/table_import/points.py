@@ -42,7 +42,7 @@ import re
 from dataclasses import dataclass
 from typing import Any, Dict, Iterable, List, Mapping, Optional, Sequence, Tuple
 
-from core.utils.address_utils import NOT_CITY
+from core.utils.address_utils import NOT_CITY, settlement_from_address
 from services.table_import.columns import is_address
 
 logger = logging.getLogger("services.table_import.points")
@@ -98,13 +98,6 @@ STREET_MARKERS = (
     "переулок", "наб", "набережная", "пл", "площадь", "проезд", "тракт",
     "тер", "мкр", "д", "дом", "стр", "строение", "корп", "влад", "влд",
     "зд", "кадастровый",
-)
-
-#: Маркеры населённого пункта: «г. Пермь», «д. Хмели», «с. Белый Раст».
-SETTLEMENT_RE = re.compile(
-    r"(?:^|[,;\s])(?:г\.?\s*|город\s+|с\.?\s*|село\s+|д\.?\s*|деревня\s+|"
-    r"п\.?\s*|пос\.?\s*|поселок\s+|рп\s+|аул\s+|х\.?\s*|хутор\s+)"
-    r"([А-ЯЁ][А-Яа-яё\-]+(?:\s+[А-ЯЁ][А-Яа-яё\-]+)?)",
 )
 
 #: Латинские диграфы → кириллица. Порядок важен: длинные раньше коротких,
@@ -468,12 +461,15 @@ def _sane_city(value: str, address: str = "") -> str:
 
 
 def _settlement_from_address(address: str) -> str:
-    """Населённый пункт из адреса: «д. Хмели, ш. Космонавтов» → «Хмели»."""
-    for match in SETTLEMENT_RE.finditer(str(address or "")):
-        candidate = match.group(1).strip()
-        if _sane_city(candidate):
-            return candidate
-    return ""
+    """
+    Населённый пункт из адреса: «д. Хмели, ш. Космонавтов» → «Хмели».
+
+    Разбор маркера («г.», «с.», «д.», «аул») — общий с договорами, он живёт в
+    core.address_utils.settlement_from_address. Здесь добавляется проверка,
+    годится ли найденное слово в город («ТЛЦ», «Склад» — не годятся).
+    """
+    candidate = settlement_from_address(address)
+    return candidate if candidate and _sane_city(candidate) else ""
 
 
 def city_of(record: Optional[DirectoryRecord], raw: str = "",
@@ -623,7 +619,6 @@ __all__ = [
     "POINT_LOADING",
     "POINT_UNLOADING",
     "ResolvedPoint",
-    "SETTLEMENT_RE",
     "address_similarity",
     "address_words",
     "city_of",

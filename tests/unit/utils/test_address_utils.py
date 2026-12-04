@@ -19,7 +19,11 @@
 
 import pytest
 
-from core.utils.address_utils import split_salon_name
+from core.utils.address_utils import (
+    settlement_from_address,
+    short_place_label,
+    split_salon_name,
+)
 
 
 #: (адрес с наименованием в хвосте, колонка «Наименование», чистый адрес).
@@ -176,3 +180,58 @@ def test_idempotent(address, name, clean):
     """Повторная обработка уже чистого адреса ничего не меняет."""
     assert split_salon_name(clean, name) == (clean, name)
     assert split_salon_name(address, name) == (clean, name)
+
+# ─────────────────────────────────────────────────────────────
+# Населённый пункт по маркеру и короткая подпись точки
+# ─────────────────────────────────────────────────────────────
+
+def test_settlement_from_address_by_marker():
+    """Маркер важнее первого слова с заглавной: «Пермский» — край, не город."""
+    assert settlement_from_address("г. Пермь, ул. Спешилова, 111") == "Пермь"
+    assert settlement_from_address("г.Клин, 56.314438, 36.770639") == "Клин"
+    assert settlement_from_address("д. Хмели, ш. Космонавтов, д. 304б") == "Хмели"
+    assert settlement_from_address("аул Тахтамукай, ул. Краснодарская") == "Тахтамукай"
+    assert settlement_from_address("с. Белый Раст, влад. 112") == "Белый Раст"
+
+
+def test_settlement_from_address_without_marker():
+    """Без маркера населённый пункт не выдумывается."""
+    assert settlement_from_address("Московская область, г.о. Балашиха") == ""
+    assert settlement_from_address("") == ""
+    assert settlement_from_address(None) == ""
+
+
+def test_short_place_label_from_salon_name():
+    """Наименование салона без правовой формы и кавычек."""
+    assert short_place_label("г. Тула, ул. Октябрьская, 320", 'ООО "АВТОПОЛЕ Н"') == \
+        "АВТОПОЛЕ Н"
+    assert short_place_label("адрес", "ООО «Ромашка»") == "Ромашка"
+    assert short_place_label("адрес", "ИП Хейгетян") == "Хейгетян"
+
+
+def test_short_place_label_from_settlement():
+    """Без наименования — населённый пункт из адреса."""
+    assert short_place_label(
+        "Московская область, г Чехов, д Люторецкое, тер. Промзона, влд. 4"
+    ) == "Чехов"
+    assert short_place_label(
+        'ТЛЦ "Белый Раст", Московская обл., Дмитровский район, '
+        "с. Белый Раст, влад. 112"
+    ) == "Белый Раст"
+    assert short_place_label("Пермский край, д. Хмели, ш. Космонавтов, д. 304б") == \
+        "Хмели"
+
+
+def test_short_place_label_falls_back_to_address_head():
+    """Ни наименования, ни населённого пункта — начало адреса с многоточием."""
+    assert short_place_label("Кучино") == "Кучино"
+    long_address = "Ленинградская область, м.р-н Всеволожский, г.п. Заневское"
+    label = short_place_label(long_address, limit=20)
+    assert label.endswith("…")
+    assert len(label) <= 21
+
+
+def test_short_place_label_empty():
+    assert short_place_label("") == ""
+    assert short_place_label("", "") == ""
+    assert short_place_label(None, None) == ""
