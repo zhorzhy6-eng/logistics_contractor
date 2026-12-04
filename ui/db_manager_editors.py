@@ -29,7 +29,6 @@ from db.database import (
 )
 
 from ui import theme
-from ui.carrier_drivers_dialog import CarrierDriversDialog
 from ui.tabs.driver_tab import CARRIER_NONE_TITLE
 from ui.widgets.table_helpers import (
     MODE_FIXED,
@@ -57,6 +56,21 @@ from ui.db_manager_constants import (  # noqa: F401 — ре-экспорт в �
 )
 
 logger = logging.getLogger("ui.db_manager_dialog")
+
+
+def _carrier_drivers_class() -> Any:
+    """
+    Класс диалога «Водители перевозчика» — из модуля-фасада справочника.
+
+    Почему не прямой импорт: после разбиения ui/db_manager_dialog.py
+    (04.12.2026) карточка перевозчика живёт здесь, а тесты и приватная
+    часть подменяют ИМЕННО атрибут `ui.db_manager_dialog.CarrierDriversDialog`
+    (так было до разбиения). Прямой импорт сделал бы подмену незаметной, и
+    в offscreen-тесте открылся бы настоящий модальный диалог — тест виснет.
+    """
+    from ui import db_manager_dialog
+
+    return db_manager_dialog.CarrierDriversDialog
 
 
 class EditCarrierDialog(QDialog):
@@ -291,7 +305,7 @@ class EditCarrierDialog(QDialog):
             )
             return
 
-        dialog = CarrierDriversDialog(
+        dialog = _carrier_drivers_class()(
             self.org_id,
             parent=self,
             carrier_name=self.full_name.text().strip(),
