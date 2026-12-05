@@ -39,12 +39,14 @@ from PyQt5.QtWidgets import (
     QDialog, QVBoxLayout, QHBoxLayout, QLabel,
     QPushButton, QTableWidget, QTableWidgetItem,
     QMessageBox, QLineEdit, QAbstractItemView, QFormLayout, QFileDialog,
+    QGroupBox, QWidget,
 )
 from PyQt5.QtCore import Qt, QTimer
 
 from db.database import (
     get_addresses, save_address, update_address, delete_address,
     import_addresses_from_list, count_addresses, read_salons_rows,
+    set_address_details,
 )
 
 from ui import theme
@@ -64,6 +66,16 @@ COL_ADDRESS = 2
 
 #: Поля салона, которые диалог хранит и возвращает наружу.
 SALON_FIELDS = ("salon_name", "salon_code", "salon_inn", "salon_city")
+
+#: Колонки «обогащения» записи (данные DaData). Нужны ЭТрН (структурированный
+#: адрес и реквизиты организации), договору не нужны — поэтому в таблицах
+#: формы и справочника их нет, только в карточке записи.
+DETAILS_COLUMNS = (
+    "postal_code", "region", "region_code", "area", "settlement",
+    "street", "house", "block", "flat", "fias_id", "timezone",
+    "geo_lat", "geo_lon", "salon_kpp", "salon_ogrn", "salon_phone",
+    "salon_email", "salon_status", "enriched_at",
+)
 
 #: Режимы и ширины колонок таблицы справочника.
 #: Наименование и город — фиксированные и тянутся мышью (ширина
@@ -92,15 +104,34 @@ WIDTHS_KEY = "ui/address_book_dialog/columns_v2"
 
 
 class EditAddressDialog(QDialog):
-    """Диалог добавления/редактирования одной записи справочника."""
+    """
+    Диалог добавления/редактирования одной записи справочника.
+
+    Сверху — три практичные графы договора (адрес, код, наименование,
+    ИНН, город, дата, время). Ниже — сворачиваемый блок «Данные из DaData
+    (для ЭТрН)»: индекс, регион с кодом, район, населённый пункт, улица,
+    дом, корпус, КПП, ОГРН, телефон, e-mail и статус организации.
+
+    Почему свёрнут. Договору эти поля не нужны: в таблицах формы и
+    справочника по-прежнему три графы. ЭТрН — документ программы; его
+    реквизиты оператор заполняет здесь же одной кнопкой, но видит их
+    только тот, кто раскрыл блок или пришёл заполнять накладную.
+    """
 
     def __init__(self, address: str = "", date: str = "", time_window: str = "",
                  salon_name: str = "", salon_code: str = "",
                  salon_inn: str = "", salon_city: str = "",
+                 details: Optional[Dict[str, Any]] = None,
                  title: str = "Адрес", parent=None):
         super().__init__(parent)
         self.setWindowTitle(title)
-        self.setMinimumWidth(500)
+        self.setMinimumWidth(560)
+
+        #: Значения, полученные от DaData (накапливаются между нажатиями).
+        self._details: Dict[str, str] = {
+            key: str((details or {}).get(key) or "").strip()
+            for key in DETAILS_COLUMNS
+        }
 
         layout = QVBoxLayout(self)
 
@@ -136,6 +167,82 @@ class EditAddressDialog(QDialog):
 
         layout.addLayout(form)
 
+        # ── Кнопка поиска данных ──
+        # Стоит ВНЕ сворачиваемого блока: она видна всегда, потому что
+        # заполняет и договорные графы (город, ИНН, наименование), и
+        # реквизиты ЭТрН.
+        lookup_row = QHBoxLayout()
+        self.btn_dadata = QPushButton("🔎 Заполнить из DaData")
+        self.btn_dadata.setToolTip(
+            "Найти адрес и организацию в DaData: индекс, регион, КПП, "
+            "ОГРН, телефон. Заполненное вручную не затирается."
+        )
+        self.btn_dadata.clicked.connect(self._on_fill_dadata)
+        lookup_row.addWidget(self.btn_dadata)
+        self.status_label = QLabel("")
+        lookup_row.addWidget(self.status_label, 1)
+        layout.addLayout(lookup_row)
+
+        # ── Данные из DaData (для ЭТрН) ──
+        # Блок свёрнут по умолчанию и раскрывается галочкой в заголовке:
+        # карточка справочника не должна выглядеть формой накладной.
+        self.details_box = QGroupBox("Данные из DaData (для ЭТрН)")
+        self.details_box.setCheckable(True)
+        self.details_box.setChecked(self._has_details())
+        details_layout = QVBoxLayout(self.details_box)
+        self.details_content = QWidget()
+        details_form = QFormLayout(self.details_content)
+
+        self.postal_code_edit = QLineEdit(self._details["postal_code"])
+        self.postal_code_edit.setPlaceholderText("6 цифр")
+        details_form.addRow("Индекс:", self.postal_code_edit)
+
+        self.region_edit = QLineEdit(self._details["region"])
+        details_form.addRow("Регион:", self.region_edit)
+
+        self.region_code_edit = QLineEdit(self._details["region_code"])
+        self.region_code_edit.setPlaceholderText("код субъекта, например 77")
+        details_form.addRow("Код региона:", self.region_code_edit)
+
+        self.area_edit = QLineEdit(self._details["area"])
+        details_form.addRow("Район:", self.area_edit)
+
+        self.settlement_edit = QLineEdit(self._details["settlement"])
+        details_form.addRow("Населённый пункт:", self.settlement_edit)
+
+        self.street_edit = QLineEdit(self._details["street"])
+        details_form.addRow("Улица:", self.street_edit)
+
+        self.house_edit = QLineEdit(self._details["house"])
+        details_form.addRow("Дом:", self.house_edit)
+
+        self.block_edit = QLineEdit(self._details["block"])
+        details_form.addRow("Корпус:", self.block_edit)
+
+        self.kpp_edit = QLineEdit(self._details["salon_kpp"])
+        details_form.addRow("КПП:", self.kpp_edit)
+
+        self.ogrn_edit = QLineEdit(self._details["salon_ogrn"])
+        details_form.addRow("ОГРН:", self.ogrn_edit)
+
+        self.phone_edit = QLineEdit(self._details["salon_phone"])
+        details_form.addRow("Телефон:", self.phone_edit)
+
+        self.email_edit = QLineEdit(self._details["salon_email"])
+        details_form.addRow("E-mail:", self.email_edit)
+
+        self.timezone_edit = QLineEdit(self._details["timezone"])
+        self.timezone_edit.setPlaceholderText("+03:00")
+        details_form.addRow("Часовой пояс:", self.timezone_edit)
+
+        self.status_detail_label = QLabel(self._details["salon_status"])
+        details_form.addRow("Статус организации:", self.status_detail_label)
+
+        details_layout.addWidget(self.details_content)
+        self.details_content.setVisible(self.details_box.isChecked())
+        self.details_box.toggled.connect(self.details_content.setVisible)
+        layout.addWidget(self.details_box)
+
         buttons = QHBoxLayout()
         buttons.addStretch()
 
@@ -150,6 +257,112 @@ class EditAddressDialog(QDialog):
         buttons.addWidget(btn_save)
 
         layout.addLayout(buttons)
+
+    # ─────────────────────────────────────────────────────────
+    # Обогащение через DaData
+    # ─────────────────────────────────────────────────────────
+
+    def _has_details(self) -> bool:
+        """Есть ли уже сохранённые данные DaData (тогда блок раскрыт)."""
+        return any(self._details.values())
+
+    def _current_details(self) -> Dict[str, str]:
+        """Текущие значения блока в формате колонок справочника."""
+        return {
+            "postal_code": self.postal_code_edit.text().strip(),
+            "region": self.region_edit.text().strip(),
+            "region_code": self.region_code_edit.text().strip(),
+            "area": self.area_edit.text().strip(),
+            "settlement": self.settlement_edit.text().strip(),
+            "street": self.street_edit.text().strip(),
+            "house": self.house_edit.text().strip(),
+            "block": self.block_edit.text().strip(),
+            "flat": self._details.get("flat", ""),
+            "fias_id": self._details.get("fias_id", ""),
+            "timezone": self.timezone_edit.text().strip(),
+            "geo_lat": self._details.get("geo_lat", ""),
+            "geo_lon": self._details.get("geo_lon", ""),
+            "salon_kpp": self.kpp_edit.text().strip(),
+            "salon_ogrn": self.ogrn_edit.text().strip(),
+            "salon_phone": self.phone_edit.text().strip(),
+            "salon_email": self.email_edit.text().strip(),
+            "salon_status": self._details.get("salon_status", ""),
+            "enriched_at": self._details.get("enriched_at", ""),
+        }
+
+    def _apply_details(self, values: Dict[str, str]) -> None:
+        """Переносит найденные значения в поля карточки."""
+        widgets = {
+            "postal_code": self.postal_code_edit,
+            "region": self.region_edit,
+            "region_code": self.region_code_edit,
+            "area": self.area_edit,
+            "settlement": self.settlement_edit,
+            "street": self.street_edit,
+            "house": self.house_edit,
+            "block": self.block_edit,
+            "salon_kpp": self.kpp_edit,
+            "salon_ogrn": self.ogrn_edit,
+            "salon_phone": self.phone_edit,
+            "salon_email": self.email_edit,
+            "timezone": self.timezone_edit,
+        }
+        for column, widget in widgets.items():
+            value = values.get(column)
+            if value:
+                widget.setText(value)
+        if values.get("salon_status"):
+            self.status_detail_label.setText(values["salon_status"])
+        # Служебные поля (ГАР, координаты, время обогащения) в форме не
+        # показываются — они нужны генератору ЭТрН, а не оператору.
+        for column in ("flat", "fias_id", "geo_lat", "geo_lon", "enriched_at"):
+            value = values.get(column)
+            if value:
+                self._details[column] = value
+        self._details.update(self._current_details())
+        if not self.details_box.isChecked():
+            self.details_box.setChecked(True)
+
+    def _on_fill_dadata(self) -> None:
+        """
+        Один запрос к DaData: разбор адреса + реквизиты организации.
+
+        Сеть здесь синхронная: оператор нажал кнопку и ждёт ответа
+        (обычно меньше секунды). Ошибка сервиса не мешает сохранить
+        карточку — показываем текст и продолжаем работать.
+        """
+        # Ленивый импорт: модуль UI не должен тянуть клиент (и хранилище
+        # ключей) при построении окна, а тесты подменяют класс целиком.
+        from infrastructure.api.dadata import DadataClient
+        from services.enrich_address import enrich_record, summarize
+
+        try:
+            client = DadataClient()
+        except ValueError as exc:
+            QMessageBox.warning(self, "DaData", str(exc))
+            return
+
+        record = {
+            "address": self.address_edit.text().strip(),
+            "salon_name": self.salon_name_edit.text().strip(),
+            "salon_inn": self.salon_inn_edit.text().strip(),
+        }
+        record.update(self._current_details())
+
+        self.btn_dadata.setEnabled(False)
+        try:
+            result = enrich_record(client, record, overwrite=False)
+        finally:
+            self.btn_dadata.setEnabled(True)
+
+        self._apply_details(result["values"])
+        # Город из разбора адреса: заполняем только пустое поле — правило
+        # «ручную правку не затираем» (см. services/enrich_address).
+        text = summarize(result)
+        if not text:
+            text = ["DaData ничего нового не нашла"]
+        self.status_label.setText(text[0])
+        QMessageBox.information(self, "DaData", "\n".join(text))
 
     def _on_save(self):
         if not self.address_edit.text().strip():
@@ -168,6 +381,11 @@ class EditAddressDialog(QDialog):
             "salon_inn": self.salon_inn_edit.text().strip(),
             "salon_city": self.salon_city_edit.text().strip(),
         }
+
+    def get_details(self) -> Dict[str, str]:
+        """Колонки обогащения для set_address_details (пустые — "")."""
+        self._details.update(self._current_details())
+        return dict(self._details)
 
 
 class AddressBookDialog(QDialog):
@@ -413,7 +631,7 @@ class AddressBookDialog(QDialog):
         dialog = EditAddressDialog(title="Новая запись справочника", parent=self)
         if dialog.exec_():
             data = dialog.get_data()
-            save_address(
+            addr_id = save_address(
                 self.point_type,
                 data["address"],
                 data["date"],
@@ -423,6 +641,10 @@ class AddressBookDialog(QDialog):
                 data["salon_inn"],
                 data["salon_city"],
             )
+            # Обогащение пишется отдельной функцией: save_address его не
+            # знает и не может затереть (шаг «справочник + DaData»).
+            if addr_id:
+                set_address_details(addr_id, dialog.get_details())
             self._reload_first_page()
 
     def _on_edit(self):
@@ -439,6 +661,7 @@ class AddressBookDialog(QDialog):
             salon_code=selected.get("salon_code", "") or "",
             salon_inn=selected.get("salon_inn", "") or "",
             salon_city=selected.get("salon_city", "") or "",
+            details=selected,
             title="Редактирование записи справочника",
             parent=self,
         )
@@ -454,6 +677,9 @@ class AddressBookDialog(QDialog):
                 data["salon_inn"],
                 data["salon_city"],
             )
+            # Данные DaData — отдельным вызовом: update_address правит
+            # только графы договора, обогащение он не трогает.
+            set_address_details(selected["id"], dialog.get_details())
             self._reload_first_page()
 
     def _on_delete(self):

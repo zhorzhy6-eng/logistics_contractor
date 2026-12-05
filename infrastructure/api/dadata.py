@@ -227,6 +227,29 @@ def normalize_fms_code(code: str) -> str:
     return text
 
 
+#: Часовой пояс из ответа DaData: «UTC+3», «UTC+05:30», «UTC-12».
+_TZ_RE = re.compile(r"UTC\s*([+-])\s*(\d{1,2})(?::(\d{2}))?")
+
+
+def timezone_offset(value: Any) -> str:
+    """
+    «UTC+3» → «+03:00» — сдвиг в формате xs:dateTime.
+
+    Нужен для ЭТрН: время погрузки и выгрузки там пишется как
+    ``2026-11-29T10:00:00+03:00``, и смещение берётся из часового пояса
+    адреса, а не спрашивается у оператора. Неразобранное значение
+    возвращается пустой строкой — генератор тогда подставит пояс по
+    умолчанию, а не «+00:00» наугад.
+    """
+    match = _TZ_RE.search(str(value or ""))
+    if not match:
+        return ""
+    sign, hours, minutes = match.group(1), int(match.group(2)), match.group(3)
+    if hours > 14:
+        return ""
+    return f"{sign}{hours:02d}:{minutes or '00'}"
+
+
 def normalize_position(value: Any) -> str:
     """
     Должность из DaData в общепринятый регистр (п. 2 задания шага).
@@ -498,6 +521,13 @@ class DadataClient:
             logger.info("DaData: в ответе очистки нет разобранного адреса")
             return None
 
+        # Код региона — двузначный код субъекта РФ. В ответе очистки он
+        # лежит либо готовым (region_code), либо первыми двумя цифрами
+        # КЛАДР-идентификатора региона (region_kladr_id): «7700000000000».
+        region_code = _clean(item.get("region_code"))
+        if not region_code:
+            region_code = _clean(item.get("region_kladr_id"))[:2]
+
         return {
             "value": value,
             "city": _clean(item.get("city")),
@@ -510,6 +540,20 @@ class DadataClient:
             "geo_lat": _clean(item.get("geo_lat")),
             "geo_lon": _clean(item.get("geo_lon")),
             "qc_geo": item.get("qc_geo"),
+            # ── Обогащение записи справочника (шаг «справочник + DaData») ──
+            # Эти поля нужны ЭТрН (структурированный адрес и часовой пояс),
+            # но не нужны договору: оператор их не заполняет и не видит
+            # в таблицах формы.
+            "region_code": region_code,
+            "region_name": _clean(item.get("region")),
+            "area": _clean(item.get("area_with_type") or item.get("area")),
+            "settlement": _clean(
+                item.get("settlement_with_type") or item.get("settlement")
+            ),
+            "block": _clean(item.get("block")),
+            "city_type": _clean(item.get("city_type_full") or item.get("city_type")),
+            "timezone": _clean(item.get("timezone")),
+            "timezone_offset": timezone_offset(item.get("timezone")),
         }
 
     # ---------------------------------------------------------

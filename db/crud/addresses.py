@@ -48,6 +48,97 @@ def _row_from_db(row: tuple) -> Dict[str, Any]:
     return dict(zip(_ADDRESS_ROW_COLUMNS, row))
 
 
+#: Колонки «обогащения» записи — данные, которые приходят от DaData:
+#: структурированный адрес для ЭТрН и реквизиты организации. Пишутся
+#: ОТДЕЛЬНОЙ функцией set_address_details(): обычные save_address и
+#: update_address их не трогают, поэтому правка адреса из старого окна
+#: обогащение не стирает.
+ENRICH_COLUMNS = (
+    "postal_code",
+    "region",
+    "region_code",
+    "area",
+    "settlement",
+    "street",
+    "house",
+    "block",
+    "flat",
+    "fias_id",
+    "timezone",
+    "geo_lat",
+    "geo_lon",
+    "salon_kpp",
+    "salon_ogrn",
+    "salon_phone",
+    "salon_email",
+    "salon_status",
+    "enriched_at",
+)
+
+
+def get_address(addr_id: int) -> Optional[Dict[str, Any]]:
+    """Полная запись справочника по id (включая колонки обогащения)."""
+    conn = get_connection()
+    try:
+        cursor = conn.cursor()
+        cursor.execute("SELECT * FROM address_book WHERE id = ?", (int(addr_id),))
+        row = cursor.fetchone()
+        if not row:
+            return None
+        cols = [desc[0] for desc in cursor.description]
+        return dict(zip(cols, row))
+    finally:
+        conn.close()
+
+
+def set_address_details(addr_id: int, values: Dict[str, Any]) -> bool:
+    """
+    Записывает данные обогащения, НЕ трогая адрес, город и FTS.
+
+    Принимает только колонки из ENRICH_COLUMNS — остальные ключи словаря
+    игнорируются, поэтому случайно затереть `address` или `usage_count`
+    этим вызовом нельзя. Пустые значения пропускаются: обогащение
+    дополняет запись, а не стирает её.
+
+    Возвращает True, если хотя бы одна колонка обновлена.
+    """
+    payload: Dict[str, str] = {}
+    for key, value in (values or {}).items():
+        if key not in ENRICH_COLUMNS:
+            continue
+        text = "" if value is None else str(value).strip()
+        if not text:
+            continue
+        payload[key] = text
+    if not payload:
+        return False
+
+    conn = None
+    try:
+        conn = get_connection()
+        cursor = conn.cursor()
+        assignments = ", ".join(f"{name} = ?" for name in payload)
+        cursor.execute(
+            f"UPDATE address_book SET {assignments} WHERE id = ?",
+            (*payload.values(), int(addr_id)),
+        )
+        if cursor.rowcount == 0:
+            return False
+        conn.commit()
+        # В лог — только количество полей: значения содержат адрес и
+        # телефоны, а логи идут без персональных данных.
+        logger.info("Адрес обогащён: ID=%s, полей=%s", addr_id, len(payload))
+        return True
+    except Exception as e:
+        logger.error(f"Ошибка обогащения адреса: {type(e).__name__}")
+        if conn:
+            conn.rollback()
+        return False
+    finally:
+        if conn:
+            conn.close()
+
+
 def _prepare_import_rows(addresses: List[Dict[str, str]]) -> List[Dict[str, str]]:
     """Чистит адреса и наименования до записи в базу."""
     prepared: List[Dict[str, str]] = []
@@ -881,11 +972,14 @@ def audit_addresses(
 
 
 __all__ = [
+    "ENRICH_COLUMNS",
     "audit_addresses",
     "count_addresses",
     "delete_address",
+    "get_address",
     "get_addresses",
     "import_addresses_from_list",
     "save_address",
+    "set_address_details",
     "update_address",
 ]

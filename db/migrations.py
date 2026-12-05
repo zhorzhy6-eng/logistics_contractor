@@ -51,6 +51,10 @@ def _needs_migration(cursor: sqlite3.Cursor) -> bool:
         ("address_book", "salon_code"),
         ("address_book", "salon_inn"),
         ("address_book", "salon_city"),
+        # Обогащение записи из DaData (шаг «справочник + DaData»):
+        # структурированный адрес и реквизиты организации. Перед этой
+        # миграцией тоже делается резервная копия базы.
+        ("address_book", "postal_code"),
         ("vehicles", "contract_id"),
         # Наименование салона в точке маршрута (ШАГ FIX-6, часть F):
         # перед этой миграцией тоже делается резервная копия базы.
@@ -263,6 +267,42 @@ def run(
         ("salon_code", "TEXT"),
         ("salon_inn", "TEXT"),
         ("salon_city", "TEXT"),
+    ):
+        if not _column_exists(cursor, "address_book", column):
+            try:
+                cursor.execute(
+                    f"ALTER TABLE address_book ADD COLUMN {column} {sql_type}"
+                )
+                logger.info(f"Добавлена колонка address_book.{column}")
+            except Exception as e:
+                logger.warning(f"Не удалось добавить {column}: {e}")
+
+    # ── Миграция: address_book — обогащение через DaData ──
+    # Структурированный адрес (индекс, регион с кодом, район, населённый
+    # пункт, улица, дом, корпус, ГАР, часовой пояс, координаты) и реквизиты
+    # организации (КПП, ОГРН, телефон, e-mail, статус). Нужны для ЭТрН;
+    # составление договоров эти колонки не использует. ALTER TABLE
+    # ADD COLUMN не переписывает существующие записи — данные целы.
+    for column, sql_type in (
+        ("postal_code", "TEXT"),
+        ("region", "TEXT"),
+        ("region_code", "TEXT"),
+        ("area", "TEXT"),
+        ("settlement", "TEXT"),
+        ("street", "TEXT"),
+        ("house", "TEXT"),
+        ("block", "TEXT"),
+        ("flat", "TEXT"),
+        ("fias_id", "TEXT"),
+        ("timezone", "TEXT"),
+        ("geo_lat", "TEXT"),
+        ("geo_lon", "TEXT"),
+        ("salon_kpp", "TEXT"),
+        ("salon_ogrn", "TEXT"),
+        ("salon_phone", "TEXT"),
+        ("salon_email", "TEXT"),
+        ("salon_status", "TEXT"),
+        ("enriched_at", "TEXT"),
     ):
         if not _column_exists(cursor, "address_book", column):
             try:

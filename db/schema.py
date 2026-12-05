@@ -40,6 +40,10 @@ INDEXES = (
     ("idx_driver_carriers_carrier",   "driver_carriers(carrier_id)"),
     ("idx_driver_carriers_active",    "driver_carriers(driver_id, ended_at)"),
     ("idx_address_book_point_address", "address_book(point_type, address)"),
+    # Обогащение записей образами DaData (шаг «справочник + DaData»):
+    # ГАР-идентификатор ищется при сверке адресов, чтобы не звать сервис
+    # повторно для уже разобранного адреса.
+    ("idx_address_book_fias",         "address_book(fias_id)"),
     # Шаг 4 оптимизации: индекс под сортировку справочника адресов.
     ("idx_address_book_sort_nocase",
      "address_book(point_type, city COLLATE NOCASE, address COLLATE NOCASE)"),
@@ -300,6 +304,12 @@ def create_all(conn: sqlite3.Connection) -> None:
     """)
 
     # ── address_book ──
+    # Колонки после time_window (postal_code … enriched_at) — «обогащение
+    # записи» через DaData: структурированный адрес для ЭТрН (индекс, код
+    # региона, район, населённый пункт, улица, дом, корпус, ГАР, часовой
+    # пояс) и реквизиты организации (КПП, ОГРН, телефон, e-mail, статус).
+    # Заполняются кнопкой «Заполнить из DaData»; договор их не использует,
+    # поэтому таблицы формы и справочника остаются прежними.
     cursor.execute("""
         CREATE TABLE IF NOT EXISTS address_book (
             id INTEGER PRIMARY KEY AUTOINCREMENT,
@@ -309,6 +319,25 @@ def create_all(conn: sqlite3.Connection) -> None:
             date TEXT,
             time_window TEXT,
             usage_count INTEGER DEFAULT 0,
+            postal_code TEXT,
+            region TEXT,
+            region_code TEXT,
+            area TEXT,
+            settlement TEXT,
+            street TEXT,
+            house TEXT,
+            block TEXT,
+            flat TEXT,
+            fias_id TEXT,
+            timezone TEXT,
+            geo_lat TEXT,
+            geo_lon TEXT,
+            salon_kpp TEXT,
+            salon_ogrn TEXT,
+            salon_phone TEXT,
+            salon_email TEXT,
+            salon_status TEXT,
+            enriched_at TEXT,
             created_at TEXT DEFAULT CURRENT_TIMESTAMP,
             UNIQUE(point_type, address)
         )

@@ -38,11 +38,8 @@ from db import connection, fts, migrations, salons, schema  # noqa: F401 (fts �
 from db.connection import DB_PATH as _DEFAULT_DB_PATH
 from db.connection import get_connection
 from db.crud.addresses import (
-    count_addresses,
-    delete_address,
-    get_addresses,
-    import_addresses_from_list,
-    save_address,
+    count_addresses, delete_address, get_address, get_addresses,
+    import_addresses_from_list, save_address, set_address_details,
     update_address,
 )
 from db.crud.contracts import (
@@ -176,8 +173,9 @@ __all__ = [
     # соединение и инициализация
     "DB_PATH", "get_connection", "init_database",
     # справочники (db/crud/)
-    "count_addresses", "delete_address", "get_addresses",
-    "import_addresses_from_list", "save_address", "update_address",
+    "count_addresses", "delete_address", "get_address", "get_addresses",
+    "import_addresses_from_list", "save_address", "set_address_details",
+    "update_address",
     "load_contract_points", "save_contract", "save_contract_points",
     "save_contract_with_details", "list_contracts",
     "COUNTERPARTY_FIELDS", "delete_counterparty", "get_all_counterparties",

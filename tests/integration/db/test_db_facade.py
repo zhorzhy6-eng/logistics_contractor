@@ -75,6 +75,7 @@ REQUIRED_NAMES = (
     "save_vehicles",
     # справочник адресов и салоны
     "save_address", "update_address", "delete_address", "get_addresses",
+    "get_address", "set_address_details",
     "count_addresses", "import_addresses_from_list",
     "read_salons_rows", "salons_xlsx_path", "SALONS_XLSX_NAME",
     "rebuild_fts_index",
@@ -101,12 +102,17 @@ REQUIRED_NAMES = (
 #: Обновлён 04.12.2026 шагом «учёт токенов GigaChat»: осознанно добавлены
 #: таблица api_usage и индекс idx_api_usage_created — 63 → 65 объектов;
 #: колонки существующих таблиц не менялись.
-SCHEMA_SHA256 = "7bc2e4909edc3a05a52ff5e415d26fb19a4a95efab48a00008acd66b7d3be9f5"
-SCHEMA_OBJECTS = 65
+#:
+#: Обновлён 05.12.2026 шагом «справочник адресов + DaData»: осознанно
+#: добавлены 19 колонок address_book (структурированный адрес и реквизиты
+#: организации для ЭТрН) и индекс idx_address_book_fias — 65 → 66 объектов.
+#: Договор эти колонки не использует: таблицы формы и справочника прежние.
+SCHEMA_SHA256 = "2fe2274c544ace0206520677a5c148dbc16bb96ff37eb71b02328ec9d6815d89"
+SCHEMA_OBJECTS = 66
 SCHEMA_COLUMNS = {
     "drivers": 19, "customers": 20, "carriers": 22, "vehicles": 9,
     "driver_vehicles": 10, "driver_carriers": 6, "contracts": 18,
-    "contract_points": 8, "address_book": 12, "counterparties": 20,
+    "contract_points": 8, "address_book": 31, "counterparties": 20,
     "api_usage": 8,
 }
 

@@ -153,7 +153,12 @@ REQUIRED_GROUPS = {
 #: `test_requisites_import_service.py` (файл + DaData одним вызовом);
 #: `tests/ui/main_window/test_ui_requisites_import.py` — кнопка «📥 Импорт
 #: из файла» и заполнение вкладок.
-EXPECTED_FILES = {"unit": 94, "integration": 31, "ui": 83}
+#: 05.12.2026, шаг «справочник адресов + DaData»: unit 94 → 95
+#: (`test_enrich_address.py` — правила обогащения и часовой пояс),
+#: integration 31 → 33 (`test_db_address_enrich.py` — колонки обогащения и
+#: миграция, `tools/test_enrich_address_book.py` — массовый прогон),
+#: ui 83 → 84 (`test_ui_address_book_dadata.py` — блок DaData в карточке).
+EXPECTED_FILES = {"unit": 95, "integration": 33, "ui": 84}
 
 #: Файлы, которым положено остаться в корне tests/.
 ROOT_KEEP = {"conftest.py", "test_tests_layout.py"}
