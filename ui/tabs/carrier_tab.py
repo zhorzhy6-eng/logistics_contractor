@@ -68,6 +68,9 @@ class CarrierTab(DadataNameMixin, DadataFillMixin, DadataBankMixin, QWidget):
     """
 
     recognize_requested = pyqtSignal(str)
+    #: Кнопка «📥 Импорт из файла» на панели распознавания. Файл выбирает и
+    #: читает главное окно: вкладка про файлы ничего не знает.
+    file_import_requested = pyqtSignal()
 
     # ── Действия вкладки (ЭТАП 2B) ──
     #: Объявляются в самой вкладке: TabMixin — не QObject, pyqtSignal там
@@ -106,6 +109,9 @@ class CarrierTab(DadataNameMixin, DadataFillMixin, DadataBankMixin, QWidget):
             placeholder="Вставьте текст с данными перевозчика (реквизиты организации)..."
         )
         self.recognition_panel.recognize_requested.connect(self._on_recognize_requested)
+        self.recognition_panel.file_import_requested.connect(
+            self._on_tab_file_import
+        )
         layout.addWidget(self.recognition_panel)
 
         # ── Блок 1. Тип перевозчика (СКРЫТ, не удалён) ──

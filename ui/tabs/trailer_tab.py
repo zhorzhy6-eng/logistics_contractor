@@ -53,6 +53,9 @@ class TrailerTab(TabMixin, QWidget):
     """
 
     recognize_requested = pyqtSignal(str)
+    #: Кнопка «📥 Импорт из файла» на панели распознавания. Файл выбирает и
+    #: читает главное окно: вкладка про файлы ничего не знает.
+    file_import_requested = pyqtSignal()
 
     # ── Действия вкладки (ЭТАП 2B) ──
     create_contract_requested = pyqtSignal()
@@ -74,6 +77,9 @@ class TrailerTab(TabMixin, QWidget):
             placeholder="Вставьте текст с данными тягача и полуприцепа..."
         )
         self.recognition_panel.recognize_requested.connect(self._on_recognize_requested)
+        self.recognition_panel.file_import_requested.connect(
+            self._on_tab_file_import
+        )
         layout.addWidget(self.recognition_panel)
 
         # ── Группа «Тягач» ──

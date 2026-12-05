@@ -162,6 +162,11 @@ METHOD_HOMES = {
         "_on_recognition_cancelled", "_finish_recognition_ui",
         "_log_recognition_result", "_on_recognition_finished",
         "_on_recognition_error",
+        # Импорт реквизитов из файла (05.12.2026): кнопка на панели
+        # распознавания вкладки, файл выбирает и читает главное окно.
+        "_on_file_import_requested", "_start_requisites_import",
+        "_set_file_import_busy", "_requisites_tab", "_is_party_tab",
+        "_on_requisites_finished", "_on_requisites_error",
     ),
     "ui.main_window.close": (
         "closeEvent", "_close_floating_cat", "_save_all_column_widths",
@@ -573,6 +578,9 @@ def test_method_homes_cover_all_functions():
         "RecognitionSignals.__init__", "RecognitionTask.__init__",
         "BulkPasteDialog", "BulkPasteDialog.__init__",
         "BulkPasteDialog._paste_from_clipboard", "BulkPasteDialog.get_text",
+        # Импорт реквизитов из файла (05.12.2026): задача в пуле потоков и
+        # её сигналы живут рядом с распознаванием.
+        "RequisitesImportTask", "RequisitesImportSignals",
         # Задача 2 (05.11.2026): диалог выбора режима и два результата.
         "LinkedContractDialog", "LinkedContractChoice", "LinkedContractResult",
     }

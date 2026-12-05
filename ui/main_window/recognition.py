@@ -21,15 +21,24 @@ from typing import Any, Dict
 
 from PyQt5.QtCore import QObject, QRunnable, Qt, pyqtSignal
 from PyQt5.QtWidgets import (
-    QApplication, QDialog, QDialogButtonBox, QLabel, QMessageBox,
+    QApplication, QDialog, QDialogButtonBox, QFileDialog, QLabel, QMessageBox,
     QTextEdit, QVBoxLayout,
 )
 
 from core.gigachat_client import GigaChatClient, normalized_source_text
 from core.recognizer import DataMapper, filled_only, filled_only_list
 from core.trace import filled_fields_summary
+from services.requisites import import_requisites
 
 from ui import theme
+
+#: Фильтр диалога «Импорт реквизитов из файла». Первым идёт общий набор:
+#: оператор не обязан знать, в каком формате ему прислали реквизиты.
+REQUISITES_FILE_FILTER = (
+    "Документы (*.docx *.pdf *.xlsx *.txt *.rtf *.doc);;"
+    "Word (*.docx *.doc);;PDF (*.pdf);;Excel (*.xlsx);;"
+    "Текст (*.txt *.rtf);;Все файлы (*.*)"
+)
 
 # Имя логгера задано ЯВНО (а не __name__): после переезда в пакет
 # `ui.main_window.recognition` прежние записи выпали бы из настройки
@@ -126,6 +135,66 @@ class RecognitionTask(QRunnable):
                 return
             logger.exception("Ошибка в задаче распознавания")
             self.signals.error.emit(str(e))
+
+
+class RequisitesImportSignals(QObject):
+    """
+    Сигналы задачи импорта реквизитов.
+
+    Сделаны по образцу `RecognitionSignals`: ссылка на задачу-владельца
+    СЛАБАЯ, иначе получился бы цикл «задача → сигналы → задача». Вкладка,
+    которую нужно заполнить, едет в самом сигнале: связать слот с
+    конкретной вкладкой через lambda или partial нельзя — это цикл
+    Python ↔ Qt, который роняет процесс при выходе (грабли 2B.7).
+    """
+
+    #: результат импорта (services.requisites.RequisitesImportResult), вкладка
+    finished = pyqtSignal(object, object)
+    #: текст ошибки, вкладка
+    error = pyqtSignal(str, object)
+
+    def __init__(self, task=None):
+        super().__init__()
+        self._task_ref = weakref.ref(task) if task is not None else None
+
+    def owner(self):
+        """Задача-владелец сигналов (None, если её уже собрал сборщик мусора)."""
+        return self._task_ref() if self._task_ref is not None else None
+
+
+class RequisitesImportTask(QRunnable):
+    """
+    Чтение файла реквизитов и запрос DaData — в пуле потоков.
+
+    Почему в потоке: PDF читается посекундно (рендер страниц), а запрос
+    к DaData — это сеть с таймаутом 10 секунд. В потоке интерфейса это
+    означало бы «окно не отвечает» на всё время импорта.
+    """
+
+    def __init__(self, path: str, tab):
+        super().__init__()
+        self.path = path
+        self.tab = tab
+        self.signals = RequisitesImportSignals(self)
+
+    def run(self) -> None:
+        # Путь файла в лог не пишем: в имени бывает фамилия или название
+        # контрагента. Длины достаточно для диагностики.
+        logger.info(
+            "Импорт реквизитов: старт задачи (длина пути=%s)", len(self.path)
+        )
+        try:
+            result = import_requisites(self.path)
+        except Exception as exc:  # noqa: BLE001 — поток не должен падать молча
+            logger.error(
+                "Импорт реквизитов: файл не прочитан (%s)", type(exc).__name__
+            )
+            self.signals.error.emit(str(exc), self.tab)
+            return
+        logger.info(
+            "Импорт реквизитов: готово, заполнено полей %s", len(result.fields)
+        )
+        self.signals.finished.emit(result, self.tab)
 
 
 class BulkPasteDialog(QDialog):
@@ -541,4 +610,128 @@ class RecognitionMixin:
         QMessageBox.critical(
             self, "Ошибка распознавания",
             f"Не удалось распознать данные:\n\n{error_msg}"
+        )
+
+    # --------------------------------------------------------
+    # ИМПОРТ РЕКВИЗИТОВ ИЗ ФАЙЛА (05.12.2026)
+    # --------------------------------------------------------
+    def _on_file_import_requested(self):
+        """
+        Нажата «📥 Импорт из файла» на панели распознавания вкладки.
+
+        Вкладку берём у отправителя сигнала: сигнал объявлен в самой
+        вкладке, поэтому `sender()` — это она. Через lambda или partial
+        связать нельзя: цикл Python ↔ Qt роняет процесс при выходе.
+        """
+        tab = self.sender()
+        tab_title = self.tabs.tabText(self.tabs.indexOf(tab)) if tab else ""
+        self._log_ui_action(
+            "нажата кнопка «Импорт из файла»", tab=tab_title
+        )
+
+        path, _selected_filter = QFileDialog.getOpenFileName(
+            self,
+            "Импорт реквизитов из файла",
+            "",
+            REQUISITES_FILE_FILTER,
+        )
+        if not path:
+            self._log_ui_action("импорт из файла отменён")
+            return
+
+        self._start_requisites_import(tab, path)
+
+    def _start_requisites_import(self, tab, path: str) -> None:
+        """Запускает чтение файла в пуле потоков (окно не подвисает)."""
+        if getattr(self, "requisites_task", None) is not None:
+            logger.info("Импорт реквизитов уже выполняется — второй не запускаем")
+            self.statusBar().showMessage("Импорт уже выполняется", 5000)
+            return
+
+        task = RequisitesImportTask(path, tab)
+        self.requisites_task = task
+        task.signals.finished.connect(self._on_requisites_finished)
+        task.signals.error.connect(self._on_requisites_error)
+
+        self._set_file_import_busy(tab, True)
+        self.statusBar().showMessage("Чтение реквизитов из файла...")
+        self._log_ui_action(
+            "старт импорта реквизитов из файла",
+            length=len(path),
+            tab=self.tabs.tabText(self.tabs.indexOf(tab)) if tab else "",
+        )
+        self.thread_pool.start(task)
+
+    def _set_file_import_busy(self, tab, busy: bool) -> None:
+        """Блокирует кнопку импорта на время чтения файла."""
+        panel = getattr(tab, "recognition_panel", None)
+        button = getattr(panel, "btn_import", None) if panel is not None else None
+        if button is not None:
+            button.setEnabled(not busy)
+
+    def _requisites_tab(self, tab):
+        """Вкладка из сигнала (или текущая, если сигнал пришёл без неё)."""
+        if tab is not None:
+            return tab
+        widget = self.tabs.currentWidget()
+        return widget
+
+    def _is_party_tab(self, tab) -> bool:
+        """Вкладка, где реквизиты организации имеют смысл."""
+        return tab is self.carrier_tab or tab is self.customer_tab
+
+    def _on_requisites_finished(self, result, tab):
+        """Результат импорта: заполняет вкладку и показывает отчёт."""
+        tab = self._requisites_tab(tab)
+        self.requisites_task = None
+        self._set_file_import_busy(tab, False)
+
+        try:
+            panel = getattr(tab, "recognition_panel", None)
+            if panel is not None and result.text:
+                # Текст файла кладём в поле распознавания: оператор видит,
+                # что прочитано, и может дозаполнить остальное кнопкой
+                # «Распознать вкладку».
+                panel.text_edit.setPlainText(result.text)
+
+            if self._is_party_tab(tab):
+                tab.fill_data(dict(result.fields))
+                logger.info(
+                    "Импорт реквизитов: заполнено полей %s", len(result.filled())
+                )
+                self.statusBar().showMessage(
+                    f"Реквизиты загружены: {len(result.filled())} полей", 7000
+                )
+                QMessageBox.information(
+                    self, "Импорт реквизитов",
+                    "\n".join(result.summary_lines()),
+                )
+            else:
+                logger.info("Импорт реквизитов: текст загружен на вкладку")
+                self.statusBar().showMessage(
+                    "Текст файла загружен — нажмите «Распознать вкладку»", 7000
+                )
+                QMessageBox.information(
+                    self, "Импорт из файла",
+                    "Текст файла загружен в поле «Распознавание данных».\n\n"
+                    "Нажмите «Распознать вкладку», чтобы заполнить поля.",
+                )
+        except Exception as exc:  # noqa: BLE001 — заполнение не должно молчать
+            logger.exception("Импорт реквизитов: не удалось заполнить вкладку")
+            QMessageBox.critical(
+                self, "Ошибка импорта",
+                f"Файл прочитан, но заполнить вкладку не удалось:\n{exc}",
+            )
+
+    def _on_requisites_error(self, message: str, tab):
+        """Файл не прочитан: понятный текст и никаких полусостояний."""
+        tab = self._requisites_tab(tab)
+        self.requisites_task = None
+        self._set_file_import_busy(tab, False)
+
+        logger.error("Импорт реквизитов не выполнен")
+        self.statusBar().showMessage("Импорт реквизитов не выполнен", 5000)
+        QMessageBox.critical(
+            self, "Импорт реквизитов",
+            message or "Не удалось прочитать выбранный файл.",
         )

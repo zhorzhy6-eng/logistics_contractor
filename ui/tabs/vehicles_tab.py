@@ -194,6 +194,9 @@ class VehiclesTab(TabMixin, QWidget):
     """
 
     recognize_requested = pyqtSignal(str)
+    #: Кнопка «📥 Импорт из файла» на панели распознавания (не путать с
+    #: импортом таблицы Excel ниже). Файл выбирает и читает главное окно.
+    file_import_requested = pyqtSignal()
 
     #: Запрос импорта таблицы Excel (кнопка «Импорт из Excel»).
     #: Само окно импорта открывает главное окно: вкладка не знает, из какого
@@ -248,6 +251,9 @@ class VehiclesTab(TabMixin, QWidget):
             placeholder="Вставьте текст с VIN-кодами автомобилей..."
         )
         self.recognition_panel.recognize_requested.connect(self._on_recognize_requested)
+        self.recognition_panel.file_import_requested.connect(
+            self._on_tab_file_import
+        )
         layout.addWidget(self.recognition_panel)
 
         # ── Кнопки управления ──

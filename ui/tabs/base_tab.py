@@ -91,6 +91,17 @@ class TabMixin:
         )
         self.recognize_requested.emit(text)
 
+    def _on_tab_file_import(self) -> None:
+        """
+        Кнопка «📥 Импорт из файла» на панели распознавания.
+
+        Сама вкладка файл не открывает: выбор, чтение и разбор делает
+        главное окно (там пул потоков и диалоги). Вкладка только передаёт
+        сигнал, поэтому её можно построить и без файловой системы.
+        """
+        logger.debug(f"{type(self).__name__}: запрошен импорт из файла")
+        self.file_import_requested.emit()
+
     def _set_date(self, date_edit, value: Any) -> bool:
         """
         Устанавливает дату в QDateEdit или PasteableDateEdit.

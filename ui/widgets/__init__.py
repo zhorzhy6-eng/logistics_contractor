@@ -310,6 +310,10 @@ class RecognitionPanel(QFrame):
     """
 
     recognize_requested = pyqtSignal(str)
+    #: Нажата кнопка «📥 Импорт из файла». Сигнал без аргументов: файл
+    #: выбирает и читает главное окно, панель про файлы ничего не знает
+    #: (так же устроен импорт таблицы Excel на вкладке «Перевозимые авто»).
+    file_import_requested = pyqtSignal()
 
     def __init__(
         self,
@@ -338,6 +342,14 @@ class RecognitionPanel(QFrame):
         button_layout.addLayout(heading)
         button_layout.addStretch()
 
+        self.btn_import = theme.secondary_button(
+            "📥 Импорт из файла",
+            tooltip="Загрузить реквизиты из файла Word, PDF или Excel "
+                    "(данные берутся из документа, ЕГРЮЛ и банка по БИК)",
+        )
+        self.btn_import.clicked.connect(self._on_file_import)
+        button_layout.addWidget(self.btn_import)
+
         self.btn_paste = theme.clipboard_button()
         self.btn_paste.clicked.connect(self._on_paste)
         button_layout.addWidget(self.btn_paste)
@@ -364,6 +376,11 @@ class RecognitionPanel(QFrame):
         if text:
             self.text_edit.setPlainText(text)
             logger.debug(f"Текст вставлен из буфера: {len(text)} символов")
+
+    def _on_file_import(self) -> None:
+        """Кнопка «📥 Импорт из файла»: работу с файлом ведёт главное окно."""
+        logger.debug("Панель распознавания: запрошен импорт из файла")
+        self.file_import_requested.emit()
 
     def _on_recognize(self) -> None:
         text = self.text_edit.toPlainText().strip()

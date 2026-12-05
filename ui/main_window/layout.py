@@ -250,6 +250,18 @@ class LayoutMixin:
         self.trailer_tab.recognize_requested.connect(self._on_tab_recognize_requested)
         self.contract_tab.recognize_requested.connect(self._on_tab_recognize_requested)
 
+        # ── Импорт реквизитов из файла (05.12.2026) ──
+        # Кнопка «📥 Импорт из файла» живёт на панели распознавания каждой
+        # вкладки, а файл выбирает и читает главное окно: вкладка не знает
+        # ни про файловую систему, ни про DaData. Слот берёт вкладку у
+        # отправителя сигнала — без lambda и без замыканий (грабли 2B.7).
+        self.driver_tab.file_import_requested.connect(self._on_file_import_requested)
+        self.customer_tab.file_import_requested.connect(self._on_file_import_requested)
+        self.carrier_tab.file_import_requested.connect(self._on_file_import_requested)
+        self.vehicles_tab.file_import_requested.connect(self._on_file_import_requested)
+        self.trailer_tab.file_import_requested.connect(self._on_file_import_requested)
+        self.contract_tab.file_import_requested.connect(self._on_file_import_requested)
+
         # ── Импорт таблицы Excel ──
         # Кнопка живёт на вкладке «Перевозимые авто», а диалог открывает
         # главное окно: вкладка не знает ни про файлы, ни про Excel.

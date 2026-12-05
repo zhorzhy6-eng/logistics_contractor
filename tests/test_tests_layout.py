@@ -146,7 +146,14 @@ REQUIRED_GROUPS = {
 #: `test_db_address_audit.py` — проверка справочника), ui 81 → 82
 #: (`test_ui_address_book_audit_dialog.py` — окно проверки справочника).
 #: unit 89 → 90 — `test_requirements_lock.py` (lock зависимостей и CI).
-EXPECTED_FILES = {"unit": 90, "integration": 31, "ui": 82}
+#: unit 90 → 94 и ui 82 → 83 в шаге «импорт реквизитов из файла» 05.12.2026 —
+#: добавлены `tests/unit/services/test_requisites_extract.py` (разбор и
+#: проверки форматов), `test_requisites_text_source.py` (DOCX/XLSX/TXT и
+#: скан без текста), `test_requisites_merge.py` (приоритеты источников) и
+#: `test_requisites_import_service.py` (файл + DaData одним вызовом);
+#: `tests/ui/main_window/test_ui_requisites_import.py` — кнопка «📥 Импорт
+#: из файла» и заполнение вкладок.
+EXPECTED_FILES = {"unit": 94, "integration": 31, "ui": 83}
 
 #: Файлы, которым положено остаться в корне tests/.
 ROOT_KEEP = {"conftest.py", "test_tests_layout.py"}
