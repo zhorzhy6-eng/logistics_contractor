@@ -34,13 +34,20 @@ from __future__ import annotations
 
 import argparse
 import logging
+import os
 import sys
 from typing import Dict, List
 
-from core.security import backup_database
-from db import database as db_facade
-from infrastructure.api.dadata import DadataClient
-from services.enrich_address import enrich_record
+#: Корень проекта в sys.path: скрипт запускают как `python tools/enrich_address_book.py`,
+#: и без этого `import core`/`import db` не находятся (как в tools/normalize_organizations.py).
+PROJECT_ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+if PROJECT_ROOT not in sys.path:
+    sys.path.insert(0, PROJECT_ROOT)
+
+from core.security import backup_database  # noqa: E402
+from db import database as db_facade  # noqa: E402
+from infrastructure.api.dadata import DadataClient  # noqa: E402
+from services.enrich_address import enrich_record  # noqa: E402
 
 logger = logging.getLogger("tools.enrich_address_book")
 
@@ -152,7 +159,7 @@ def run(args: argparse.Namespace) -> int:
                 time.sleep(args.pause)
         print()
 
-    print("─" * 60)
+    print("-" * 60)
     print(f"Записей обработано:      {totals['records']}")
     print(f"Найден адрес:            {totals['with_address']}")
     print(f"Найдена организация:     {totals['with_party']}")
@@ -168,7 +175,7 @@ def run(args: argparse.Namespace) -> int:
         for line in misses[:args.show_misses]:
             print("  " + line)
         if len(misses) > args.show_misses:
-            print(f"  … ещё {len(misses) - args.show_misses}")
+            print(f"  ... еще {len(misses) - args.show_misses}")
 
     return 0
 

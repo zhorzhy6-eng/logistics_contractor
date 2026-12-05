@@ -410,6 +410,51 @@ class DadataClient:
         return found
 
     # ---------------------------------------------------------
+    # Разбор адреса подсказками (работает без функции CLEAN)
+    # ---------------------------------------------------------
+    def suggest_addresses(self, query: str, count: int = 5) -> List[Dict[str, Any]]:
+        """
+        Разбирает адрес на части через подсказки DaData.
+
+        Зачем, если есть ``clean_address``. Очистка (cleaner.dadata.ru) —
+        отдельная платная функция тарифа: на ключе без неё сервер отвечает
+        ``403 Feature 'CLEAN' disabled for token``. Подсказки
+        (``suggest/address``) входят в обычный тариф и отдают ту же
+        структуру: индекс, регион (с КЛАДР-кодом региона), район,
+        населённый пункт, улицу, дом, корпус, ГАР и координаты.
+
+        Чего подсказки НЕ дают — часового пояса: его в ответе нет. Поле
+        ``timezone``/``timezone_offset`` возвращается пустым, и генератор
+        ЭТрН подставляет пояс по умолчанию (МСК), пока оператор не укажет
+        свой. Это честнее, чем выдумывать смещение по коду региона.
+
+        :param query: адрес как помнит оператор;
+        :param count: сколько вариантов запросить (1..10);
+        :return: список разобранных адресов (см. ``_parse_address_suggestion``);
+                 пустой список, если ничего не найдено
+        :raises ValueError: если адрес не передан
+        :raises RuntimeError: при сетевой ошибке / ошибке API
+        """
+        text = (query or "").strip()
+        if not text:
+            raise ValueError("DaData: адрес не указан — запрос не отправлен.")
+
+        # Адрес — персональные данные: в лог уходит только длина.
+        logger.info("DaData: разбор адреса подсказками (длина=%s)", len(text))
+
+        payload = {"query": text, "count": max(1, min(10, int(count)))}
+        suggestions = self._request_suggestions(SUGGEST_ADDRESS_URL, payload)
+        found: List[Dict[str, Any]] = []
+        for suggestion in suggestions:
+            if not isinstance(suggestion, dict):
+                continue
+            parsed = self._parse_address_suggestion(suggestion)
+            if parsed is not None:
+                found.append(parsed)
+        logger.info("DaData: разобрано адресов: %s", len(found))
+        return found
+
+    # ---------------------------------------------------------
     # Стандартизация адреса
     # ---------------------------------------------------------
     def clean_address(self, address: str) -> Optional[Dict[str, Any]]:
@@ -461,6 +506,21 @@ class DadataClient:
         logger.debug("DaData: ответ очистки адреса | статус=%s", status)
 
         if status in (401, 403):
+            # 403 бывает двух видов: неверный ключ и «функция CLEAN выключена
+            # в тарифе». Второй случай на живом ключе 05.12.2026:
+            # {"message":"Feature 'CLEAN' disabled for token ..."}. Оператору
+            # важно различать: ключ верный, платить надо за функцию.
+            body = (response.text or "").lower()
+            if status == 403 and "disabled" in body:
+                logger.warning(
+                    "DaData: функция CLEAN выключена в тарифе ключа"
+                )
+                raise RuntimeError(
+                    "DaData: функция очистки адресов (CLEAN) выключена в "
+                    "тарифе ключа.\n\n"
+                    "Адрес разбирается подсказками — это работает и без CLEAN. "
+                    "Чтобы включить очистку, добавьте её в тарифе DaData."
+                )
             logger.warning(
                 "DaData: HTTP %s — ключ или секрет не принят; "
                 "адрес остаётся как ввёл оператор", status,
@@ -524,6 +584,17 @@ class DadataClient:
         # Код региона — двузначный код субъекта РФ. В ответе очистки он
         # лежит либо готовым (region_code), либо первыми двумя цифрами
         # КЛАДР-идентификатора региона (region_kladr_id): «7700000000000».
+        return self._address_fields(item, value)
+
+    @staticmethod
+    def _address_fields(item: Dict[str, Any], value: str) -> Dict[str, Any]:
+        """
+        Общий разбор ответа по адресу — и очистки, и подсказок.
+
+        Оба эндпоинта отдают одни и те же ключи (в подсказках они лежат
+        во вложенном ``data``), поэтому раскладка по колонкам одна: иначе
+        два пути разбора разъехались бы — как раз на полях для ЭТрН.
+        """
         region_code = _clean(item.get("region_code"))
         if not region_code:
             region_code = _clean(item.get("region_kladr_id"))[:2]
@@ -732,6 +803,27 @@ class DadataClient:
         if not isinstance(suggestions, list):
             return []
         return suggestions
+
+    @staticmethod
+    def _parse_address_suggestion(
+        suggestion: Dict[str, Any]
+    ) -> Optional[Dict[str, Any]]:
+        """
+        Подсказка ``suggest/address`` → плоский словарь полей адреса.
+
+        Поля лежат во вложенном ``data`` (ключи те же, что у очистки),
+        поэтому раскладка одна — ``_address_fields``.
+        """
+        data = suggestion.get("data")
+        if not isinstance(data, dict):
+            data = {}
+        value = (
+            _clean(suggestion.get("value"))
+            or _clean(data.get("unrestricted_value"))
+        )
+        if not value:
+            return None
+        return DadataClient._address_fields(data, value)
 
     @staticmethod
     def _parse_suggestion(suggestion: Dict[str, Any]) -> Optional[Dict[str, Any]]:

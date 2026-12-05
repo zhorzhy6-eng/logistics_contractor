@@ -791,3 +791,110 @@ def test_normalize_fms_code_rejects_short_input():
         normalize_fms_code("500-1")
 
     assert "цифр" in str(exc.value)
+
+
+# ─────────────────────────────────────────────────────────────
+# Адрес подсказками (работает без функции CLEAN)
+# ─────────────────────────────────────────────────────────────
+
+def address_payload() -> dict:
+    """Синтетический ответ suggest/address: та же структура, что у очистки."""
+    return {
+        "suggestions": [
+            {
+                "value": "г Москва, ул Земляной Вал, д 9",
+                "unrestricted_value": "105064, г Москва, ул Земляной Вал, д 9",
+                "data": {
+                    "postal_code": "105064",
+                    "region_kladr_id": "7700000000000",
+                    "region_with_type": "г Москва",
+                    "region": "Москва",
+                    "city": "Москва",
+                    "city_type_full": "город",
+                    "street_with_type": "ул Земляной Вал",
+                    "house": "9",
+                    "block": "",
+                    "flat": "1/8",
+                    "fias_id": "0c5b2444-70a0-4932-980c-b4dc0d3f02b5",
+                    "geo_lat": "55.75",
+                    "geo_lon": "37.65",
+                    "qc_geo": 0,
+                },
+            }
+        ]
+    }
+
+
+def test_suggest_addresses_maps_structured_fields(post_stub):
+    post_stub["response"] = FakeResponse(payload=address_payload())
+    client = make_client()
+
+    found = client.suggest_addresses("Москва Земляной Вал 9", count=1)
+
+    assert len(found) == 1
+    address = found[0]
+    assert address["postal_code"] == "105064"
+    assert address["region_code"] == "77"      # первые 2 цифры КЛАДР региона
+    assert address["street"] == "ул Земляной Вал"
+    assert address["house"] == "9"
+    assert address["fias_id"].startswith("0c5b2444")
+    # Часового пояса подсказки не отдают — честная пустая строка.
+    assert address["timezone_offset"] == ""
+
+
+def test_suggest_addresses_request_shape(post_stub):
+    post_stub["response"] = FakeResponse(payload=address_payload())
+    client = make_client()
+
+    client.suggest_addresses("Москва", count=99)
+
+    call = post_stub["calls"][0]
+    assert call["url"] == dadata_client.SUGGEST_ADDRESS_URL
+    assert call["json"]["query"] == "Москва"
+    assert call["json"]["count"] == 10          # ограничение 1..10
+
+
+def test_suggest_addresses_empty_response(post_stub):
+    post_stub["response"] = FakeResponse(payload={"suggestions": []})
+    assert make_client().suggest_addresses("абракадабра") == []
+
+
+def test_suggest_addresses_blank_query_does_not_reach_api(post_stub):
+    with pytest.raises(ValueError):
+        make_client().suggest_addresses("   ")
+    assert post_stub["calls"] == []
+
+
+def test_suggest_addresses_skips_suggestion_without_value(post_stub):
+    post_stub["response"] = FakeResponse(payload={"suggestions": [{"data": {}}]})
+    assert make_client().suggest_addresses("Москва") == []
+
+
+# ─────────────────────────────────────────────────────────────
+# 403 от очистки: выключенная функция и неверный ключ — разные тексты
+# ─────────────────────────────────────────────────────────────
+
+def test_clean_disabled_feature_has_clear_message(post_stub):
+    post_stub["response"] = FakeResponse(
+        status_code=403,
+        payload={},
+        text='{"message":"Feature \'CLEAN\' disabled for token abc"}',
+    )
+
+    with pytest.raises(RuntimeError) as exc:
+        make_client(secret="test-secret").clean_address("г Москва, ул Тестовая, 1")
+
+    text = str(exc.value)
+    assert "выключена" in text
+    assert "подсказк" in text            # оператору подсказан рабочий путь
+
+
+def test_clean_forbidden_without_feature_mentions_key(post_stub):
+    post_stub["response"] = FakeResponse(
+        status_code=403, payload={}, text='{"message":"Forbidden"}'
+    )
+
+    with pytest.raises(RuntimeError) as exc:
+        make_client(secret="test-secret").clean_address("г Москва, ул Тестовая, 1")
+
+    assert "ключ" in str(exc.value)

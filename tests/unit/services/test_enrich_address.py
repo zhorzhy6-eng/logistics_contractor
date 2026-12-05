@@ -72,12 +72,15 @@ class FakeClient:
     """Заглушка клиента DaData: никаких сетевых вызовов."""
 
     def __init__(self, cleaned=None, party=None, parties=None,
-                 address_error=None, party_error=None):
+                 suggested=None, address_error=None, party_error=None,
+                 suggest_error=None):
         self.cleaned = cleaned
         self.party = party
         self.parties = parties or []
+        self.suggested = suggested or []
         self.address_error = address_error
         self.party_error = party_error
+        self.suggest_error = suggest_error
         self.calls = []
 
     def clean_address(self, address):
@@ -85,6 +88,12 @@ class FakeClient:
         if self.address_error:
             raise self.address_error
         return self.cleaned
+
+    def suggest_addresses(self, query, count=5):
+        self.calls.append(("suggest_addresses", query))
+        if self.suggest_error:
+            raise self.suggest_error
+        return self.suggested
 
     def find_party_by_inn(self, inn):
         self.calls.append(("find_party_by_inn", inn))
@@ -225,12 +234,56 @@ def test_lookup_address_without_address_does_not_call_api():
     assert client.calls == []
 
 
-def test_lookup_address_error_becomes_note():
-    client = FakeClient(address_error=RuntimeError("DaData: сервер недоступен"))
+def test_lookup_address_error_falls_back_to_suggestions():
+    """
+    CLEAN выключена в тарифе (403) — адрес разбирается подсказками.
+
+    Это штатный режим: очистка — отдельная платная функция, а подсказки
+    входят в обычный тариф и отдают ту же структуру.
+    """
+    client = FakeClient(
+        address_error=RuntimeError("DaData: функция очистки (CLEAN) выключена"),
+        suggested=[CLEANED],
+    )
+    values, notes = lookup_address(client, "Москва Земляной Вал 9")
+
+    assert values["postal_code"] == "105064"
+    assert values["region_code"] == "77"
+    assert any("Очистка" in note for note in notes)
+    assert [call[0] for call in client.calls] == [
+        "clean_address", "suggest_addresses",
+    ]
+
+
+def test_lookup_address_both_paths_failed():
+    client = FakeClient(
+        address_error=RuntimeError("DaData: CLEAN выключена"),
+        suggest_error=RuntimeError("DaData: сеть недоступна"),
+    )
     values, notes = lookup_address(client, "Москва")
 
     assert values == {}
-    assert notes and "не обогащён" in notes[0]
+    assert len(notes) == 2
+
+
+def test_lookup_address_suggestions_empty():
+    client = FakeClient(cleaned=None, suggested=[])
+    values, notes = lookup_address(client, "абракадабра")
+
+    assert values == {}
+    assert "не найден" in notes[0]
+
+
+def test_lookup_address_without_suggest_method_keeps_note():
+    """Старый клиент без suggest_addresses не должен падать."""
+    class OldClient:
+        def clean_address(self, address):
+            raise RuntimeError("DaData: CLEAN выключена")
+
+    values, notes = lookup_address(OldClient(), "Москва")
+
+    assert values == {}
+    assert notes and "Очистка" in notes[0]
 
 
 def test_lookup_address_not_found_note():
@@ -239,7 +292,6 @@ def test_lookup_address_not_found_note():
 
     assert values == {}
     assert "не найден" in notes[0]
-
 
 def test_lookup_party_by_inn():
     client = FakeClient(party=PARTY)
@@ -336,7 +388,11 @@ def test_enrich_record_errors_do_not_raise():
     result = enrich_record(client, record)
 
     assert result["values"] == {}
-    assert len(result["notes"]) == 2
+    text = "\n".join(result["notes"])
+    # Три замечания: очистка не удалась, подсказки ничего не нашли,
+    # организация не найдена. Исключения наружу не выходят.
+    assert len(result["notes"]) == 3
+    assert "Очистка" in text and "не найден" in text and "не найдена" in text
 
 
 # ─────────────────────────────────────────────────────────────

@@ -161,22 +161,46 @@ def merge_values(
 
 def lookup_address(client: Any, address: str) -> Tuple[Dict[str, str], List[str]]:
     """
-    Разбирает адрес через DaData.
+    Разбирает адрес через DaData: сначала очистка, затем подсказки.
+
+    Почему два пути. Очистка (``clean_address``) — отдельная платная
+    функция тарифа: на ключе без неё сервер отвечает 403 «Feature CLEAN
+    disabled». Подсказки (``suggest_addresses``) входят в обычный тариф и
+    отдают ту же структуру, поэтому адрес всё равно разбирается. Второй
+    путь — не «запасной костыль», а штатный режим для такого тарифа.
 
     :return: (значения колонок, замечания)
     """
     address = _text(address)
     if not address:
         return {}, []
+
+    notes: List[str] = []
     try:
         cleaned = client.clean_address(address)
     except (RuntimeError, ValueError) as exc:
         # Текст ошибки DaData не содержит адреса — в журнал и отчёт можно.
-        logger.info("DaData: адрес не разобран (длина=%s)", len(address))
-        return {}, [f"Адрес не обогащён: {exc}"]
-    if not cleaned:
-        return {}, ["Адрес не найден в DaData — поля адреса не заполнены"]
-    return address_values(cleaned), []
+        logger.info("DaData: очистка адреса не удалась (длина=%s)", len(address))
+        cleaned = None
+        notes.append(f"Очистка адреса недоступна: {exc}")
+    if cleaned:
+        return address_values(cleaned), []
+
+    # Подсказки: штатный путь, когда CLEAN выключена или ничего не нашла.
+    suggest = getattr(client, "suggest_addresses", None)
+    if suggest is None:
+        return {}, notes or ["Адрес не найден в DaData — поля не заполнены"]
+    try:
+        found = suggest(address, count=1)
+    except (RuntimeError, ValueError) as exc:
+        logger.info("DaData: подсказки по адресу не удались (длина=%s)",
+                    len(address))
+        notes.append(f"Подсказки по адресу недоступны: {exc}")
+        return {}, notes
+    if not found:
+        notes.append("Адрес не найден в DaData — поля адреса не заполнены")
+        return {}, notes
+    return address_values(found[0]), notes
 
 
 def lookup_party(
