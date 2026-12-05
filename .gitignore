@@ -76,6 +76,10 @@ templates/*.xlsx
 !tests/data/golden/*.docx
 !tests/_tmp/baseline.txt
 
+# Руководство пользователя: DOCX нужен менеджеру для чтения и печати,
+# поэтому он лежит в репозитории рядом с PDF (см. docs/INSTALL_AND_USAGE.md).
+!docs/Logistics_Contractor_1.5.0_Instrukciya.docx
+
 # ─────────────────────────────────────────────────────────────
 # Python
 # ─────────────────────────────────────────────────────────────
