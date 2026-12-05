@@ -23,6 +23,15 @@
 четырёх местах и разошёлся: диагностика и установщик показывали 1.4.1 при
 двух месяцах изменений.
 
+### Сборка
+
+- **05.12.2026, 03:08–03:09:** exe `dist\LogisticsContractor\LogisticsContractor.exe`
+  — 15 558 618 байт (SHA256 `BAD78529…8B6AC4`), установщик
+  `installer\LogisticsContractor_Setup_v1.5.0.exe` — 132 648 519 байт
+  (126,5 МБ, SHA256 `F6E1EC54…0A077E`, ProductVersion 1.5.0). Перед сборкой
+  прогнаны все слои тестов: 6676 passed, 6 skipped, 0 failed; `--selftest`
+  собранного exe — «всё в порядке» (13 проверок).
+
 ### Добавлено
 
 - **Журнал договоров** (`ui/contracts_journal_dialog.py`): сохранённые
