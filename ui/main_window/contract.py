@@ -668,6 +668,7 @@ class ContractMixin:
         box.setInformativeText(f"{os.path.basename(path)}\n\nПапка: {folder}")
 
         open_button = box.addButton("Открыть папку", QMessageBox.ActionRole)
+        etrn_button = box.addButton("Оформить ЭТрН", QMessageBox.ActionRole)
         box.addButton("OK", QMessageBox.AcceptRole)
 
         box.exec_()
@@ -675,6 +676,11 @@ class ContractMixin:
         if box.clickedButton() is open_button:
             self._log_ui_action("диалог создания договора: «Открыть папку»")
             self._open_folder(folder)
+        elif box.clickedButton() is etrn_button:
+            # Накладная по той же заявке: форма ещё заполнена, данные уже
+            # собраны — открываем окно ЭТрН сразу после договора.
+            self._log_ui_action("диалог создания договора: «Оформить ЭТрН»")
+            self._on_open_etrn()
         else:
             self._log_ui_action("диалог создания договора закрыт")
 

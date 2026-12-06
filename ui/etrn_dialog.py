@@ -1,0 +1,650 @@
+#!/usr/bin/env python3
+# -*- coding: utf-8 -*-
+"""
+Окно «Данные для ЭТрН»: заполнение и формирование файла титула Т1.
+
+Зачем окно
+----------
+В заявке нет примерно трети того, что требует формат электронной
+транспортной накладной: грузоподъёмности и вместимости тягача, типа ТС,
+точного времени погрузки, реквизитов своей организации и подписанта.
+Остальное (стороны, водитель, машины, точки) уже заполнено в форме —
+окно показывает эти данные и даёт поправить там, где формат строже
+заявки.
+
+Что делает окно
+---------------
+Собирает словарь для ``core.etrn``, проверяет его, формирует XML и
+кладёт файл в папку рейса рядом с договором. Отправки в Контур нет:
+файл загружается в кабинет оператора ИС ЭПД вручную (решение
+05.12.2026).
+
+Почему профиль организации отдельно
+-----------------------------------
+Наша организация не описывается заявкой (там перевозчик и заказчик),
+поэтому её реквизиты берутся из профиля — ``services/etrn/profile.py``.
+Профиль вводится один раз и переиспользуется во всех рейсах.
+
+Qt: в connect — только методы и слоты, без lambda (цикл ссылок
+Python ↔ Qt, см. AGENTS.md § 5.1).
+"""
+
+from __future__ import annotations
+
+import logging
+import os
+from typing import Any, Callable, Dict, List, Optional
+
+from PyQt5.QtWidgets import (
+    QComboBox, QDialog, QFormLayout, QGroupBox, QHBoxLayout,
+    QLabel, QLineEdit, QMessageBox, QPushButton, QScrollArea, QTableWidget,
+    QTableWidgetItem, QVBoxLayout, QWidget,
+)
+
+from core.contracts.paths import OUTPUT_DIR, contract_output_path
+from core.data.contract_data import ContractData
+from core.etrn import (
+    EtrnDataError,
+    build_xml,
+    file_name_for,
+    make_id_file,
+    validate,
+    validate_bytes,
+)
+from services.etrn import build_title_data
+from services.etrn.profile import load_profile, save_profile
+from ui import theme
+
+logger = logging.getLogger("ui.etrn_dialog")
+
+#: Роли в перевозке: от них зависит вид титула (экспедитор/грузоотправитель).
+ROLE_EXPEDITOR = "Экспедитор (грузоотправитель по поручению)"
+ROLE_SHIPPER = "Грузоотправитель"
+
+ROLE_VALUES = {ROLE_EXPEDITOR: "expeditor", ROLE_SHIPPER: "shipper"}
+
+#: Признак владения ТС: 1 — собственность, 2 — иное.
+OWNER_TYPES = ("1", "2")
+
+#: Колонки таблицы груза.
+CARGO_COLUMNS = ("VIN", "Марка / модель", "Масса, кг")
+
+
+def long_path(path: str) -> str:
+    """
+    Путь для Windows длиннее 260 символов.
+
+    Имя файла ЭТрН — это ``@ИдФайл``: около 160 символов (три
+    идентификатора участников, дата и GUID). Вместе с папкой данных и
+    папкой рейса путь легко переваливает за предел Windows, и обычный
+    ``open`` падает с FileNotFoundError. Префикс ``\\\\?\\`` снимает
+    ограничение; на других системах путь возвращается как есть.
+    """
+    if os.name != "nt":
+        return path
+    absolute = os.path.abspath(path)
+    if absolute.startswith("\\\\?\\"):
+        return absolute
+    return "\\\\?\\" + absolute
+
+
+class OrganizationProfileDialog(QDialog):
+    """Реквизиты СВОЕЙ организации — один раз на все рейсы."""
+
+    def __init__(self, profile: Optional[Dict[str, Any]] = None, parent=None):
+        super().__init__(parent)
+        self.setWindowTitle("Реквизиты своей организации")
+        self.setMinimumWidth(560)
+        profile = profile or {}
+        address = profile.get("address") or {}
+
+        layout = QVBoxLayout(self)
+        form = QFormLayout()
+
+        self.full_name = QLineEdit(profile.get("full_name", ""))
+        self.full_name.setPlaceholderText('ООО "..." или ИП Иванов Иван Иванович')
+        form.addRow("Полное наименование *:", self.full_name)
+
+        self.inn = QLineEdit(profile.get("inn", ""))
+        form.addRow("ИНН *:", self.inn)
+
+        self.kpp = QLineEdit(profile.get("kpp", ""))
+        self.kpp.setPlaceholderText("пусто у ИП")
+        form.addRow("КПП:", self.kpp)
+
+        self.ogrn = QLineEdit(profile.get("ogrn", ""))
+        form.addRow("ОГРН / ОГРНИП:", self.ogrn)
+
+        self.entity_type = QComboBox()
+        self.entity_type.addItems(["ООО", "ИП"])
+        if str(profile.get("entity_type", "")).upper().startswith("ИП"):
+            self.entity_type.setCurrentText("ИП")
+        form.addRow("Форма:", self.entity_type)
+
+        self.phone = QLineEdit(profile.get("phone", ""))
+        form.addRow("Телефон *:", self.phone)
+
+        self.email = QLineEdit(profile.get("email", ""))
+        form.addRow("E-mail:", self.email)
+
+        self.postal_code = QLineEdit(str(address.get("postal_code", "")))
+        self.postal_code.setPlaceholderText("6 цифр")
+        form.addRow("Индекс *:", self.postal_code)
+
+        self.region_code = QLineEdit(str(address.get("region_code", "")))
+        self.region_code.setPlaceholderText("код субъекта: 77, 02, 50…")
+        form.addRow("Код региона *:", self.region_code)
+
+        self.city = QLineEdit(str(address.get("city", "")))
+        form.addRow("Город:", self.city)
+
+        self.street = QLineEdit(str(address.get("street", "")))
+        form.addRow("Улица:", self.street)
+
+        self.house = QLineEdit(str(address.get("house", "")))
+        form.addRow("Дом:", self.house)
+
+        self.director_name = QLineEdit(profile.get("director_name", ""))
+        form.addRow("Подписант (ФИО) *:", self.director_name)
+
+        self.director_position = QLineEdit(profile.get("director_position", ""))
+        self.director_position.setPlaceholderText("Генеральный директор")
+        form.addRow("Должность *:", self.director_position)
+
+        self.participant_id = QLineEdit(profile.get("participant_id", ""))
+        self.participant_id.setPlaceholderText(
+            "идентификатор участника ЭДО (если известен)"
+        )
+        form.addRow("Идентификатор ЭДО:", self.participant_id)
+
+        layout.addLayout(form)
+
+        buttons = QHBoxLayout()
+        buttons.addStretch()
+        cancel = QPushButton("Отмена")
+        cancel.clicked.connect(self.reject)
+        buttons.addWidget(cancel)
+        save = theme.accent_button("💾 Сохранить")
+        save.clicked.connect(self._on_save)
+        buttons.addWidget(save)
+        layout.addLayout(buttons)
+
+    def _on_save(self) -> None:
+        if not self.full_name.text().strip():
+            QMessageBox.warning(self, "Профиль", "Укажите наименование организации.")
+            return
+        if not self.inn.text().strip():
+            QMessageBox.warning(self, "Профиль", "Укажите ИНН.")
+            return
+        self.accept()
+
+    def get_profile(self) -> Dict[str, Any]:
+        """Профиль в виде, который понимает services/etrn."""
+        return {
+            "full_name": self.full_name.text().strip(),
+            "short_name": self.full_name.text().strip(),
+            "inn": self.inn.text().strip(),
+            "kpp": self.kpp.text().strip(),
+            "ogrn": self.ogrn.text().strip(),
+            "entity_type": self.entity_type.currentText(),
+            "phone": self.phone.text().strip(),
+            "email": self.email.text().strip(),
+            "director_name": self.director_name.text().strip(),
+            "director_position": self.director_position.text().strip(),
+            "participant_id": self.participant_id.text().strip(),
+            "address": {
+                "postal_code": self.postal_code.text().strip(),
+                "region_code": self.region_code.text().strip(),
+                "city": self.city.text().strip(),
+                "street": self.street.text().strip(),
+                "house": self.house.text().strip(),
+            },
+        }
+
+
+class EtrnDialog(QDialog):
+    """
+    Окно заполнения данных титула грузоотправителя и формирования XML.
+
+    :param contract: данные заявки (ContractData)
+    :param vehicles: перевозимые автомобили из формы
+    :param address_of: функция «адрес → запись справочника» (для реквизитов
+        салона и структурированного адреса)
+    :param output_dir: куда класть файл; по умолчанию общий output/
+    """
+
+    def __init__(
+        self,
+        contract: ContractData,
+        vehicles: Optional[List[Dict[str, Any]]] = None,
+        *,
+        address_of: Optional[Callable[[str], Optional[Dict[str, Any]]]] = None,
+        output_dir: Optional[str] = None,
+        parent=None,
+    ):
+        super().__init__(parent)
+        self.setWindowTitle("Данные для ЭТрН")
+        self.setMinimumSize(760, 640)
+
+        self.contract = contract
+        self.vehicles = list(vehicles or [])
+        self.address_of = address_of
+        self.output_dir = output_dir or str(OUTPUT_DIR)
+        self.profile = load_profile()
+        #: Последний сформированный файл (для тестов и отчёта окна).
+        self.last_path = ""
+
+        self._build_ui()
+        self._fill_from_data()
+
+    # ─────────────────────────────────────────────────────────
+    # Построение окна
+    # ─────────────────────────────────────────────────────────
+
+    def _build_ui(self) -> None:
+        outer = QVBoxLayout(self)
+
+        scroll = QScrollArea()
+        scroll.setWidgetResizable(True)
+        inner = QWidget()
+        self.form_layout = QVBoxLayout(inner)
+        scroll.setWidget(inner)
+        outer.addWidget(scroll, 1)
+
+        self._build_document_block()
+        self._build_organization_block()
+        self._build_parties_block()
+        self._build_vehicle_block()
+        self._build_cargo_block()
+        self._build_loading_block()
+
+        buttons = QHBoxLayout()
+        buttons.addStretch()
+        self.btn_check = QPushButton("Проверить")
+        self.btn_check.clicked.connect(self._on_check)
+        buttons.addWidget(self.btn_check)
+
+        self.btn_generate = theme.accent_button("📄 Сформировать XML")
+        self.btn_generate.clicked.connect(self._on_generate)
+        buttons.addWidget(self.btn_generate)
+
+        close = QPushButton("Закрыть")
+        close.clicked.connect(self.reject)
+        buttons.addWidget(close)
+        outer.addLayout(buttons)
+
+    def _group(self, title: str) -> QFormLayout:
+        """Группа полей с заголовком; возвращает форму для строк."""
+        box = QGroupBox(title)
+        form = QFormLayout(box)
+        self.form_layout.addWidget(box)
+        return form
+
+    def _build_document_block(self) -> None:
+        form = self._group("Основание")
+
+        self.role_combo = QComboBox()
+        self.role_combo.addItems(list(ROLE_VALUES))
+        form.addRow("Роль в перевозке:", self.role_combo)
+
+        header = self.contract.contract or {}
+        self.number_edit = QLineEdit(str(header.get("number", "")))
+        form.addRow("Номер ЭТрН *:", self.number_edit)
+
+        self.date_edit = QLineEdit(str(header.get("date", "")))
+        form.addRow("Дата накладной *:", self.date_edit)
+
+        self.order_number = QLineEdit(str(header.get("number", "")))
+        form.addRow("Номер заявки *:", self.order_number)
+
+        self.order_date = QLineEdit(str(header.get("date", "")))
+        form.addRow("Дата заявки *:", self.order_date)
+
+        self.order_extra = QLineEdit("")
+        self.order_extra.setPlaceholderText("например: к договору №ТЭ0909/01 от 09.09.2026")
+        form.addRow("Основание (доп.):", self.order_extra)
+
+    def _build_organization_block(self) -> None:
+        form = self._group("Своя организация и подписант")
+
+        self.org_label = QLabel(self._organization_summary())
+        self.org_label.setWordWrap(True)
+        form.addRow("Организация:", self.org_label)
+
+        edit_button = QPushButton("Заполнить реквизиты…")
+        edit_button.clicked.connect(self._on_edit_profile)
+        form.addRow("", edit_button)
+
+        self.signer_fio = QLineEdit(
+            str(self.profile.get("director_name", ""))
+        )
+        form.addRow("Подписант (ФИО) *:", self.signer_fio)
+
+        self.signer_position = QLineEdit(
+            str(self.profile.get("director_position", ""))
+        )
+        form.addRow("Должность *:", self.signer_position)
+
+    def _build_parties_block(self) -> None:
+        form = self._group("Стороны")
+        customer = self.contract.customer or {}
+        carrier = self.contract.carrier or {}
+
+        self.customer_label = QLabel(
+            str(customer.get("full_name") or customer.get("short_name") or "—")
+        )
+        self.customer_label.setWordWrap(True)
+        form.addRow("Заказчик:", self.customer_label)
+
+        self.carrier_label = QLabel(
+            str(carrier.get("full_name") or carrier.get("short_name") or "—")
+        )
+        self.carrier_label.setWordWrap(True)
+        form.addRow("Перевозчик:", self.carrier_label)
+
+        unloading = (self.contract.unloadings or [{}])[0]
+        record = self._record(str(unloading.get("address", "")))
+        self.consignee_name = QLineEdit(
+            str(record.get("salon_name", "") or unloading.get("name", ""))
+        )
+        form.addRow("Грузополучатель *:", self.consignee_name)
+
+        self.consignee_inn = QLineEdit(str(record.get("salon_inn", "")))
+        form.addRow("ИНН грузополучателя *:", self.consignee_inn)
+
+        self.consignee_kpp = QLineEdit(str(record.get("salon_kpp", "")))
+        form.addRow("КПП:", self.consignee_kpp)
+
+        self.consignee_phone = QLineEdit(str(record.get("salon_phone", "")))
+        form.addRow("Телефон грузополучателя *:", self.consignee_phone)
+
+    def _build_vehicle_block(self) -> None:
+        form = self._group("Водитель и транспорт")
+        driver = self.contract.driver or {}
+        self.driver_label = QLabel(str(driver.get("full_name") or "—"))
+        form.addRow("Водитель:", self.driver_label)
+
+        self.vehicle_type = QLineEdit("Седельный тягач")
+        form.addRow("Тип тягача *:", self.vehicle_type)
+
+        self.vehicle_capacity = QLineEdit("")
+        self.vehicle_capacity.setPlaceholderText("тонн, например 18")
+        form.addRow("Грузоподъёмность тягача *:", self.vehicle_capacity)
+
+        self.vehicle_volume = QLineEdit("")
+        self.vehicle_volume.setPlaceholderText("куб. м, например 99")
+        form.addRow("Вместимость тягача *:", self.vehicle_volume)
+
+        self.trailer_type = QLineEdit("Специальный полуприцеп")
+        form.addRow("Тип прицепа:", self.trailer_type)
+
+        self.trailer_capacity = QLineEdit("")
+        form.addRow("Грузоподъёмность прицепа:", self.trailer_capacity)
+
+        self.trailer_volume = QLineEdit("")
+        form.addRow("Вместимость прицепа:", self.trailer_volume)
+
+        self.owner_type = QComboBox()
+        self.owner_type.addItems(list(OWNER_TYPES))
+        form.addRow("Владение ТС (1 — своё, 2 — иное):", self.owner_type)
+
+    def _build_cargo_block(self) -> None:
+        form = self._group("Груз")
+        self.cargo_table = QTableWidget(len(self.vehicles), len(CARGO_COLUMNS))
+        self.cargo_table.setHorizontalHeaderLabels(list(CARGO_COLUMNS))
+        self.cargo_table.verticalHeader().setVisible(False)
+        self.cargo_table.setMinimumHeight(120)
+        for row, vehicle in enumerate(self.vehicles):
+            self.cargo_table.setItem(
+                row, 0, QTableWidgetItem(str(vehicle.get("vin", "")))
+            )
+            self.cargo_table.setItem(
+                row, 1, QTableWidgetItem(str(vehicle.get("brand_model", "")))
+            )
+            self.cargo_table.setItem(
+                row, 2, QTableWidgetItem(str(vehicle.get("mass", "")))
+            )
+        form.addRow(self.cargo_table)
+
+    def _build_loading_block(self) -> None:
+        form = self._group("Погрузка")
+        loading = (self.contract.loadings or [{}])[0]
+        record = self._record(str(loading.get("address", "")))
+
+        self.loading_address_label = QLabel(str(loading.get("address", "—")))
+        self.loading_address_label.setWordWrap(True)
+        form.addRow("Адрес погрузки:", self.loading_address_label)
+
+        self.loading_date = QLineEdit(str(loading.get("date", "")))
+        form.addRow("Дата погрузки *:", self.loading_date)
+
+        self.loading_time = QLineEdit("")
+        self.loading_time.setPlaceholderText("ЧЧ:ММ (по умолчанию — начало окна)")
+        form.addRow("Время прибытия *:", self.loading_time)
+
+        self.loading_depart_time = QLineEdit("")
+        form.addRow("Время убытия:", self.loading_depart_time)
+
+        self.loading_timezone = QLineEdit(str(record.get("timezone", "")))
+        self.loading_timezone.setPlaceholderText("+03:00")
+        form.addRow("Часовой пояс:", self.loading_timezone)
+
+        self.terminal_name = QLineEdit("")
+        self.terminal_name.setPlaceholderText("если погрузка на терминале")
+        form.addRow("Терминал (наименование):", self.terminal_name)
+
+        self.terminal_inn = QLineEdit("")
+        form.addRow("Терминал (ИНН):", self.terminal_inn)
+
+        self.terminal_phone = QLineEdit("")
+        form.addRow("Терминал (телефон):", self.terminal_phone)
+
+    # ─────────────────────────────────────────────────────────
+    # Заполнение и сбор данных
+    # ─────────────────────────────────────────────────────────
+
+    def _record(self, address: str) -> Dict[str, Any]:
+        """Запись справочника по адресу точки (или пустая)."""
+        if not address or not callable(self.address_of):
+            return {}
+        try:
+            return self.address_of(address) or {}
+        except Exception as exc:  # noqa: BLE001 — окно не должно падать
+            logger.warning("Справочник адресов: %s", type(exc).__name__)
+            return {}
+
+    def _organization_summary(self) -> str:
+        if not self.profile:
+            return "не заполнена — нажмите «Заполнить реквизиты…»"
+        name = str(self.profile.get("full_name", "")).strip()
+        inn = str(self.profile.get("inn", "")).strip()
+        return f"{name} (ИНН {inn})" if name else "не заполнена"
+
+    def _fill_from_data(self) -> None:
+        """Дополняет поля значениями из заявки (после построения)."""
+        loading = (self.contract.loadings or [{}])[0]
+        window = str(loading.get("time_window", "")).strip()
+        if window and not self.loading_time.text().strip():
+            start = window.split("-")[0].strip()
+            if start:
+                self.loading_time.setText(start)
+        trailer = self.contract.trailer or {}
+        if not str(trailer.get("plate_number", "")).strip():
+            self.trailer_type.setEnabled(False)
+            self.trailer_capacity.setEnabled(False)
+            self.trailer_volume.setEnabled(False)
+
+    def _on_edit_profile(self) -> None:
+        dialog = OrganizationProfileDialog(self.profile, parent=self)
+        if dialog.exec_():
+            self.profile = dialog.get_profile()
+            save_profile(self.profile)
+            self.org_label.setText(self._organization_summary())
+            if not self.signer_fio.text().strip():
+                self.signer_fio.setText(str(self.profile.get("director_name", "")))
+            if not self.signer_position.text().strip():
+                self.signer_position.setText(
+                    str(self.profile.get("director_position", ""))
+                )
+
+    def _cargo_vehicles(self) -> List[Dict[str, Any]]:
+        """Машины с массой из таблицы (её оператор может поправить)."""
+        vehicles: List[Dict[str, Any]] = []
+        for row, vehicle in enumerate(self.vehicles):
+            copy = dict(vehicle)
+            item = self.cargo_table.item(row, 2)
+            if item is not None:
+                copy["mass"] = item.text().strip()
+            vehicles.append(copy)
+        return vehicles
+
+    def collect_extra(self) -> Dict[str, Any]:
+        """Дополнительные данные, которых нет в заявке."""
+        extra: Dict[str, Any] = {
+            "order_number": self.order_number.text().strip(),
+            "order_date": self.order_date.text().strip(),
+            "order_extra": self.order_extra.text().strip(),
+            "signer_fio": self.signer_fio.text().strip(),
+            "signer_position": self.signer_position.text().strip(),
+            "consignee_name": self.consignee_name.text().strip(),
+            "consignee_inn": self.consignee_inn.text().strip(),
+            "consignee_kpp": self.consignee_kpp.text().strip(),
+            "consignee_phone": self.consignee_phone.text().strip(),
+            "vehicle": {
+                "type": self.vehicle_type.text().strip(),
+                "capacity": self.vehicle_capacity.text().strip(),
+                "volume": self.vehicle_volume.text().strip(),
+                "owner_type": self.owner_type.currentText(),
+            },
+            "trailer": {
+                "type": self.trailer_type.text().strip(),
+                "capacity": self.trailer_capacity.text().strip(),
+                "volume": self.trailer_volume.text().strip(),
+                "owner_type": self.owner_type.currentText(),
+            },
+            "loading_date": self.loading_date.text().strip(),
+            "loading_time": self.loading_time.text().strip(),
+            "loading_depart_time": self.loading_depart_time.text().strip(),
+            "loading_timezone": self.loading_timezone.text().strip(),
+        }
+        terminal = {
+            "name": self.terminal_name.text().strip(),
+            "inn": self.terminal_inn.text().strip(),
+            "phone": self.terminal_phone.text().strip(),
+        }
+        if terminal["name"]:
+            extra["terminal"] = terminal
+        return extra
+
+    def collect_data(self) -> Dict[str, Any]:
+        """Собирает словарь титула из формы и профиля."""
+        role = ROLE_VALUES.get(self.role_combo.currentText(), "expeditor")
+        return build_title_data(
+            self.contract,
+            self._cargo_vehicles(),
+            own_org=self.profile,
+            role=role,
+            number=self.number_edit.text().strip(),
+            address_of=self.address_of,
+            extra=self.collect_extra(),
+        )
+
+    # ─────────────────────────────────────────────────────────
+    # Проверка и генерация
+    # ─────────────────────────────────────────────────────────
+
+    def _on_check(self) -> None:
+        data = self.collect_data()
+        problems = validate(data)
+        if problems:
+            QMessageBox.warning(
+                self, "Проверка данных",
+                "Файл пока не соберётся:\n\n" + "\n".join(problems),
+            )
+            return
+        QMessageBox.information(
+            self, "Проверка данных",
+            "Все обязательные реквизиты заполнены. Можно формировать XML.",
+        )
+
+    def _on_generate(self) -> None:
+        data = self.collect_data()
+        problems = validate(data)
+        if problems:
+            QMessageBox.warning(
+                self, "Данные неполные",
+                "Файл не сформирован:\n\n" + "\n".join(problems),
+            )
+            return
+
+        # ИдФайл собираем здесь же: имя файла на диске обязано с ним
+        # совпадать (правило Schematron внутри схемы).
+        id_file = make_id_file(
+            sender_id=(data.get("sender") or {}).get("id", ""),
+            carrier_id=(data.get("carrier") or {}).get("id", ""),
+            consignee_id=(data.get("consignee") or {}).get("id", ""),
+        )
+        try:
+            payload = build_xml(data, id_file=id_file)
+        except EtrnDataError as exc:
+            QMessageBox.warning(self, "Данные неполные", str(exc))
+            return
+
+        errors = validate_bytes(payload)
+        if errors:
+            QMessageBox.warning(
+                self, "Ошибка формата",
+                "Файл не прошёл проверку по схеме:\n\n" + "\n".join(errors[:10]),
+            )
+            return
+
+        path = contract_output_path(
+            self.output_dir, file_name_for(id_file), self.contract
+        )
+
+        write_path = long_path(path)
+        if os.path.exists(write_path):
+            reply = QMessageBox.question(
+                self, "Файл уже есть",
+                f"Файл с таким именем уже существует:\n{os.path.basename(path)}\n\n"
+                "Заменить его?",
+                QMessageBox.Yes | QMessageBox.No, QMessageBox.No,
+            )
+            if reply != QMessageBox.Yes:
+                return
+
+        try:
+            with open(write_path, "wb") as handle:
+                handle.write(payload)
+        except OSError as exc:
+            QMessageBox.warning(
+                self, "Не удалось сохранить",
+                f"Файл не записан: {type(exc).__name__}.\n"
+                "Проверьте, не открыт ли он в другой программе.",
+            )
+            return
+
+        self.last_path = path
+        logger.info("Сформирован XML ЭТрН (%s байт)", len(payload))
+        QMessageBox.information(
+            self, "Файл готов",
+            f"Файл сформирован:\n{os.path.basename(path)}\n\n"
+            f"Папка: {os.path.dirname(path)}\n\n"
+            "Загрузите его в кабинет Контур.ЭТрН вручную.",
+        )
+
+    # ─────────────────────────────────────────────────────────
+    # Совместимость с тестами
+    # ─────────────────────────────────────────────────────────
+
+    def get_data(self) -> Dict[str, Any]:
+        """Синоним ``collect_data`` для тестов и внешних вызовов."""
+        return self.collect_data()
+
+
+__all__ = [
+    "CARGO_COLUMNS",
+    "EtrnDialog",
+    "OrganizationProfileDialog",
+    "ROLE_VALUES",
+]

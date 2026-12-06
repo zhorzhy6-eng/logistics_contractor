@@ -200,6 +200,16 @@ class LayoutMixin:
         self.btn_journal.clicked.connect(self._on_open_contracts_journal)
         top_bar.addWidget(self.btn_journal)
 
+        # ЭТрН (шаг «окно ЭТрН», 06.12.2026): данные титула грузоотправителя
+        # и файл XML для кабинета оператора ИС ЭПД. Кнопка рядом с журналом:
+        # накладная оформляется по той же заявке, что и договор.
+        self.btn_etrn = theme.secondary_button(
+            "ЭТрН",
+            tooltip="Данные транспортной накладной и файл XML для Контура",
+        )
+        self.btn_etrn.clicked.connect(self._on_open_etrn)
+        top_bar.addWidget(self.btn_etrn)
+
         self.btn_settings = theme.secondary_button("Настройки")
         self.btn_settings.setIcon(_action_icon("settings.svg"))
         self.btn_settings.setIconSize(QSize(18, 18))
@@ -500,6 +510,71 @@ class LayoutMixin:
         dialog.setAttribute(Qt.WA_DeleteOnClose, False)
         self._journal_dialog = dialog
         dialog.show()
+
+    # --------------------------------------------------------
+    # ЭТРН (титул грузоотправителя)
+    # --------------------------------------------------------
+    def _etrn_address_of(self):
+        """
+        Функция «адрес → запись справочника» для окна ЭТрН.
+
+        Справочник читается один раз (оба вида точек) и складывается в
+        словарь по адресу: окно ЭТрН зовёт функцию на каждую точку и на
+        каждую машину, а лезть в базу на каждый вызов незачем.
+        """
+        from db.database import get_addresses
+
+        book = {}
+        for point_type in ("loading", "unloading"):
+            try:
+                rows = get_addresses(point_type, limit=2000)
+            except Exception as exc:  # noqa: BLE001 — окно не должно падать
+                logger.warning("Справочник адресов: %s", type(exc).__name__)
+                continue
+            for row in rows:
+                key = str(row.get("address") or "").strip()
+                if key and key not in book:
+                    book[key] = row
+
+        def lookup(address):
+            return book.get(str(address or "").strip())
+
+        return lookup
+
+    def _on_open_etrn(self):
+        """
+        Открывает окно «Данные для ЭТрН» с текущими данными формы.
+
+        Данные собираются тем же ``_collect_data``, что и договор: так
+        накладная и заявка не разъедутся. Пустая форма — тоже не ошибка:
+        окно покажет, чего не хватает, и не станет ничего выдумывать.
+        """
+        from ui.etrn_dialog import EtrnDialog
+
+        self._log_ui_action("нажата кнопка «ЭТрН»")
+        try:
+            data = self._collect_data()
+        except Exception as exc:  # noqa: BLE001 — не роняем главное окно
+            logger.error("ЭТрН: данные формы не собраны (%s)",
+                         type(exc).__name__)
+            data = None
+
+        if data is None:
+            from PyQt5.QtWidgets import QMessageBox
+            QMessageBox.warning(
+                self, "ЭТрН",
+                "Не удалось собрать данные формы. Заполните заявку и повторите.",
+            )
+            return
+
+        logger.info("Открыто окно ЭТрН")
+        dialog = EtrnDialog(
+            data,
+            list(data.vehicles or []),
+            address_of=self._etrn_address_of(),
+            parent=self,
+        )
+        dialog.exec_()
 
     # --------------------------------------------------------
     # ОЧИСТКА ФОРМЫ  ← ЭТАП 2B

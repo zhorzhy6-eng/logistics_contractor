@@ -319,8 +319,15 @@ def _address_element(
     """
     if not address:
         return
+    has_text = bool(text(address.get("text")))
+    has_structure = address_filled(address) and not has_text
+    # Пустой адрес (ни строки, ни структуры) не создаёт даже обёртку:
+    # <Адрес><АдрИнф КодСтр="643"/></Адрес> схема не принимает — АдрТекст
+    # обязателен внутри АдрИнф. Так бывает у необязательного заказчика.
+    if not has_text and not has_structure:
+        return
     holder = _sub(parent, tag)
-    if address_filled(address) and not text(address.get("text")):
+    if has_structure:
         _sub(
             holder, street_tag,
             Индекс=digits(address.get("postal_code")),

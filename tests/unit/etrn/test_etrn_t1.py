@@ -363,6 +363,18 @@ def test_plain_address_falls_back_to_text():
     ).get("АдрТекст")
 
 
+def test_empty_customer_address_is_not_emitted():
+    """Заказчик без адреса: элемента Адрес нет (пустой АдрИнф схема не берёт)."""
+    data = sample()
+    data["customer"].pop("address", None)
+
+    payload = build_xml(data, moment=MOMENT)
+
+    assert validate_bytes(payload) == []
+    root = parse(payload)
+    assert root.find("Документ/СодИнфГО/СвЗак/РекИдентЗак/Адрес") is None
+
+
 def test_terminal_requisites_when_loading_on_terminal():
     data = sample()
     data["loading"]["terminal"] = {

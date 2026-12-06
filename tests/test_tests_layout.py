@@ -165,7 +165,10 @@ REQUIRED_GROUPS = {
 #: — переходник «заявка + справочник → словарь Т1» и сквозная проверка по
 #: XSD), integration 33 → 34 (`test_db_vehicles.py` — масса и точки машины
 #: в базе и миграция vehicles).
-EXPECTED_FILES = {"unit": 98, "integration": 34, "ui": 84}
+#: 06.12.2026, шаг «окно ЭТрН»: unit 98 → 99 (`test_etrn_profile.py` —
+#: профиль своей организации), ui 84 → 85 (`test_ui_etrn_dialog.py` — окно
+#: данных титула, проверка и запись файла).
+EXPECTED_FILES = {"unit": 99, "integration": 34, "ui": 85}
 
 #: Файлы, которым положено остаться в корне tests/.
 ROOT_KEEP = {"conftest.py", "test_tests_layout.py"}

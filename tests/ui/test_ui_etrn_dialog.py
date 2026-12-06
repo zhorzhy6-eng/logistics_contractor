@@ -1,0 +1,264 @@
+#!/usr/bin/env python3
+# -*- coding: utf-8 -*-
+"""
+Тесты окна «Данные для ЭТрН» (ui/etrn_dialog.py).
+
+Проверяется то, что нельзя проверить в ядре:
+
+  * окно собирает те же данные, что уходят в титул (роль, стороны,
+    водитель, машины, погрузка, подписант);
+  * «Проверить» показывает проблемы, а не молчит;
+  * «Сформировать XML» кладёт ВАЛИДНЫЙ файл в папку рейса и помечает
+    ``last_path``;
+  * профиль своей организации подхватывается и сохраняется.
+
+Qt — в offscreen-режиме, модальные окна подменяются. Сети и рабочей базы
+нет: адреса берутся из словаря-заглушки, вывод — во временную папку.
+"""
+
+import os
+
+os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
+
+import pytest  # noqa: E402
+
+from core.data.contract_data import ContractData  # noqa: E402
+from core.etrn import validate_bytes  # noqa: E402
+
+PROFILE = {
+    "full_name": 'ООО "Тест-Логистик"',
+    "inn": "7701234567",
+    "kpp": "770101001",
+    "phone": "+79001234567",
+    "director_name": "Ахмедов Тимур Артурович",
+    "director_position": "Генеральный директор",
+    "address": {
+        "postal_code": "105064", "region_code": "77",
+        "city": "Москва", "street": "ул Земляной Вал", "house": "9",
+    },
+}
+
+SALON = {
+    "address": "г Уфа, ул Сельская Богородская, 65",
+    "salon_name": 'ООО "Автосалон"',
+    "salon_inn": "0276971419",
+    "salon_kpp": "027601001",
+    "salon_phone": "+79018300309",
+    "postal_code": "450027", "region_code": "02", "city": "Уфа",
+    "street": "ул Сельская Богородская", "house": "65",
+    "timezone": "+05:00",
+}
+
+LOADING = {
+    "address": "141870, Московская обл, с. Белый Раст, влд. 112",
+    "postal_code": "141870", "region_code": "50", "area": "Дмитров",
+    "settlement": "с. Белый Раст", "house": "влд. 112",
+    "timezone": "+03:00",
+}
+
+
+def make_contract() -> ContractData:
+    return ContractData(
+        contract={"number": "ТЛ-894", "date": "28.11.2026"},
+        customer={"full_name": 'ООО "Клиент"', "inn": "9717156897",
+                  "kpp": "771701001", "phone": "+79007654321"},
+        carrier={"full_name": 'ООО "Перевозчик"', "inn": "6320033101",
+                 "kpp": "632001001", "phone": "+79372044463",
+                 "legal_address": "г Тольятти, ул Революционная, 18"},
+        driver={"full_name": "Иванов Иван Иванович", "phone": "+79001112233",
+                "license_series": "1234", "license_number": "567890",
+                "license_issue_date": "01.01.2020"},
+        tractor={"brand_model": "VOLVO FH460", "plate_number": "А123ВС77"},
+        trailer={"brand_model": "JUYUN", "plate_number": "АВ123477"},
+        loadings=[{
+            "name": "ТЛЦ", "address": "141870, Московская обл, с. Белый Раст, влд. 112",
+            "date": "29.11.2026", "time_window": "10:00-15:00",
+        }],
+        unloadings=[{
+            "name": "Автосалон Уфа", "address": "г Уфа, ул Сельская Богородская, 65",
+            "date": "01.12.2026", "time_window": "09:00-18:00",
+        }],
+    )
+
+
+VEHICLES = [{"vin": "EC3DLUFD2TC018297", "brand_model": "JETOUR DASHING",
+             "mass": "2500"}]
+
+
+def lookup(address):
+    if "Уфа" in address:
+        return SALON
+    if "Белый Раст" in address:
+        return LOADING
+    return {}
+
+
+@pytest.fixture
+def dialog(monkeypatch, qt_app, tmp_path):
+    """Окно с подменённым профилем и временной папкой вывода."""
+    from ui import etrn_dialog as module
+
+    monkeypatch.setattr(module, "load_profile", lambda: dict(PROFILE))
+
+    window = module.EtrnDialog(
+        make_contract(), VEHICLES,
+        address_of=lookup,
+        output_dir=str(tmp_path),
+    )
+    yield window
+    window.deleteLater()
+
+
+@pytest.fixture
+def quiet(monkeypatch):
+    """Модальные окна не должны останавливать тест."""
+    from ui import etrn_dialog as module
+
+    shown = []
+    for name in ("information", "warning"):
+        monkeypatch.setattr(
+            module.QMessageBox, name,
+            staticmethod(lambda *args, **kwargs: shown.append(args)),
+        )
+    monkeypatch.setattr(
+        module.QMessageBox, "question",
+        staticmethod(lambda *args, **kwargs: module.QMessageBox.Yes),
+    )
+    return shown
+
+
+# ─────────────────────────────────────────────────────────────
+# Сбор данных
+# ─────────────────────────────────────────────────────────────
+
+def test_dialog_builds_title_data(dialog):
+    data = dialog.collect_data()
+
+    assert data["sender"]["inn"] == "7701234567"
+    assert data["consignee"]["name"] == 'ООО "Автосалон"'
+    assert data["consignee"]["phone"] == "+79018300309"
+    assert data["cargo"]["items"][0]["mass"] == "2500"
+    assert data["signer"]["fio"] == "Ахмедов Тимур Артурович"
+    assert data["document"]["number"] == "ТЛ-894"
+
+
+def test_mass_edit_is_used(dialog):
+    dialog.cargo_table.item(0, 2).setText("2650")
+
+    data = dialog.collect_data()
+    assert data["cargo"]["items"][0]["mass"] == "2650"
+
+
+def test_role_switch_changes_sender_flag(dialog):
+    assert dialog.collect_data()["sender"]["is_expeditor"] is True
+
+    dialog.role_combo.setCurrentIndex(1)          # «Грузоотправитель»
+    data = dialog.collect_data()
+    assert data["sender"]["is_expeditor"] is False
+    assert data["customer"] == {}
+
+
+def test_vehicle_capacity_from_fields(dialog):
+    dialog.vehicle_capacity.setText("18")
+    dialog.vehicle_volume.setText("99")
+
+    data = dialog.collect_data()
+    assert data["vehicle"]["capacity"] == "18"
+    assert data["vehicle"]["volume"] == "99"
+
+
+def test_loading_time_from_window(dialog):
+    data = dialog.collect_data()
+
+    assert data["loading"]["datetime"] == "29.11.2026"
+    assert data["loading"]["datetime_time"] == "10:00"
+    assert data["loading"]["timezone"] == "+03:00"
+
+
+# ─────────────────────────────────────────────────────────────
+# Проверка и генерация
+# ─────────────────────────────────────────────────────────────
+
+def test_check_reports_missing_capacity(dialog, quiet):
+    dialog.vehicle_capacity.setText("")
+
+    dialog._on_check()
+
+    assert quiet, "должно появиться окно с проблемами"
+
+
+def test_check_passes_with_full_data(dialog, quiet):
+    dialog.vehicle_capacity.setText("18")
+    dialog.vehicle_volume.setText("99")
+    dialog.trailer_capacity.setText("18")
+    dialog.trailer_volume.setText("99")
+
+    dialog._on_check()
+
+    assert quiet, "должно появиться окно проверки"
+
+
+def test_generate_writes_valid_file(dialog, quiet, tmp_path):
+    dialog.vehicle_capacity.setText("18")
+    dialog.vehicle_volume.setText("99")
+    dialog.trailer_capacity.setText("18")
+    dialog.trailer_volume.setText("99")
+
+    dialog._on_generate()
+
+    assert dialog.last_path, "файл должен быть сформирован"
+    path = dialog.last_path
+    # Имя файла ЭТрН (~160 символов) вместе с путём выходит за 260
+    # символов Windows, поэтому существование проверяем через префикс
+    # длинного пути — так же, как проверяет сам диалог.
+    from ui.etrn_dialog import long_path
+
+    assert os.path.isfile(long_path(path))
+    assert path.endswith(".xml")
+    payload = open(long_path(path), "rb").read()
+    assert validate_bytes(payload) == []
+    assert payload.startswith(b'<?xml version="1.0" encoding="windows-1251"?>')
+    # Файл лёг в папку рейса (подпапку выходной папки).
+    assert os.path.dirname(path) != str(tmp_path)
+    assert "ТЛ-894" in os.path.dirname(path) or "2026" in os.path.dirname(path)
+
+
+def test_generate_does_not_write_when_data_incomplete(dialog, quiet, tmp_path):
+    dialog.vehicle_capacity.setText("")
+
+    dialog._on_generate()
+
+    assert dialog.last_path == ""
+    everything = []
+    for root, _dirs, files in os.walk(str(tmp_path)):
+        everything.extend(files)
+    assert everything == []
+
+
+# ─────────────────────────────────────────────────────────────
+# Профиль
+# ─────────────────────────────────────────────────────────────
+
+def test_profile_dialog_collects_requisites(qt_app):
+    from ui.etrn_dialog import OrganizationProfileDialog
+
+    dialog = OrganizationProfileDialog(dict(PROFILE))
+    try:
+        profile = dialog.get_profile()
+    finally:
+        dialog.deleteLater()
+
+    assert profile["inn"] == "7701234567"
+    assert profile["address"]["region_code"] == "77"
+    assert profile["director_position"] == "Генеральный директор"
+
+
+def test_profile_requires_name_and_inn(qt_app, quiet):
+    from ui import etrn_dialog as module
+
+    dialog = module.OrganizationProfileDialog({})
+    try:
+        dialog._on_save()
+        assert quiet                     # предупреждение, окно не закрылось
+    finally:
+        dialog.deleteLater()

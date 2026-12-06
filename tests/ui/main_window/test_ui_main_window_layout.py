@@ -112,6 +112,9 @@ METHOD_HOMES = {
         # Журнал договоров (04.12.2026): кнопка в панели действий,
         # немодальное окно сохранённых договоров.
         "_on_open_contracts_journal",
+        # ЭТрН (06.12.2026): кнопка «ЭТрН» в панели действий и окно данных
+        # накладной; справочник адресов читается один раз на открытие.
+        "_on_open_etrn", "_etrn_address_of",
         "_on_clear_form", "_on_tab_clear_requested", "_on_clear_tab",
     ),
     "ui.main_window.settings": ("_init_gigachat_client", "_on_open_settings"),
