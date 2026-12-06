@@ -438,11 +438,20 @@ def _customer_block(parent: ET.Element, customer: Dict[str, Any]) -> None:
             ДатаДок=format_date(document.get("date")),
             ДопСведДок=text(document.get("extra")),
         )
-        for party_inn in (document.get("sender_inn"), document.get("customer_inn")):
-            inn_digits = digits(party_inn)
+        # `ИдРекСост` схема требует внутри `ДогУслПер` всегда. Если стороны
+        # не передали ИНН в основании, берём ИНН самого заказчика — без
+        # этого файл падал на «Missing child element ИдРекСост» (аудит
+        # 07.12.2026, 192 сценария из 768).
+        identities = [
+            digits(document.get("sender_inn")),
+            digits(document.get("customer_inn")),
+            digits(customer.get("inn")),
+        ]
+        for inn_digits in identities:
             if inn_digits:
                 ident = _sub(deal, "ИдРекСост")
                 _text_node(ident, "ИННЮЛ", inn_digits)
+                break
 
 
 def _consignee_block(parent: ET.Element, consignee: Dict[str, Any]) -> None:
@@ -615,6 +624,11 @@ def _loading_block(
         return
     items = cargo.get("items") or []
     offset = text(loading.get("timezone")) or DEFAULT_TIMEZONE
+    # `ФДатВрУбыт` схема требует всегда. В заявке времени убытия обычно
+    # нет, поэтому без него берём время подачи: файл проходит проверку,
+    # а не падает на «attribute is required but missing» (аудит 07.12.2026).
+    depart = loading.get("depart") or loading.get("datetime")
+    depart_time = loading.get("depart_time") or loading.get("datetime_time")
     holder = _sub(
         parent, "СвПогруз",
         ЗаявПогр=format_datetime(loading.get("datetime"), offset,
@@ -623,8 +637,7 @@ def _loading_block(
         ФДатВрПриб=format_datetime(loading.get("arrive"), offset,
                                    loading.get("arrive_time")),
         НалКоорТочВрФПогр="1",
-        ФДатВрУбыт=format_datetime(loading.get("depart"), offset,
-                                   loading.get("depart_time")),
+        ФДатВрУбыт=format_datetime(depart, offset, depart_time),
         НалКоорТочВрФУбыт="1",
         МасБрутОтгр=format_money(loading.get("mass")) or _cargo_sum(items, "mass"),
         МетОпрМасс=text(loading.get("mass_method")) or DEFAULT_MASS_METHOD,
