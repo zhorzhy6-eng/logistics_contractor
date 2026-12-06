@@ -36,6 +36,7 @@ from pathlib import Path
 from typing import Any, Dict, List, Optional
 
 from core import data_paths
+from core.etrn.format import clean_ip_name
 
 logger = logging.getLogger("services.etrn.profile")
 
@@ -106,10 +107,28 @@ def profile_from_organization(row: Dict[str, Any]) -> Dict[str, Any]:
     не структурирован, но и ``АдрИнф`` схема принимает. Структуру
     (индекс, код региона) можно добавить в профиле — она переживёт
     обновление из справочника.
+
+    У индивидуального предпринимателя поля руководителя в карточке часто
+    пустые: подписывает он сам, а ФИО лежит в наименовании («Индивидуальный
+    предприниматель Хейгетян Елена Валентиновна»). Подставляем его — иначе
+    в титуле ИП остался бы подписант от предыдущей организации.
     """
     row = row or {}
+    full_name = _clean(row.get("full_name"))
+    entity = _clean(row.get("entity_type")).upper()
+    is_ip = entity.startswith("ИП") or "предприниматель" in full_name.lower()
+
+    director = _clean(row.get("director_name"))
+    position = _clean(row.get("director_position"))
+    if is_ip:
+        # У ИП подписывает он сам: должности «генеральный директор» у него
+        # не бывает, даже если она ошибочно записана в карточку.
+        if not director:
+            director = clean_ip_name(full_name)
+        position = "Индивидуальный предприниматель"
+
     profile = clean_profile({
-        "full_name": row.get("full_name"),
+        "full_name": full_name,
         "short_name": row.get("short_name"),
         "inn": row.get("inn"),
         "kpp": row.get("kpp"),
@@ -117,8 +136,8 @@ def profile_from_organization(row: Dict[str, Any]) -> Dict[str, Any]:
         "entity_type": row.get("entity_type"),
         "phone": row.get("phone"),
         "email": row.get("email"),
-        "director_name": row.get("director_name"),
-        "director_position": row.get("director_position"),
+        "director_name": director,
+        "director_position": position,
         "organization_inn": row.get("inn"),
     })
     legal = _clean(row.get("legal_address")) or _clean(row.get("actual_address"))

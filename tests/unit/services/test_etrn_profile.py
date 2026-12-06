@@ -73,6 +73,35 @@ def test_profile_from_organization_sets_inn_key():
     assert profile_from_organization(OOO)["organization_inn"] == "9709112631"
 
 
+def test_ip_gets_fio_from_name_when_director_empty():
+    """У ИП поля руководителя пустые: подписывает он сам."""
+    row = dict(IP)
+    row["director_name"] = ""
+    row["director_position"] = ""
+
+    profile = profile_from_organization(row)
+
+    assert profile["director_name"] == "Хейгетян Артур Ашотович"
+    assert profile["director_position"] == "Индивидуальный предприниматель"
+
+
+def test_ip_position_is_never_director():
+    """«Генеральный директор» у ИП в карточке — ошибка, титул её не повторяет."""
+    row = dict(IP, director_position="Генеральный директор")
+
+    profile = profile_from_organization(row)
+
+    assert profile["director_position"] == "Индивидуальный предприниматель"
+    assert profile["director_name"] == "Хейгетян Артур Ашотович"
+
+
+def test_ooo_keeps_card_signatory():
+    profile = profile_from_organization(OOO)
+
+    assert profile["director_name"] == "Ахмедов Тимур Артурович"
+    assert profile["director_position"] == "Генеральный директор"
+
+
 def test_profile_from_organization_accepts_empty():
     profile = profile_from_organization({})
     assert profile == {}

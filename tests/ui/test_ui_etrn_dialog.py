@@ -260,15 +260,43 @@ def test_switch_between_two_organizations(dialog):
     assert second["name"].startswith("ИП Хейгетян")
 
 
-def test_organization_choice_fills_signer(dialog):
-    dialog.signer_fio.setText("")
-    dialog.signer_position.setText("")
+def test_switch_updates_signer(dialog):
+    """
+    Смена организации меняет подписанта (баг 06.12.2026).
+
+    Было: выбрали ИП, а в поле остался директор ООО — подписант
+    обновлялся только когда поле пустое.
+    """
+    dialog.org_combo.setCurrentIndex(_combo_index(dialog, "9709112631"))
+    dialog._on_organization_selected()
+    assert dialog.signer_fio.text() == "Ахмедов Тимур Артурович"
+    assert dialog.signer_position.text() == "Генеральный директор"
 
     dialog.org_combo.setCurrentIndex(_combo_index(dialog, "616610295207"))
     dialog._on_organization_selected()
 
     assert dialog.signer_fio.text() == "Хейгетян Елена Валентиновна"
     assert dialog.signer_position.text() == "Индивидуальный предприниматель"
+
+
+def test_organization_choice_fills_signer(dialog):
+    dialog.org_combo.setCurrentIndex(_combo_index(dialog, "616610295207"))
+    dialog._on_organization_selected()
+
+    assert dialog.signer_fio.text() == "Хейгетян Елена Валентиновна"
+    assert dialog.signer_position.text() == "Индивидуальный предприниматель"
+
+
+def test_switching_back_restores_ooo_signer(dialog):
+    """Обратное переключение тоже ставит своего подписанта."""
+    dialog.org_combo.setCurrentIndex(_combo_index(dialog, "616610295207"))
+    dialog._on_organization_selected()
+
+    dialog.org_combo.setCurrentIndex(_combo_index(dialog, "9709112631"))
+    dialog._on_organization_selected()
+
+    assert dialog.signer_fio.text() == "Ахмедов Тимур Артурович"
+    assert dialog.signer_position.text() == "Генеральный директор"
 
 
 def test_add_organization_item_opens_profile(dialog, monkeypatch):

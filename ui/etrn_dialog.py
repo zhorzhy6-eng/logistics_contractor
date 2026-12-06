@@ -636,12 +636,14 @@ class EtrnDialog(QDialog):
             return
         self.profile = dict(self.saved_profiles.get(inn) or {})
         self.org_label.setText(self._organization_summary())
-        if not self.signer_fio.text().strip():
-            self.signer_fio.setText(str(self.profile.get("director_name", "")))
-        if not self.signer_position.text().strip():
-            self.signer_position.setText(
-                str(self.profile.get("director_position", ""))
-            )
+        # Подписант привязан к организации: у ООО подписывает директор, у ИП —
+        # сам предприниматель. Поле обновляется ВСЕГДА, иначе при переключении
+        # остаётся подписант предыдущего юрлица (баг 06.12.2026: выбрали ИП,
+        # а в подписи остался директор ООО).
+        self.signer_fio.setText(str(self.profile.get("director_name", "")))
+        self.signer_position.setText(
+            str(self.profile.get("director_position", ""))
+        )
 
     def _on_edit_profile(self) -> None:
         """
@@ -664,12 +666,12 @@ class EtrnDialog(QDialog):
             self._fill_organization_combo()
             self._select_saved_organization()
             self.org_label.setText(self._organization_summary())
-            if not self.signer_fio.text().strip():
-                self.signer_fio.setText(str(self.profile.get("director_name", "")))
-            if not self.signer_position.text().strip():
-                self.signer_position.setText(
-                    str(self.profile.get("director_position", ""))
-                )
+            # Подписант из профиля: его вводят здесь же, и он относится к
+            # выбранной организации, а не к предыдущей.
+            self.signer_fio.setText(str(self.profile.get("director_name", "")))
+            self.signer_position.setText(
+                str(self.profile.get("director_position", ""))
+            )
 
     def showEvent(self, event) -> None:
         """
