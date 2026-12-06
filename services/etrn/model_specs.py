@@ -302,24 +302,33 @@ def builtin_specs_path() -> str:
     return os.path.join(root, "data", "etrn", "model_specs.csv")
 
 
-def load_builtin_specs() -> int:
+def load_builtin_specs(
+    overwrite_llm: bool = True,
+    overwrite_all: bool = False,
+) -> int:
     """
-    Заполняет справочник встроенными моделями, если их там ещё нет.
+    Заполняет справочник встроенными моделями.
 
     Зачем: без этого оператор открывает накладную, видит «не заполнена
     масса» и должен сам догадаться импортировать CSV. Встроенный справочник
     снимает этот шаг: GAC, Jetour, Aion и типовые ТС уже размечены.
 
-    Уже заполненные записи не перетираются: проверяем, есть ли ключ вида
-    и модели в базе, и только потом пишем.
+    Правила перезаписи:
+      * записи нет — добавляем (`source="builtin"`);
+      * запись есть, но это черновик GigaChat (`source="llm"`) — заменяем:
+        встроенные данные собраны по официальным источникам и точнее;
+      * `manual`, `import`, `builtin` — НЕ трогаем: оператор правил руками.
 
-    :return: сколько моделей добавлено
+    :param overwrite_llm: заменять ли черновики нейросети
+    :param overwrite_all: заменить ВСЁ (кнопка «Вернуть проверенные данные»):
+        нужна, когда черновик когда-то сохранили как ручной и он остался
+    :return: сколько моделей добавлено или исправлено
     """
     path = builtin_specs_path()
     if not os.path.exists(path):
         logger.info("Встроенный справочник моделей не найден")
         return 0
-    added = 0
+    changed = 0
     try:
         with open(path, "r", encoding="utf-8-sig", newline="") as handle:
             for row in csv.DictReader(handle):
@@ -327,16 +336,20 @@ def load_builtin_specs() -> int:
                 model = str(row.get("model") or "").strip()
                 if kind not in KINDS or not model:
                     continue
-                if get_spec(kind, model):
-                    continue
+                if not overwrite_all:
+                    existing = get_spec(kind, model)
+                    if existing:
+                        source = str(existing.get("source") or "").strip()
+                        if not (overwrite_llm and source == "llm"):
+                            continue
                 if save_spec(kind, model, row, source="builtin"):
-                    added += 1
+                    changed += 1
     except OSError as exc:
         logger.warning("Встроенный справочник не прочитан: %s", type(exc).__name__)
         return 0
-    if added:
-        logger.info("Встроенный справочник моделей: добавлено %s", added)
-    return added
+    if changed:
+        logger.info("Встроенный справочник моделей: обновлено %s", changed)
+    return changed
 
 
 __all__ = [

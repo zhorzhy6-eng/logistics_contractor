@@ -108,6 +108,14 @@ class ModelSpecsDialog(QDialog):
         self.btn_export.clicked.connect(self._on_export)
         buttons.addWidget(self.btn_export)
 
+        self.btn_builtin = QPushButton("↺ Вернуть проверенные данные")
+        self.btn_builtin.setToolTip(
+            "Заменить все записи встроенным справочником (GAC, Jetour, "
+            "Aion, типовые тягачи и прицепы). Черновики GigaChat уйдут."
+        )
+        self.btn_builtin.clicked.connect(self._on_restore_builtin)
+        buttons.addWidget(self.btn_builtin)
+
         buttons.addStretch(1)
         self.btn_save = QPushButton("💾 Сохранить")
         self.btn_save.clicked.connect(self._on_save)
@@ -239,6 +247,33 @@ class ModelSpecsDialog(QDialog):
         self.fill_table()
         QMessageBox.information(
             self, "Справочник моделей", f"Сохранено моделей: {saved}."
+        )
+
+    def _on_restore_builtin(self) -> None:
+        """
+        Заменяет записи встроенным справочником.
+
+        Нужна, когда в справочник когда-то попали черновики GigaChat и
+        сохранились как ручные: встроенные данные собраны по официальным
+        источникам, и для типовых моделей их стоит вернуть.
+        """
+        from services.etrn.model_specs import load_builtin_specs
+
+        answer = QMessageBox.question(
+            self, "Проверенные данные",
+            "Заменить ВСЕ записи справочника встроенным набором?\n\n"
+            "Ручные правки будут потеряны: для моделей из встроенного "
+            "справочника вернутся проверенные масса и габариты.",
+            QMessageBox.Yes | QMessageBox.No, QMessageBox.No,
+        )
+        if answer != QMessageBox.Yes:
+            return
+        changed = load_builtin_specs(overwrite_all=True)
+        self.fill_table()
+        QMessageBox.information(
+            self, "Проверенные данные",
+            f"Записей обновлено: {changed}."
+            if changed else "Обновлять было нечего.",
         )
 
     def _on_import(self) -> None:

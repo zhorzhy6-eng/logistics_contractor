@@ -17,7 +17,7 @@ import os
 os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 
 import pytest  # noqa: E402
-from PyQt5.QtWidgets import QApplication  # noqa: E402
+from PyQt5.QtWidgets import QApplication, QMessageBox  # noqa: E402
 
 
 @pytest.fixture(scope="module")
@@ -149,6 +149,38 @@ def test_source_column_shows_llm(window, dialogs):
     window.fill_table()
 
     assert window.table.item(0, 2).text() == "llm"
+
+
+def test_restore_builtin_replaces_drafts(window, dialogs, monkeypatch):
+    """Кнопка «Вернуть проверенные данные» заменяет черновики."""
+    from services.etrn.model_specs import get_spec, save_spec
+    from ui import model_specs_dialog as module
+
+    save_spec("cargo", "GS4 GL 4WD", {"mass_kg": "1430"})
+    monkeypatch.setattr(
+        module.QMessageBox, "question",
+        staticmethod(lambda *args, **kwargs: QMessageBox.Yes),
+    )
+
+    window._on_restore_builtin()
+
+    assert get_spec("cargo", "GS4 GL 4WD")["mass_kg"] == "1745"
+    assert dialogs["information"]
+
+
+def test_restore_builtin_cancelled(window, dialogs, monkeypatch):
+    from services.etrn.model_specs import get_spec, save_spec
+    from ui import model_specs_dialog as module
+
+    save_spec("cargo", "GS4 GL 4WD", {"mass_kg": "1430"})
+    monkeypatch.setattr(
+        module.QMessageBox, "question",
+        staticmethod(lambda *args, **kwargs: QMessageBox.No),
+    )
+
+    window._on_restore_builtin()
+
+    assert get_spec("cargo", "GS4 GL 4WD")["mass_kg"] == "1430"
 
 
 def test_add_models_from_database(window, dialogs, isolated_db):

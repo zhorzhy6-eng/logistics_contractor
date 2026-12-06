@@ -199,3 +199,33 @@ def test_builtin_specs_second_run_adds_nothing(isolated_db):
 
     assert first > 10
     assert second == 0
+
+
+def test_builtin_specs_overwrite_llm_drafts(isolated_db):
+    """
+    Черновик GigaChat уступает встроенным (проверенным) данным.
+
+    На реальной базе GigaChat записал GS4 1430 кг, и встроенный справочник
+    (1745 кг) не мог это исправить — оператор видел неверную массу.
+    """
+    from services.etrn.model_specs import load_builtin_specs
+
+    save_spec("cargo", "GS4 GL 4WD", {"mass_kg": "1430"}, source="llm")
+
+    load_builtin_specs()
+
+    spec = get_spec("cargo", "GS4 GL 4WD")
+    assert spec["mass_kg"] == "1745"
+    assert spec["source"] == "builtin"
+
+
+def test_builtin_specs_overwrite_all(isolated_db):
+    """Кнопка «Вернуть проверенные данные» меняет и «ручные» записи."""
+    from services.etrn.model_specs import load_builtin_specs
+
+    save_spec("cargo", "GS4 GL 4WD", {"mass_kg": "1430"})
+
+    changed = load_builtin_specs(overwrite_all=True)
+
+    assert changed > 10
+    assert get_spec("cargo", "GS4 GL 4WD")["mass_kg"] == "1745"
