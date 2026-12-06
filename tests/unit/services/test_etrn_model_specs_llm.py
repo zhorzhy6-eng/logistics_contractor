@@ -8,6 +8,8 @@
 основание сохраняются — оператор должен видеть, чему верить.
 """
 
+import json
+
 import pytest
 
 from services.etrn.model_specs_llm import (
@@ -34,16 +36,19 @@ GOOD = {
 
 
 class FakeClient:
+    """Подменяет клиент GigaChat: отдаёт заданное сообщение модели."""
+
     def __init__(self, answer=None, error=None):
+        # answer — это СОДЕРЖИМОЕ сообщения (строка), как у complete_chat.
         self.answer = answer
         self.error = error
         self.calls = []
 
-    def recognize_text(self, text, prompt=None):
-        self.calls.append((text, prompt))
+    def complete_chat(self, messages, temperature=None, **kwargs):
+        self.calls.append((messages, temperature))
         if self.error is not None:
             raise self.error
-        return self.answer
+        return {"role": "assistant", "content": self.answer, "tool_calls": []}
 
 
 # ─────────────────────────────────────────────────────────────
@@ -146,16 +151,18 @@ def test_parse_number_with_spaces_and_comma():
 # ─────────────────────────────────────────────────────────────
 
 def test_ask_uses_client_and_prompt():
-    client = FakeClient(GOOD)
+    client = FakeClient(json.dumps(GOOD))
 
     result = ask_model_specs(KIND_CARGO, "GS8IIFL GX Premium", client=client)
 
     assert result["values"]["mass_kg"] == "2020"
-    assert client.calls[0][1] is SPECS_PROMPT
+    messages = client.calls[0][0]
+    assert messages[0]["content"] is SPECS_PROMPT
+    assert "GS8IIFL GX Premium" in messages[1]["content"]
 
 
 def test_ask_empty_model_makes_no_request():
-    client = FakeClient(GOOD)
+    client = FakeClient(json.dumps(GOOD))
 
     assert ask_model_specs(KIND_CARGO, "   ", client=client) is None
     assert client.calls == []
@@ -168,10 +175,25 @@ def test_ask_network_error_raises_unavailable():
         ask_model_specs(KIND_CARGO, "GS8", client=client)
 
 
-def test_ask_no_data_returns_none():
-    client = FakeClient({"mass_kg": None, "confidence": 0.0})
+def test_ask_null_answer_means_no_data():
+    """Честное «null» от модели — это «нет данных», а не сбой сервиса."""
+    client = FakeClient("null")
 
     assert ask_model_specs(KIND_CARGO, "Неизвестная модель", client=client) is None
+
+
+def test_ask_markdown_answer_is_parsed():
+    client = FakeClient("```json\n" + json.dumps(GOOD) + "\n```")
+
+    result = ask_model_specs(KIND_CARGO, "GS8", client=client)
+
+    assert result["values"]["mass_kg"] == "2020"
+
+
+def test_ask_garbage_answer_returns_none():
+    client = FakeClient("Извините, не знаю характеристик этой модели.")
+
+    assert ask_model_specs(KIND_CARGO, "GS8", client=client) is None
 
 
 def test_to_cargo_fields_mapping():

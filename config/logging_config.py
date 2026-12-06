@@ -58,7 +58,12 @@ SMALL_BACKUPS = 3
 # «qt» — сообщения самого Qt (qt.messages, см. core/qt_crash_handler.py):
 # критические сообщения Qt идут перед qFatal(), и без них падение
 # на уровне C++ не оставляет следов в журнале.
-APP_LOGGERS = ("core", "ui", "db", "config", "main", "qt")
+APP_LOGGERS = (
+    "core", "ui", "db", "config", "main", "qt",
+    # Прикладные сценарии и внешние API: без них в app.log не видно, почему
+    # «недоступен» GigaChat или DaData (шаг «диагностика ЭТрН», 06.12.2026).
+    "services", "infrastructure",
+)
 
 #: Резервная папка журналов: %TEMP%\LogisticsContractor_fallback_logs.
 #: Нужна, когда штатная папка логов или сам файл журнала недоступны

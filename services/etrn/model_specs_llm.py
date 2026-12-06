@@ -24,6 +24,7 @@ GigaChat знает заводские характеристики многих
 подменяется.
 """
 
+import json
 import logging
 import re
 from typing import Any, Dict, Optional
@@ -192,6 +193,50 @@ def _mm_to_m(value: Optional[float]) -> Optional[float]:
     return round(value / 1000.0, 3)
 
 
+def _extract_content(response: Any) -> str:
+    """
+    Текст ответа GigaChat.
+
+    ``complete_chat`` отдаёт сообщение модели: словарь с ``content`` (или
+    списком частей). Всё остальное считаем «модель промолчала».
+    """
+    if isinstance(response, str):
+        return response
+    if isinstance(response, dict):
+        content = response.get("content")
+        if isinstance(content, str):
+            return content
+        if isinstance(content, list):
+            parts = [
+                str(part.get("text", ""))
+                for part in content
+                if isinstance(part, dict)
+            ]
+            return "".join(parts)
+    return ""
+
+
+def _parse_json_object(text: str) -> Optional[Dict[str, Any]]:
+    """
+    Терпимо вытаскивает JSON-объект из ответа модели.
+
+    Модель может ответить «null» (честное «не знаю»), обернуть JSON в
+    markdown или добавить пояснение. Строгий парсер распознавания на таком
+    ответе падал и превращал «нет данных» в «сервис недоступен».
+    """
+    clean = str(text or "").strip()
+    if not clean or clean.lower() in ("null", "none", "нет данных"):
+        return None
+    match = re.search(r"\{.*\}", clean, re.S)
+    if not match:
+        return None
+    try:
+        parsed = json.loads(match.group(0))
+    except json.JSONDecodeError:
+        return None
+    return parsed if isinstance(parsed, dict) else None
+
+
 def ask_model_specs(
     kind: str,
     model: str,
@@ -201,10 +246,14 @@ def ask_model_specs(
     """
     Спрашивает GigaChat о характеристиках модели.
 
+    Используется прямой чат (``complete_chat``), а не распознавание
+    документа: там ответ обязан быть объектом с полями, и честное «null»
+    от модели ломало разбор.
+
     :param kind: вид записи (cargo / truck / trailer);
     :param model: название модели, как в заявке;
     :param client: клиент GigaChat (в тестах — подставной объект с
-                   ``recognize_text``);
+                   ``complete_chat``);
     :return: разобранный ответ (см. ``parse_answer``) или None
     :raises SpecsUnavailable: клиент не создан или сервис ответил ошибкой
     """
@@ -218,10 +267,18 @@ def ask_model_specs(
             client = GigaChatClient()
         except Exception as exc:  # noqa: BLE001 — ключ/конфиг
             raise SpecsUnavailable(type(exc).__name__) from exc
+    messages = [
+        {"role": "system", "content": SPECS_PROMPT},
+        {"role": "user", "content": build_request(kind, text)},
+    ]
     try:
-        raw = client.recognize_text(build_request(kind, text), SPECS_PROMPT)
+        response = client.complete_chat(messages, temperature=0.0)
     except Exception as exc:  # noqa: BLE001 — сеть/API
         raise SpecsUnavailable(type(exc).__name__) from exc
+    raw = _parse_json_object(_extract_content(response))
+    if raw is None:
+        logger.info("GigaChat: нет данных по модели (%s)", kind)
+        return None
     result = parse_answer(raw, kind, text)
     logger.info(
         "GigaChat: характеристики модели %s (%s)",
