@@ -546,11 +546,47 @@ class EtrnDialog(QDialog):
         self.customer_label.setWordWrap(True)
         form.addRow("Заказчик:", self.customer_label)
 
+        # Телефон заказчика обязателен в Т1, а в карточке его часто нет
+        # (DaData телефоны не отдаёт). Правится здесь и запоминается —
+        # иначе оператор не понимает, где исправить ошибку проверки.
+        self.customer_phone = QLineEdit(str(customer.get("phone", "")))
+        self.customer_phone.setPlaceholderText("+7 900 000-00-00")
+        customer_row = QHBoxLayout()
+        customer_row.setContentsMargins(0, 0, 0, 0)
+        customer_row.addWidget(self.customer_phone)
+        self.btn_save_customer_phone = QPushButton("💾")
+        self.btn_save_customer_phone.setToolTip(
+            "Сохранить телефон в карточку заказчика (для следующих файлов)"
+        )
+        self.btn_save_customer_phone.setFixedWidth(34)
+        self.btn_save_customer_phone.clicked.connect(self._on_save_customer_phone)
+        customer_row.addWidget(self.btn_save_customer_phone)
+        customer_widget = QWidget()
+        customer_widget.setLayout(customer_row)
+        form.addRow("Телефон заказчика *:", customer_widget)
+
         self.carrier_label = QLabel(
             str(carrier.get("full_name") or carrier.get("short_name") or "—")
         )
         self.carrier_label.setWordWrap(True)
         form.addRow("Перевозчик:", self.carrier_label)
+
+        # Телефон перевозчика — та же история, что у заказчика.
+        self.carrier_phone = QLineEdit(str(carrier.get("phone", "")))
+        self.carrier_phone.setPlaceholderText("+7 900 000-00-00")
+        carrier_row = QHBoxLayout()
+        carrier_row.setContentsMargins(0, 0, 0, 0)
+        carrier_row.addWidget(self.carrier_phone)
+        self.btn_save_carrier_phone = QPushButton("💾")
+        self.btn_save_carrier_phone.setToolTip(
+            "Сохранить телефон в карточку перевозчика (для следующих файлов)"
+        )
+        self.btn_save_carrier_phone.setFixedWidth(34)
+        self.btn_save_carrier_phone.clicked.connect(self._on_save_carrier_phone)
+        carrier_row.addWidget(self.btn_save_carrier_phone)
+        carrier_widget = QWidget()
+        carrier_widget.setLayout(carrier_row)
+        form.addRow("Телефон перевозчика *:", carrier_widget)
 
         unloading = (self.contract.unloadings or [{}])[0]
         record = self._record(str(unloading.get("address", "")))
@@ -1272,6 +1308,53 @@ class EtrnDialog(QDialog):
             )
             self.org_phone.setText(str(self.profile.get("phone", "")))
 
+    def _on_save_customer_phone(self) -> None:
+        """Кнопка «💾» у заказчика: телефон в карточку организации."""
+        self._save_party_phone("customer", self.customer_phone, "заказчика")
+
+    def _on_save_carrier_phone(self) -> None:
+        """Кнопка «💾» у перевозчика: телефон в карточку организации."""
+        self._save_party_phone("carrier", self.carrier_phone, "перевозчика")
+
+    def _save_party_phone(self, key: str, widget: QLineEdit, label: str) -> None:
+        """
+        Сохраняет телефон в карточку заказчика или перевозчика.
+
+        В Т1 телефон обязателен у каждой стороны, а в справочнике его часто
+        нет. Кнопка нужна, чтобы ввести номер здесь и не искать карточку.
+        """
+        from db.database import load_organization, update_organization
+
+        phone = widget.text().strip()
+        if not phone:
+            QMessageBox.warning(self, "Телефон", f"Впишите номер телефона {label}.")
+            return
+        is_carrier = key == "carrier"
+        party = (self.contract.carrier if is_carrier else self.contract.customer) or {}
+        org_id = party.get("id")
+        if not org_id:
+            QMessageBox.warning(
+                self, "Телефон",
+                f"Карточка {label} не найдена в справочнике — сохранить некуда.",
+            )
+            return
+        org = load_organization(int(org_id), is_carrier=is_carrier)
+        if not org:
+            QMessageBox.warning(
+                self, "Телефон",
+                f"Карточка {label} не найдена в справочнике — сохранить некуда.",
+            )
+            return
+        org["phone"] = phone
+        if update_organization(int(org_id), org, is_carrier=is_carrier):
+            QMessageBox.information(
+                self, "Телефон", f"Телефон {label} сохранён в справочник."
+            )
+        else:
+            QMessageBox.warning(
+                self, "Телефон", f"Не удалось сохранить телефон {label}."
+            )
+
     def _on_save_phone(self) -> None:
         """
         Кнопка «💾»: сохраняет телефон в профиль организации сразу.
@@ -1373,6 +1456,10 @@ class EtrnDialog(QDialog):
             "order_extra": self.order_extra.text().strip(),
             "signer_fio": self.signer_fio.text().strip(),
             "signer_position": self.signer_position.text().strip(),
+            # Телефоны сторон: в Т1 они обязательны, а в карточках их
+            # часто нет — введённое в окне главнее карточки.
+            "customer_phone": self.customer_phone.text().strip(),
+            "carrier_phone": self.carrier_phone.text().strip(),
             "consignee_name": self.consignee_name.text().strip(),
             "consignee_inn": self.consignee_inn.text().strip(),
             "consignee_kpp": self.consignee_kpp.text().strip(),

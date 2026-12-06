@@ -375,6 +375,19 @@ def test_empty_customer_address_is_not_emitted():
     assert root.find("Документ/СодИнфГО/СвЗак/РекИдентЗак/Адрес") is None
 
 
+def test_cargo_mass_problem_names_model():
+    """В сообщении о массе — модель позиции, а не только номер строки."""
+    data = sample()
+    data["cargo"]["items"][0]["mass"] = ""
+
+    problems = validate(data)
+
+    assert any(
+        "не заполнена масса брутто" in problem and "JETOUR" in problem
+        for problem in problems
+    )
+
+
 def test_plate_with_spaces_is_normalized():
     """«Н 658 РВ 790» — 12 символов, схема принимает не больше 9."""
     data = sample()

@@ -290,12 +290,15 @@ def validate(data: Dict[str, Any]) -> List[str]:
     if not items:
         problems.append("груз: нет ни одной позиции (перевозимых автомобилей)")
     for index, item in enumerate(items, start=1):
+        # В сообщении — модель позиции: в таблице строк несколько, и «позиция
+        # 2» без названия не говорит оператору, какую машину править.
+        label = text(item.get("name")) or f"позиция {index}"
         if not text(item.get("name")):
             problems.append(f"груз, позиция {index}: не заполнено наименование")
         if not digits(item.get("places")):
             problems.append(f"груз, позиция {index}: не заполнено количество мест")
         if not format_money(item.get("mass")):
-            problems.append(f"груз, позиция {index}: не заполнена масса брутто")
+            problems.append(f"груз, {label}: не заполнена масса брутто")
 
     loading = data.get("loading") or {}
     if not format_date(loading.get("datetime")):

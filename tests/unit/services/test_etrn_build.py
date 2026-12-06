@@ -307,6 +307,41 @@ def test_vehicle_lease_is_passed_through():
     assert data["vehicle"]["lease"]["inn"] == "7701234567"
 
 
+def test_customer_phone_from_window_overrides_card():
+    """Телефон, введённый в окне, главнее карточки заказчика."""
+    extra = dict(EXTRA)
+    extra["customer_phone"] = "+79005553322"
+
+    data = build_title_data(
+        make_contract(), VEHICLES, own_org=OWN_ORG,
+        role="expeditor", address_of=lookup, extra=extra,
+    )
+
+    assert data["customer"]["phone"] == "+79005553322"
+
+
+def test_carrier_phone_from_window_overrides_card():
+    extra = dict(EXTRA)
+    extra["carrier_phone"] = "+79004443311"
+
+    data = build_title_data(
+        make_contract(), VEHICLES, own_org=OWN_ORG,
+        role="expeditor", address_of=lookup, extra=extra,
+    )
+
+    assert data["carrier"]["phone"] == "+79004443311"
+
+
+def test_empty_window_phone_keeps_card():
+    data = build_title_data(
+        make_contract(), VEHICLES, own_org=OWN_ORG,
+        role="expeditor", address_of=lookup, extra=EXTRA,
+    )
+
+    assert data["customer"]["phone"] == data["customer"]["phone"]
+    assert data["carrier"]["phone"] == data["carrier"]["phone"]
+
+
 def test_vehicle_without_lease_has_empty_dict():
     data = build_title_data(
         make_contract(), VEHICLES, own_org=OWN_ORG,

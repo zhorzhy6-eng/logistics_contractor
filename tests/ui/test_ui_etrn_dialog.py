@@ -795,6 +795,56 @@ def test_loading_time_from_window(dialog):
 
 
 # ─────────────────────────────────────────────────────────────
+# Телефоны заказчика и перевозчика
+# ─────────────────────────────────────────────────────────────
+
+def test_party_phones_prefilled(dialog):
+    assert dialog.customer_phone.text() == "+79007654321"
+    assert dialog.carrier_phone.text() == "+79372044463"
+
+
+def test_party_phones_reach_title(dialog):
+    dialog.customer_phone.setText("+7 900 111-22-33")
+
+    data = dialog.collect_data()
+
+    assert data["customer"]["phone"] == "+7 900 111-22-33"
+
+
+def test_party_phone_saved_to_card(dialog, quiet, monkeypatch):
+    from db import database
+
+    saved = []
+    monkeypatch.setattr(
+        database, "load_organization",
+        lambda org_id, is_carrier=False: {"id": org_id, "phone": ""},
+    )
+    monkeypatch.setattr(
+        database, "update_organization",
+        lambda org_id, org, is_carrier=False:
+            saved.append((org_id, org.get("phone"), is_carrier)) or True,
+    )
+    dialog.contract.customer = dict(dialog.contract.customer, id=42)
+    dialog.customer_phone.setText("+7 900 111-22-33")
+
+    dialog._on_save_customer_phone()
+
+    assert saved and saved[0][0] == 42
+    assert saved[0][1] == "+7 900 111-22-33"
+    assert saved[0][2] is False
+
+
+def test_party_phone_without_card_warns(dialog, quiet):
+    dialog.contract.customer = dict(dialog.contract.customer)
+    dialog.contract.customer.pop("id", None)
+    dialog.customer_phone.setText("+7 900 111-22-33")
+
+    dialog._on_save_customer_phone()
+
+    assert quiet, "без карточки сохранять некуда"
+
+
+# ─────────────────────────────────────────────────────────────
 # Грузополучатель: ИНН из DaData, телефон и сохранение
 # ─────────────────────────────────────────────────────────────
 
