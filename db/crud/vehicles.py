@@ -164,7 +164,31 @@ def load_contract_vehicles(contract_id: int) -> List[Dict[str, Any]]:
         conn.close()
 
 
+def list_vehicle_models(limit: int = 500) -> List[str]:
+    """
+    Уникальные модели перевозимых машин (по частоте, затем по алфавиту).
+
+    Нужны справочнику моделей: чтобы заполнить массу и габариты, сначала
+    надо увидеть, какие модели вообще встречаются. Комплектацию не
+    отбрасываем — нормализация живёт в сервисе моделей.
+    """
+    conn = get_connection()
+    try:
+        cursor = conn.cursor()
+        cursor.execute(
+            "SELECT TRIM(brand_model) AS model, COUNT(*) AS times FROM vehicles "
+            "WHERE COALESCE(TRIM(brand_model), '') <> '' "
+            "GROUP BY TRIM(brand_model) "
+            "ORDER BY times DESC, model COLLATE NOCASE LIMIT ?",
+            (int(limit),),
+        )
+        return [str(row[0]).strip() for row in cursor.fetchall() if str(row[0]).strip()]
+    finally:
+        conn.close()
+
+
 __all__ = [
+    "list_vehicle_models",
     "load_contract_vehicles",
     "load_driver_vehicle",
     "save_driver_vehicle",

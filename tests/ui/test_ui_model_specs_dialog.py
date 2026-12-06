@@ -139,3 +139,42 @@ def test_import_cancelled(window, dialogs, monkeypatch):
     window._on_import()
 
     assert not dialogs["information"], "отмена — без сообщений"
+
+
+def test_add_models_from_database(window, dialogs, isolated_db):
+    """Кнопка «Модели из базы» подтягивает модели из сохранённых договоров."""
+    from db.crud.vehicles import save_vehicles
+
+    save_vehicles([
+        {"brand_model": "GS8IIFL GX Premium", "vin": "A1"},
+        {"brand_model": "JETOUR X70PLUS", "vin": "A2"},
+        {"brand_model": "GS8IIFL GX Premium", "vin": "A3"},
+    ])
+
+    window._on_add_from_db()
+
+    titles = [
+        window.table.item(row, 1).text()
+        for row in range(window.table.rowCount())
+    ]
+    assert titles == ["GS8IIFL GX Premium", "JETOUR X70PLUS"]
+    assert dialogs["information"]
+
+
+def test_add_models_from_database_twice(window, dialogs, isolated_db):
+    """Повторное нажатие не дублирует строки."""
+    from db.crud.vehicles import save_vehicles
+
+    save_vehicles([{"brand_model": "GS8", "vin": "A1"}])
+
+    window._on_add_from_db()
+    window._on_add_from_db()
+
+    assert window.table.rowCount() == 1
+
+
+def test_add_models_from_database_empty(window, dialogs, isolated_db):
+    window._on_add_from_db()
+
+    assert window.table.rowCount() == 0
+    assert dialogs["information"], "пустая база — сообщение"

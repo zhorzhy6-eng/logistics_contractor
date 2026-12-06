@@ -27,6 +27,7 @@ from PyQt5.QtWidgets import (
     QMessageBox, QPushButton, QTableWidget, QTableWidgetItem, QVBoxLayout,
 )
 
+from db.crud.vehicles import list_vehicle_models
 from services.etrn.model_specs import (
     KIND_CARGO,
     KIND_TRAILER,
@@ -89,6 +90,14 @@ class ModelSpecsDialog(QDialog):
         self.btn_add = QPushButton("➕ Добавить строку")
         self.btn_add.clicked.connect(self._on_add)
         buttons.addWidget(self.btn_add)
+
+        self.btn_from_db = QPushButton("📋 Модели из базы")
+        self.btn_from_db.setToolTip(
+            "Добавить в таблицу все модели перевозимых машин из сохранённых "
+            "договоров — останется вписать массу и габариты"
+        )
+        self.btn_from_db.clicked.connect(self._on_add_from_db)
+        buttons.addWidget(self.btn_from_db)
 
         self.btn_import = QPushButton("📥 Импорт CSV")
         self.btn_import.clicked.connect(self._on_import)
@@ -164,6 +173,48 @@ class ModelSpecsDialog(QDialog):
     def _on_add(self) -> None:
         self._append_row({})
         self.table.scrollToBottom()
+
+    def _on_add_from_db(self) -> None:
+        """
+        Добавляет в таблицу модели перевозимых машин из сохранённых договоров.
+
+        Пустые значения оператор заполнит сам — смысл в том, чтобы не
+        выписывать модели вручную: в базе их несколько десятков.
+        """
+        try:
+            models = list_vehicle_models()
+        except Exception as exc:  # noqa: BLE001 — окно не должно падать
+            logger.warning("Модели из базы: %s", type(exc).__name__)
+            models = []
+        if not models:
+            QMessageBox.information(
+                self, "Справочник моделей",
+                "В сохранённых договорах нет моделей машин.",
+            )
+            return
+        existing = {
+            str(row.get("title") or "").strip()
+            for row in self.rows()
+        }
+        added = 0
+        for model in models:
+            if model in existing:
+                continue
+            self._append_row({"kind": KIND_CARGO, "title": model})
+            existing.add(model)
+            added += 1
+        if not added:
+            QMessageBox.information(
+                self, "Справочник моделей",
+                "Все модели из базы уже есть в таблице.",
+            )
+            return
+        logger.info("Моделей из базы добавлено: %s", added)
+        QMessageBox.information(
+            self, "Справочник моделей",
+            f"Добавлено моделей: {added}. Впишите массу и габариты и нажмите "
+            "«Сохранить».",
+        )
 
     def _on_save(self) -> None:
         saved = 0

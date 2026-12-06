@@ -122,3 +122,19 @@ def test_import_rows(isolated_db):
 
 def test_import_rows_empty(isolated_db):
     assert import_rows([]) == (0, 0)
+
+
+def test_list_vehicle_models_by_frequency(isolated_db):
+    """Модели из договоров: частые сверху, дубли схлопнуты."""
+    from db.crud.vehicles import list_vehicle_models, save_vehicles
+
+    save_vehicles([
+        {"brand_model": "GS8IIFL GX Premium", "vin": "A1"},
+        {"brand_model": "JETOUR X70PLUS", "vin": "A2"},
+        {"brand_model": "GS8IIFL GX Premium", "vin": "A3"},
+        {"brand_model": "  ", "vin": "A4"},
+    ])
+
+    models = list_vehicle_models()
+
+    assert models == ["GS8IIFL GX Premium", "JETOUR X70PLUS"]
