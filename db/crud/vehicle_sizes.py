@@ -29,7 +29,7 @@ from db.connection import get_connection
 logger = logging.getLogger("db.crud.vehicle_sizes")
 
 #: Поля габаритов, которые хранятся и переносятся в титул.
-SIZE_FIELDS = ("length", "width", "height", "volume")
+SIZE_FIELDS = ("length", "width", "height", "volume", "mass")
 
 
 def get_vehicle_sizes(vins: Iterable[str]) -> Dict[str, Dict[str, str]]:
@@ -47,7 +47,7 @@ def get_vehicle_sizes(vins: Iterable[str]) -> Dict[str, Dict[str, str]]:
     try:
         cursor = conn.cursor()
         cursor.execute(
-            f"SELECT vin, length, width, height, volume FROM vehicle_sizes "
+            f"SELECT vin, length, width, height, volume, mass FROM vehicle_sizes "
             f"WHERE UPPER(vin) IN ({placeholders})",
             clean,
         )

@@ -152,6 +152,8 @@ def dialog(monkeypatch, qt_app, tmp_path):
     monkeypatch.setattr(module, "save_terminal", lambda data: 1)
     monkeypatch.setattr(module, "get_vehicle_sizes", lambda vins: {})
     monkeypatch.setattr(module, "save_vehicle_sizes", lambda vehicles: 0)
+    monkeypatch.setattr(module, "get_vehicle_tech", lambda plates: {})
+    monkeypatch.setattr(module, "save_vehicle_tech", lambda items: 0)
 
     window = module.EtrnDialog(
         make_contract(), VEHICLES,
@@ -316,6 +318,91 @@ def test_vehicle_capacity_from_fields(dialog):
     data = dialog.collect_data()
     assert data["vehicle"]["capacity"] == "18"
     assert data["vehicle"]["volume"] == "99"
+
+
+# ─────────────────────────────────────────────────────────────
+# Память параметров тягача и прицепа
+# ─────────────────────────────────────────────────────────────
+
+def test_tech_prefilled_from_memory(monkeypatch, qt_app, tmp_path):
+    """Грузоподъёмность и вместимость подставляются по госномеру."""
+    from ui import etrn_dialog as module
+
+    monkeypatch.setattr(module, "load_profile", lambda: dict(PROFILE))
+    monkeypatch.setattr(module, "all_profiles", lambda: {"9709112631": dict(PROFILE)})
+    monkeypatch.setattr(module, "organizations", lambda: [OOO_ROW])
+    monkeypatch.setattr(module, "get_terminals", lambda: [])
+    monkeypatch.setattr(module, "save_terminal", lambda data: 1)
+    monkeypatch.setattr(module, "get_vehicle_sizes", lambda vins: {})
+    monkeypatch.setattr(module, "save_vehicle_sizes", lambda vehicles: 0)
+    monkeypatch.setattr(
+        module, "get_vehicle_tech",
+        lambda plates: {
+            "А123ВС77": {"capacity": "18", "volume": "99", "kind": "truck"},
+            "АВ123477": {"capacity": "20", "volume": "110", "kind": "trailer"},
+        },
+    )
+    monkeypatch.setattr(module, "save_vehicle_tech", lambda items: 0)
+
+    window = module.EtrnDialog(
+        make_contract(), VEHICLES, address_of=lookup, output_dir=str(tmp_path),
+    )
+    try:
+        assert window.vehicle_capacity.text() == "18"
+        assert window.vehicle_volume.text() == "99"
+        assert window.trailer_capacity.text() == "20"
+        assert window.trailer_volume.text() == "110"
+    finally:
+        window.deleteLater()
+
+
+def test_tech_saved_on_generate(dialog, quiet, monkeypatch):
+    from ui import etrn_dialog as module
+
+    saved = []
+    monkeypatch.setattr(
+        module, "save_vehicle_tech", lambda items: saved.append(items) or 1
+    )
+    dialog.vehicle_capacity.setText("18")
+    dialog.vehicle_volume.setText("99")
+    dialog.trailer_capacity.setText("20")
+    dialog.trailer_volume.setText("110")
+
+    dialog._on_generate()
+
+    assert dialog.last_path
+    assert len(saved[0]) == 2
+    plates = {item["plate"] for item in saved[0]}
+    assert plates == {"А123ВС77", "АВ123477"}
+    truck = next(item for item in saved[0] if item["plate"] == "А123ВС77")
+    assert truck["capacity"] == "18"
+    assert truck["kind"] == "truck"
+
+
+def test_mass_from_memory_in_cargo_table(monkeypatch, qt_app, tmp_path):
+    """Масса брутто позиции тоже подставляется из памяти по VIN."""
+    from ui import etrn_dialog as module
+
+    monkeypatch.setattr(module, "load_profile", lambda: dict(PROFILE))
+    monkeypatch.setattr(module, "all_profiles", lambda: {"9709112631": dict(PROFILE)})
+    monkeypatch.setattr(module, "organizations", lambda: [OOO_ROW])
+    monkeypatch.setattr(module, "get_terminals", lambda: [])
+    monkeypatch.setattr(module, "save_terminal", lambda data: 1)
+    monkeypatch.setattr(
+        module, "get_vehicle_sizes",
+        lambda vins: {"EC3DLUFD2TC018297": {"mass": "2500"}},
+    )
+    monkeypatch.setattr(module, "save_vehicle_sizes", lambda vehicles: 0)
+    monkeypatch.setattr(module, "get_vehicle_tech", lambda plates: {})
+    monkeypatch.setattr(module, "save_vehicle_tech", lambda items: 0)
+
+    window = module.EtrnDialog(
+        make_contract(), VEHICLES, address_of=lookup, output_dir=str(tmp_path),
+    )
+    try:
+        assert window.cargo_table.item(0, 2).text() == "2500"
+    finally:
+        window.deleteLater()
 
 
 # ─────────────────────────────────────────────────────────────
@@ -618,6 +705,8 @@ def empty_dialog(monkeypatch, qt_app, tmp_path):
     monkeypatch.setattr(module, "save_terminal", lambda data: 1)
     monkeypatch.setattr(module, "get_vehicle_sizes", lambda vins: {})
     monkeypatch.setattr(module, "save_vehicle_sizes", lambda vehicles: 0)
+    monkeypatch.setattr(module, "get_vehicle_tech", lambda plates: {})
+    monkeypatch.setattr(module, "save_vehicle_tech", lambda items: 0)
 
     window = module.EtrnDialog(
         make_contract(), VEHICLES, address_of=lookup, output_dir=str(tmp_path),

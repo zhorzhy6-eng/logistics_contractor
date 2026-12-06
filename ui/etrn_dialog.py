@@ -44,6 +44,12 @@ from PyQt5.QtWidgets import (
 from core.contracts.paths import OUTPUT_DIR, contract_output_path
 from db.crud.terminals import get_terminals, save_terminal
 from db.crud.vehicle_sizes import get_vehicle_sizes, save_vehicle_sizes
+from db.crud.vehicle_tech import (
+    KIND_TRAILER,
+    KIND_TRUCK,
+    get_vehicle_tech,
+    save_vehicle_tech,
+)
 from core.data.contract_data import ContractData
 from core.etrn.format import DEFAULT_LEASE_DOC, OWNERSHIP_TYPES
 from core.etrn import (
@@ -571,6 +577,67 @@ class EtrnDialog(QDialog):
 
         self._on_ownership_changed()
         self._on_trailer_ownership_changed()
+        self._apply_known_tech()
+
+    # ─────────────────────────────────────────────────────────
+    # Память параметров тягача и прицепа по госномеру
+    # ─────────────────────────────────────────────────────────
+
+    @staticmethod
+    def _normalize_plate(value: Any) -> str:
+        """Госномер без пробелов и в верхнем регистре."""
+        return "".join(str(value or "").split()).upper()
+
+    def _truck_plate(self) -> str:
+        return self._normalize_plate((self.contract.tractor or {}).get("plate_number"))
+
+    def _trailer_plate(self) -> str:
+        return self._normalize_plate((self.contract.trailer or {}).get("plate_number"))
+
+    def _apply_known_tech(self) -> None:
+        """
+        Подставляет запомненные грузоподъёмность и вместимость ТС.
+
+        В заявке их нет, а схема ЭТрН требует у тягача И прицепа. Номер
+        машины повторяется — значит достаточно ввести один раз. Заполненные
+        вручную значения не перетираются.
+        """
+        truck_plate = self._truck_plate()
+        trailer_plate = self._trailer_plate()
+        try:
+            known = get_vehicle_tech([truck_plate, trailer_plate])
+        except Exception as exc:  # noqa: BLE001 — окно не должно падать
+            logger.warning("Параметры ТС: %s", type(exc).__name__)
+            return
+        truck = known.get(truck_plate) or {}
+        trailer = known.get(trailer_plate) or {}
+        for widget, value in (
+            (self.vehicle_capacity, truck.get("capacity")),
+            (self.vehicle_volume, truck.get("volume")),
+            (self.trailer_capacity, trailer.get("capacity")),
+            (self.trailer_volume, trailer.get("volume")),
+        ):
+            if value and not widget.text().strip():
+                widget.setText(str(value))
+
+    def _save_known_tech(self) -> None:
+        """Запоминает параметры ТС по госномерам для следующих рейсов."""
+        items = []
+        for plate, kind, capacity, volume in (
+            (self._truck_plate(), KIND_TRUCK,
+             self.vehicle_capacity.text(), self.vehicle_volume.text()),
+            (self._trailer_plate(), KIND_TRAILER,
+             self.trailer_capacity.text(), self.trailer_volume.text()),
+        ):
+            if plate:
+                items.append({
+                    "plate": plate, "kind": kind,
+                    "capacity": capacity.strip(), "volume": volume.strip(),
+                })
+        try:
+            save_vehicle_tech(items)
+        except Exception as exc:  # noqa: BLE001
+            logger.warning("Параметры ТС не запомнены: %s", type(exc).__name__)
 
     def _ownership_document_widgets(self, prefix: str) -> List[QWidget]:
         """Поля документа-основания для тягача или прицепа."""
@@ -693,7 +760,9 @@ class EtrnDialog(QDialog):
             values = {
                 "vin": str(vehicle.get("vin", "")),
                 "brand_model": str(vehicle.get("brand_model", "")),
-                "mass": str(vehicle.get("mass", "")),
+                # Массу брутто помним по VIN: в заявке её нет, а в титуле
+                # она обязательна у каждой позиции груза.
+                "mass": str(vehicle.get("mass") or known.get("mass") or ""),
             }
             for field in ("length", "width", "height", "volume"):
                 values[field] = str(
@@ -1024,6 +1093,8 @@ class EtrnDialog(QDialog):
             save_vehicle_sizes(self._cargo_vehicles())
         except Exception as exc:  # noqa: BLE001
             logger.warning("Габариты машин не запомнены: %s", type(exc).__name__)
+        # Параметры тягача/прицепа — по госномеру: в следующий раз подставятся.
+        self._save_known_tech()
         logger.info("Сформирован XML ЭТрН (%s байт)", len(payload))
         QMessageBox.information(
             self, "Файл готов",

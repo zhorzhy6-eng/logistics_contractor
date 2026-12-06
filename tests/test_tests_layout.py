@@ -170,7 +170,7 @@ REQUIRED_GROUPS = {
 #: данных титула, проверка и запись файла).
 #: 06.12.2026, шаг «справочник терминалов»: integration 34 → 35
 #: (`test_db_terminals.py` — склад один раз, повторное сохранение, поиск).
-EXPECTED_FILES = {"unit": 100, "integration": 37, "ui": 86}
+EXPECTED_FILES = {"unit": 100, "integration": 38, "ui": 86}
 
 #: Файлы, которым положено остаться в корне tests/.
 ROOT_KEEP = {"conftest.py", "test_tests_layout.py"}

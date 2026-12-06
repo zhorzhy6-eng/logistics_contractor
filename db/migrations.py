@@ -66,6 +66,8 @@ def _needs_migration(cursor: sqlite3.Cursor) -> bool:
         ("vehicle_sizes", "vin"),
         # ИНН водителя (шаг «ИНН водителя из ФНС», 06.12.2026).
         ("drivers", "inn"),
+        # Технические параметры ТС по госномеру (шаг «память ТС», 06.12.2026).
+        ("vehicle_tech", "plate"),
         # Наименование салона в точке маршрута (ШАГ FIX-6, часть F):
         # перед этой миграцией тоже делается резервная копия базы.
         ("contract_points", "name"),
@@ -381,6 +383,24 @@ def run(
             logger.warning(f"Не удалось проставить is_deleted = 0 в {table}: {e}")
 
     schema.create_indexes(cursor)
+
+    # ── Колонки, добавленные шагами 06.12.2026 ──
+    # CREATE TABLE IF NOT EXISTS не трогает уже существующую таблицу, поэтому
+    # новые колонки появляются только через ALTER. Без этого у оператора
+    # ИНН водителя и масса позиции просто не сохранялись бы.
+    if not _column_exists(cursor, "drivers", "inn"):
+        try:
+            cursor.execute("ALTER TABLE drivers ADD COLUMN inn TEXT")
+            logger.info("Добавлена колонка drivers.inn")
+        except Exception as e:
+            logger.warning(f"Не удалось добавить drivers.inn: {e}")
+
+    if not _column_exists(cursor, "vehicle_sizes", "mass"):
+        try:
+            cursor.execute("ALTER TABLE vehicle_sizes ADD COLUMN mass TEXT")
+            logger.info("Добавлена колонка vehicle_sizes.mass")
+        except Exception as e:
+            logger.warning(f"Не удалось добавить vehicle_sizes.mass: {e}")
 
     conn.commit()
 

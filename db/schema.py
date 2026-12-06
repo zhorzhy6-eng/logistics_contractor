@@ -318,13 +318,30 @@ def create_all(conn: sqlite3.Connection) -> None:
     # Габариты перевозимых машин по VIN (шаг «габариты машин», 06.12.2026).
     # Формат ЭТрН ждёт длину/ширину/высоту и объём у позиции груза; вводить
     # их заново каждый рейс незачем — машина приходит тем же VIN.
-    # VIN — ключ: у одной машины габариты не меняются.
+    # VIN — ключ: у одной машины габариты не меняются. mass добавлена шагом
+    # «память ТС» (06.12.2026): масса брутто позиции тоже неизменна.
     cursor.execute("""
         CREATE TABLE IF NOT EXISTS vehicle_sizes (
             vin TEXT PRIMARY KEY,
             length TEXT,
             width TEXT,
             height TEXT,
+            volume TEXT,
+            mass TEXT,
+            updated_at TEXT DEFAULT CURRENT_TIMESTAMP
+        )
+    """)
+
+    # ── vehicle_tech ──
+    # Технические параметры тягача и прицепа по госномеру (шаг «память ТС»,
+    # 06.12.2026). Грузоподъёмность и вместимость схема ЭТрН требует у обоих,
+    # а в заявке их нет. Номер машины один и тот же из рейса в рейс —
+    # запоминаем один раз.
+    cursor.execute("""
+        CREATE TABLE IF NOT EXISTS vehicle_tech (
+            plate TEXT PRIMARY KEY,
+            kind TEXT,
+            capacity TEXT,
             volume TEXT,
             updated_at TEXT DEFAULT CURRENT_TIMESTAMP
         )
