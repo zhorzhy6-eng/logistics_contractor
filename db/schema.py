@@ -313,6 +313,22 @@ def create_all(conn: sqlite3.Connection) -> None:
         )
     """)
 
+    # ── vehicle_sizes ──
+    # Габариты перевозимых машин по VIN (шаг «габариты машин», 06.12.2026).
+    # Формат ЭТрН ждёт длину/ширину/высоту и объём у позиции груза; вводить
+    # их заново каждый рейс незачем — машина приходит тем же VIN.
+    # VIN — ключ: у одной машины габариты не меняются.
+    cursor.execute("""
+        CREATE TABLE IF NOT EXISTS vehicle_sizes (
+            vin TEXT PRIMARY KEY,
+            length TEXT,
+            width TEXT,
+            height TEXT,
+            volume TEXT,
+            updated_at TEXT DEFAULT CURRENT_TIMESTAMP
+        )
+    """)
+
     # ── terminals ──
     # Справочник складов погрузки (шаг «справочник терминалов», 06.12.2026).
     # В образцах ЭТрН владелец места погрузки указан в 21 случае из 22, и

@@ -43,6 +43,7 @@ from PyQt5.QtWidgets import (
 
 from core.contracts.paths import OUTPUT_DIR, contract_output_path
 from db.crud.terminals import get_terminals, save_terminal
+from db.crud.vehicle_sizes import get_vehicle_sizes, save_vehicle_sizes
 from core.data.contract_data import ContractData
 from core.etrn.format import DEFAULT_LEASE_DOC, OWNERSHIP_TYPES
 from core.etrn import (
@@ -78,7 +79,23 @@ ADD_ORGANIZATION = "__add__"
 OWNERSHIP_WITH_DOC = ("3", "4", "5")
 
 #: Колонки таблицы груза.
-CARGO_COLUMNS = ("VIN", "Марка / модель", "Масса, кг")
+#: Колонки таблицы груза. Габариты и объём — из формата ЭТрН
+#: (``Габар`` и ``@Объем``): у половины позиций в образцах они заполнены.
+CARGO_COLUMNS = (
+    "VIN", "Марка / модель", "Масса, кг",
+    "Длина, м", "Ширина, м", "Высота, м", "Объём, м³",
+)
+
+#: Номер колонки таблицы груза по полю.
+CARGO_FIELD_COLUMNS = {
+    "vin": 0,
+    "brand_model": 1,
+    "mass": 2,
+    "length": 3,
+    "width": 4,
+    "height": 5,
+    "volume": 6,
+}
 
 
 def long_path(path: str) -> str:
@@ -658,16 +675,34 @@ class EtrnDialog(QDialog):
         self.cargo_table.setHorizontalHeaderLabels(list(CARGO_COLUMNS))
         self.cargo_table.verticalHeader().setVisible(False)
         self.cargo_table.setMinimumHeight(120)
+        self.cargo_table.setColumnWidth(CARGO_FIELD_COLUMNS["vin"], 170)
+        self.cargo_table.setColumnWidth(CARGO_FIELD_COLUMNS["brand_model"], 160)
+
+        # Габариты машины не меняются от рейса к рейсу — их помнят по VIN.
+        try:
+            known_sizes = get_vehicle_sizes(
+                [str(vehicle.get("vin") or "") for vehicle in self.vehicles]
+            )
+        except Exception as exc:  # noqa: BLE001 — окно не должно падать
+            logger.warning("Габариты машин: %s", type(exc).__name__)
+            known_sizes = {}
+
         for row, vehicle in enumerate(self.vehicles):
-            self.cargo_table.setItem(
-                row, 0, QTableWidgetItem(str(vehicle.get("vin", "")))
-            )
-            self.cargo_table.setItem(
-                row, 1, QTableWidgetItem(str(vehicle.get("brand_model", "")))
-            )
-            self.cargo_table.setItem(
-                row, 2, QTableWidgetItem(str(vehicle.get("mass", "")))
-            )
+            vin_key = str(vehicle.get("vin") or "").strip().upper()
+            known = known_sizes.get(vin_key) or {}
+            values = {
+                "vin": str(vehicle.get("vin", "")),
+                "brand_model": str(vehicle.get("brand_model", "")),
+                "mass": str(vehicle.get("mass", "")),
+            }
+            for field in ("length", "width", "height", "volume"):
+                values[field] = str(
+                    vehicle.get(field) or known.get(field) or ""
+                )
+            for field, column in CARGO_FIELD_COLUMNS.items():
+                self.cargo_table.setItem(
+                    row, column, QTableWidgetItem(values.get(field, ""))
+                )
         form.addRow(self.cargo_table)
 
     def _build_loading_block(self) -> None:
@@ -841,13 +876,15 @@ class EtrnDialog(QDialog):
         self._on_edit_profile()
 
     def _cargo_vehicles(self) -> List[Dict[str, Any]]:
-        """Машины с массой из таблицы (её оператор может поправить)."""
+        """Машины с полями из таблицы: масса, габариты и объём правятся тут."""
         vehicles: List[Dict[str, Any]] = []
         for row, vehicle in enumerate(self.vehicles):
             copy = dict(vehicle)
-            item = self.cargo_table.item(row, 2)
-            if item is not None:
-                copy["mass"] = item.text().strip()
+            for field in ("mass", "length", "width", "height", "volume"):
+                column = CARGO_FIELD_COLUMNS[field]
+                item = self.cargo_table.item(row, column)
+                if item is not None:
+                    copy[field] = item.text().strip()
             vehicles.append(copy)
         return vehicles
 
@@ -981,6 +1018,12 @@ class EtrnDialog(QDialog):
             return
 
         self.last_path = path
+        # Габариты и массу запоминаем по VIN: в следующем рейсе та же машина
+        # подставится уже заполненной. Ошибка памяти файл не отменяет.
+        try:
+            save_vehicle_sizes(self._cargo_vehicles())
+        except Exception as exc:  # noqa: BLE001
+            logger.warning("Габариты машин не запомнены: %s", type(exc).__name__)
         logger.info("Сформирован XML ЭТрН (%s байт)", len(payload))
         QMessageBox.information(
             self, "Файл готов",

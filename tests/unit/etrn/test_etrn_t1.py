@@ -375,6 +375,44 @@ def test_empty_customer_address_is_not_emitted():
     assert root.find("Документ/СодИнфГО/СвЗак/РекИдентЗак/Адрес") is None
 
 
+def test_cargo_dimensions():
+    """Габариты и объём груза: Габар и @Объем в позиции."""
+    data = sample()
+    data["cargo"]["items"][0].update({
+        "length": "4.5", "width": "1.9", "height": "1.6", "volume": "13.7",
+    })
+
+    payload = build_xml(data, moment=MOMENT)
+
+    assert validate_bytes(payload) == []
+    operation = parse(payload).find("Документ/СодИнфГО/СвГруз/ОпГруз")
+    assert operation.get("Объем") == "13.70"
+    dimensions = operation.find("Габар")
+    assert dimensions is not None
+    assert dimensions.get("ДлЗнач") == "4.50"
+    assert dimensions.get("ШирЗнач") == "1.90"
+    assert dimensions.get("ВысЗнач") == "1.60"
+
+
+def test_partial_dimensions_are_skipped():
+    """Один размер без остальных — блок Габар не пишется (там всё обязательно)."""
+    data = sample()
+    data["cargo"]["items"][0].update({"length": "4.5"})
+
+    payload = build_xml(data, moment=MOMENT)
+
+    assert validate_bytes(payload) == []
+    assert parse(payload).find("Документ/СодИнфГО/СвГруз/ОпГруз/Габар") is None
+
+
+def test_no_dimensions_no_block():
+    root = parse(build_xml(sample(), moment=MOMENT))
+    operation = root.find("Документ/СодИнфГО/СвГруз/ОпГруз")
+
+    assert operation.find("Габар") is None
+    assert operation.get("Объем") is None
+
+
 def test_vehicle_lease_document():
     """Аренда ТС: тип владения 3 и документ-основание в титуле."""
     data = sample()

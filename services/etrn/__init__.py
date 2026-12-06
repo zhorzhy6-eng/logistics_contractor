@@ -164,7 +164,18 @@ def _cargo_items(vehicles: List[Dict[str, Any]]) -> List[Dict[str, Any]]:
         name = " ".join(part for part in (brand, vin) if part)
         if not name:
             continue
-        items.append({"name": name, "places": 1, "mass": _text(vehicle.get("mass"))})
+        items.append({
+            "name": name,
+            "places": 1,
+            "mass": _text(vehicle.get("mass")),
+            # Габариты и объём: формат пишет Габар при крупногабаритном
+            # грузе и объём всегда, если он известен. В образцах Контура
+            # они заполнены у половины позиций.
+            "length": _text(vehicle.get("length")),
+            "width": _text(vehicle.get("width")),
+            "height": _text(vehicle.get("height")),
+            "volume": _text(vehicle.get("volume")),
+        })
     return items
 
 

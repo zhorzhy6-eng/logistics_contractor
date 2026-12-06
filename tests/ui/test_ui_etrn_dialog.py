@@ -150,6 +150,8 @@ def dialog(monkeypatch, qt_app, tmp_path):
     # Справочник складов тоже подменяем: тест не должен читать рабочую базу.
     monkeypatch.setattr(module, "get_terminals", lambda: [dict(TERMINAL_ROW)])
     monkeypatch.setattr(module, "save_terminal", lambda data: 1)
+    monkeypatch.setattr(module, "get_vehicle_sizes", lambda vins: {})
+    monkeypatch.setattr(module, "save_vehicle_sizes", lambda vehicles: 0)
 
     window = module.EtrnDialog(
         make_contract(), VEHICLES,
@@ -198,6 +200,104 @@ def test_mass_edit_is_used(dialog):
 
     data = dialog.collect_data()
     assert data["cargo"]["items"][0]["mass"] == "2650"
+
+
+# ─────────────────────────────────────────────────────────────
+# Габариты машин
+# ─────────────────────────────────────────────────────────────
+
+def test_cargo_table_has_dimension_columns(dialog):
+    from ui.etrn_dialog import CARGO_COLUMNS
+
+    assert len(CARGO_COLUMNS) == 7
+    headers = [dialog.cargo_table.horizontalHeaderItem(i).text()
+               for i in range(dialog.cargo_table.columnCount())]
+    assert "Длина, м" in headers and "Объём, м³" in headers
+
+
+def test_dimensions_from_table_reach_data(dialog):
+    dialog.cargo_table.item(0, 3).setText("4.5")
+    dialog.cargo_table.item(0, 4).setText("1.9")
+    dialog.cargo_table.item(0, 5).setText("1.6")
+    dialog.cargo_table.item(0, 6).setText("13.7")
+
+    item = dialog.collect_data()["cargo"]["items"][0]
+
+    assert item["length"] == "4.5"
+    assert item["width"] == "1.9"
+    assert item["height"] == "1.6"
+    assert item["volume"] == "13.7"
+
+
+def test_known_dimensions_prefill_table(monkeypatch, qt_app, tmp_path):
+    """Габариты, запомненные по VIN, подставляются в новую накладную."""
+    from ui import etrn_dialog as module
+
+    monkeypatch.setattr(module, "load_profile", lambda: dict(PROFILE))
+    monkeypatch.setattr(module, "all_profiles", lambda: {"9709112631": dict(PROFILE)})
+    monkeypatch.setattr(module, "organizations", lambda: [OOO_ROW])
+    monkeypatch.setattr(module, "get_terminals", lambda: [])
+    monkeypatch.setattr(module, "save_terminal", lambda data: 1)
+    monkeypatch.setattr(
+        module, "get_vehicle_sizes",
+        lambda vins: {"EC3DLUFD2TC018297": {
+            "length": "4.5", "width": "1.9", "height": "1.6", "volume": "13.7",
+        }},
+    )
+    monkeypatch.setattr(module, "save_vehicle_sizes", lambda vehicles: 0)
+
+    window = module.EtrnDialog(
+        make_contract(), VEHICLES, address_of=lookup, output_dir=str(tmp_path),
+    )
+    try:
+        assert window.cargo_table.item(0, 3).text() == "4.5"
+        assert window.cargo_table.item(0, 6).text() == "13.7"
+    finally:
+        window.deleteLater()
+
+
+def test_dimensions_saved_on_generate(dialog, quiet, monkeypatch):
+    from ui import etrn_dialog as module
+
+    saved = []
+    monkeypatch.setattr(
+        module, "save_vehicle_sizes", lambda vehicles: saved.append(vehicles) or 1
+    )
+    dialog.vehicle_capacity.setText("18")
+    dialog.vehicle_volume.setText("99")
+    dialog.trailer_capacity.setText("18")
+    dialog.trailer_volume.setText("99")
+    dialog.cargo_table.item(0, 3).setText("4.5")
+    dialog.cargo_table.item(0, 4).setText("1.9")
+    dialog.cargo_table.item(0, 5).setText("1.6")
+
+    dialog._on_generate()
+
+    assert dialog.last_path
+    assert saved and saved[0][0]["vin"] == "EC3DLUFD2TC018297"
+    assert saved[0][0]["length"] == "4.5"
+
+
+def test_dimensions_in_generated_xml(dialog, quiet):
+    """Габариты из таблицы попадают в файл (проверка по схеме внутри)."""
+    dialog.vehicle_capacity.setText("18")
+    dialog.vehicle_volume.setText("99")
+    dialog.trailer_capacity.setText("18")
+    dialog.trailer_volume.setText("99")
+    dialog.cargo_table.item(0, 3).setText("4.5")
+    dialog.cargo_table.item(0, 4).setText("1.9")
+    dialog.cargo_table.item(0, 5).setText("1.6")
+
+    dialog._on_generate()
+
+    from ui.etrn_dialog import long_path
+
+    payload = open(long_path(dialog.last_path), "rb").read()
+    root = ET.fromstring(payload)
+    operation = root.find("Документ/СодИнфГО/СвГруз/ОпГруз")
+    gabar = operation.find("Габар")
+    assert gabar is not None
+    assert gabar.get("ДлЗнач") == "4.50"
 
 
 def test_role_switch_changes_sender_flag(dialog):
@@ -516,6 +616,8 @@ def empty_dialog(monkeypatch, qt_app, tmp_path):
     monkeypatch.setattr(module, "organizations", lambda: [OOO_ROW, IP_ROW])
     monkeypatch.setattr(module, "get_terminals", lambda: [dict(TERMINAL_ROW)])
     monkeypatch.setattr(module, "save_terminal", lambda data: 1)
+    monkeypatch.setattr(module, "get_vehicle_sizes", lambda vins: {})
+    monkeypatch.setattr(module, "save_vehicle_sizes", lambda vehicles: 0)
 
     window = module.EtrnDialog(
         make_contract(), VEHICLES, address_of=lookup, output_dir=str(tmp_path),

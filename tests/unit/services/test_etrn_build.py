@@ -256,6 +256,37 @@ def test_vehicle_params_from_extra():
     assert data["trailer"]["plate"] == "АВ123477"
 
 
+def test_cargo_dimensions_passed_through():
+    """Габариты и объём машины доезжают до позиции груза."""
+    vehicles = [{
+        "vin": "EC3DLUFD2TC018297", "brand_model": "JETOUR DASHING",
+        "mass": "2500", "length": "4.5", "width": "1.9",
+        "height": "1.6", "volume": "13.7",
+    }]
+
+    data = build_title_data(
+        make_contract(), vehicles, own_org=OWN_ORG,
+        role="expeditor", address_of=lookup, extra=EXTRA,
+    )
+    item = data["cargo"]["items"][0]
+
+    assert item["length"] == "4.5"
+    assert item["width"] == "1.9"
+    assert item["height"] == "1.6"
+    assert item["volume"] == "13.7"
+
+
+def test_cargo_without_dimensions_has_empty_strings():
+    data = build_title_data(
+        make_contract(), VEHICLES, own_org=OWN_ORG,
+        role="expeditor", address_of=lookup, extra=EXTRA,
+    )
+    item = data["cargo"]["items"][0]
+
+    assert item["length"] == ""
+    assert item["volume"] == ""
+
+
 def test_vehicle_lease_is_passed_through():
     """Основание аренды из окна доезжает до словаря титула."""
     extra = dict(EXTRA)

@@ -429,7 +429,14 @@ def _consignee_block(parent: ET.Element, consignee: Dict[str, Any]) -> None:
 
 
 def _cargo_block(parent: ET.Element, cargo: Dict[str, Any]) -> None:
-    """Груз (``СвГруз``): каждая перевозимая машина — отдельная позиция."""
+    """
+    Груз (``СвГруз``): каждая перевозимая машина — отдельная позиция.
+
+    Габариты (``Габар``) пишутся, только если заданы ВСЕ три размера:
+    внутри блока это обязательные атрибуты, а частично заполненный
+    элемент схема примет, но смысла в нём нет. Объём (``@Объем``)
+    необязателен и пишется отдельно — он есть в образцах у 14 позиций.
+    """
     items = cargo.get("items") or []
     if not items:
         return
@@ -446,6 +453,11 @@ def _cargo_block(parent: ET.Element, cargo: Dict[str, Any]) -> None:
             Объем=format_money(item.get("volume")),
         )
         _text_node(op, "Марк", text(item.get("mark")) or MARK_ABSENT)
+        length = format_money(item.get("length"))
+        width = format_money(item.get("width"))
+        height = format_money(item.get("height"))
+        if length and width and height:
+            _sub(op, "Габар", ДлЗнач=length, ШирЗнач=width, ВысЗнач=height)
         _sub(op, "ПлМасГруз", МасБрутЗнач=format_money(item.get("mass")))
 
 
