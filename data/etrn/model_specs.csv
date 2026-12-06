@@ -1,0 +1,43 @@
+﻿kind,model,mass_kg,length_m,width_m,height_m,volume_m3,capacity_t
+cargo,GS8IIFL GX Premium,2020,4.98,1.95,1.78,,
+cargo,GS8IIFL GL 5 seats,2105,4.98,1.95,1.78,,
+cargo,M8MC GX Premium,2245,5.212,1.893,1.823,,
+cargo,GS4 GB 4WD,1745,4.685,1.901,1.69,,
+cargo,S9 SX Premium,2440,5.06,1.95,1.76,,
+cargo,Aion V EX,1915,4.605,1.854,1.686,,
+cargo,VOTOUR V5,1588,4.59,1.9,1.685,,
+cargo,JETOUR X70PLUS 1.6Т 7DCT Комфорт,1587,4.749,1.9,1.72,,
+cargo,JETOUR DASHING 1.5Т 6DCT Комфорт,1588,4.59,1.9,1.685,,
+cargo,JETOUR T1 i-DM 1.5TD 1DHT Премиум PHEV,1963,4.706,1.967,1.845,,
+cargo,JETOUR T2 2.0Т 8AT Премиум,1963,4.706,1.967,1.845,,
+cargo,JETOUR X90PLUS 2.0Т 8AT Премиум,1800,4.8,1.9,1.7,,
+cargo,SOUEAST S06 1.6Т 8AT Премиум,1600,4.6,1.9,1.7,,
+truck,DAF,,,,,99,18
+truck,VOLVO,,,,,99,18
+truck,SCANIA,,,,,99,18
+truck,SITRAK,,,,,99,18
+truck,FAW,,,,,99,18
+truck,KAMAZ,,,,,99,18
+truck,MAN,,,,,99,18
+truck,Mercedes-Benz Actros,,,,,99,18
+truck,Mercedes-Benz 1844,,,,,99,18
+truck,RENAULT,,,,,99,18
+truck,Hyundai HD,,,,,60,10
+truck,HINO 300,,,,,40,5
+truck,SHACMAN,,,,,99,18
+trailer,ROLFO,,,,,110,20
+trailer,LOHR,,,,,110,20
+trailer,LIANGBO,,,,,110,20
+trailer,LUXUDA,,,,,110,20
+trailer,LIANGSHAN,,,,,110,20
+trailer,LIANGTONG,,,,,110,20
+trailer,WARWICK XIANGYUN,,,,,110,20
+trailer,ZHONGYUN,,,,,110,20
+trailer,JUYUN,,,,,110,20
+trailer,XINWANRONG,,,,,110,20
+trailer,SHANGHAITRAILER,,,,,110,20
+trailer,HFQS,,,,,110,20
+trailer,RUIJUN,,,,,110,20
+trailer,SEMI TRAILER,,,,,110,20
+trailer,TIRSAN,,,,,110,20
+trailer,JINAN SENYANG,,,,,110,20

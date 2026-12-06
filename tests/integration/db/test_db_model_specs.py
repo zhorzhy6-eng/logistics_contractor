@@ -160,3 +160,42 @@ def test_apply_result_empty_is_false(isolated_db):
 
     assert apply_result("cargo", "GS8", {}) is False
     assert apply_result("cargo", "GS8", {"values": {}}) is False
+
+
+# ─────────────────────────────────────────────────────────────
+# Встроенный справочник моделей (data/etrn/model_specs.csv)
+# ─────────────────────────────────────────────────────────────
+
+def test_builtin_specs_are_loaded(isolated_db):
+    """Встроенный справочник заполняет пустую базу моделями."""
+    import os
+
+    from services.etrn.model_specs import builtin_specs_path, load_builtin_specs
+
+    assert os.path.exists(builtin_specs_path()), "встроенный CSV отсутствует"
+
+    added = load_builtin_specs()
+
+    assert added > 10
+    assert get_spec("cargo", "S9 SX Premium")["mass_kg"] == "2440"
+    assert get_spec("truck", "VOLVO")["capacity_t"] == "18"
+
+
+def test_builtin_specs_do_not_overwrite_manual(isolated_db):
+    """Ручные и подтверждённые значения встроенный справочник не трогает."""
+    from services.etrn.model_specs import load_builtin_specs
+
+    save_spec("cargo", "S9 SX Premium", {"mass_kg": "2500"})
+    load_builtin_specs()
+
+    assert get_spec("cargo", "S9 SX Premium")["mass_kg"] == "2500"
+
+
+def test_builtin_specs_second_run_adds_nothing(isolated_db):
+    from services.etrn.model_specs import load_builtin_specs
+
+    first = load_builtin_specs()
+    second = load_builtin_specs()
+
+    assert first > 10
+    assert second == 0

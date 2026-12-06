@@ -28,7 +28,9 @@
 справочника — руками в окне или импортом CSV (шаг B).
 """
 
+import csv
 import logging
+import os
 import re
 from typing import Any, Dict, Iterable, List, Optional, Tuple
 
@@ -294,8 +296,53 @@ def import_rows(rows: Iterable[Dict[str, Any]]) -> Tuple[int, int]:
     return saved, skipped
 
 
+def builtin_specs_path() -> str:
+    """Путь к встроенному справочнику моделей (data/etrn/model_specs.csv)."""
+    root = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
+    return os.path.join(root, "data", "etrn", "model_specs.csv")
+
+
+def load_builtin_specs() -> int:
+    """
+    Заполняет справочник встроенными моделями, если их там ещё нет.
+
+    Зачем: без этого оператор открывает накладную, видит «не заполнена
+    масса» и должен сам догадаться импортировать CSV. Встроенный справочник
+    снимает этот шаг: GAC, Jetour, Aion и типовые ТС уже размечены.
+
+    Уже заполненные записи не перетираются: проверяем, есть ли ключ вида
+    и модели в базе, и только потом пишем.
+
+    :return: сколько моделей добавлено
+    """
+    path = builtin_specs_path()
+    if not os.path.exists(path):
+        logger.info("Встроенный справочник моделей не найден")
+        return 0
+    added = 0
+    try:
+        with open(path, "r", encoding="utf-8-sig", newline="") as handle:
+            for row in csv.DictReader(handle):
+                kind = str(row.get("kind") or "").strip().lower()
+                model = str(row.get("model") or "").strip()
+                if kind not in KINDS or not model:
+                    continue
+                if get_spec(kind, model):
+                    continue
+                if save_spec(kind, model, row, source="builtin"):
+                    added += 1
+    except OSError as exc:
+        logger.warning("Встроенный справочник не прочитан: %s", type(exc).__name__)
+        return 0
+    if added:
+        logger.info("Встроенный справочник моделей: добавлено %s", added)
+    return added
+
+
 __all__ = [
     "CARGO_FIELDS",
+    "builtin_specs_path",
+    "load_builtin_specs",
     "KIND_CARGO",
     "KIND_TRAILER",
     "KIND_TRUCK",

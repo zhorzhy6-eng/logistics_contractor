@@ -381,8 +381,24 @@ class EtrnDialog(QDialog):
         #: Запускали ли автоподбор ИНН салона при открытии окна.
         self._salon_lookup_started = False
 
+        # Встроенный справочник моделей: на типовых машинах масса и габариты
+        # известны заранее, и оператору не нужно импортировать CSV вручную.
+        # Заполняем один раз — если справочник ещё пуст.
+        self._ensure_builtin_specs()
+
         self._build_ui()
         self._fill_from_data()
+
+    @staticmethod
+    def _ensure_builtin_specs() -> None:
+        """Догружает встроенный справочник моделей, если база пуста."""
+        from services.etrn.model_specs import list_specs, load_builtin_specs
+
+        try:
+            if not list_specs():
+                load_builtin_specs()
+        except Exception as exc:  # noqa: BLE001 — окно не должно падать
+            logger.warning("Встроенный справочник моделей: %s", type(exc).__name__)
 
     # ─────────────────────────────────────────────────────────
     # Построение окна
