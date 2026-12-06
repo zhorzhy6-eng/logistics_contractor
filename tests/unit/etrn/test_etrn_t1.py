@@ -375,6 +375,69 @@ def test_empty_customer_address_is_not_emitted():
     assert root.find("Документ/СодИнфГО/СвЗак/РекИдентЗак/Адрес") is None
 
 
+def test_plate_with_spaces_is_normalized():
+    """«Н 658 РВ 790» — 12 символов, схема принимает не больше 9."""
+    data = sample()
+    data["vehicle"]["plate"] = "Н 658 РВ 790"
+
+    payload = build_xml(data, moment=MOMENT)
+
+    assert validate_bytes(payload) == []
+    truck = parse(payload).find("Документ/СодИнфГО/СвТС/ТС")
+    assert truck.get("РегНомер") == "Н658РВ790"
+
+
+def test_trailer_plate_with_spaces_is_normalized():
+    data = sample()
+    data["trailer"]["plate"] = "ЕР 3166 50"
+
+    payload = build_xml(data, moment=MOMENT)
+
+    assert validate_bytes(payload) == []
+    wagon = parse(payload).find("Документ/СодИнфГО/СвТС/Прицеп")
+    assert wagon.get("РегНомер") == "ЕР316650"
+
+
+def test_too_long_plate_is_reported():
+    """Номер, который не влезает в 9 символов, ловится до сборки."""
+    data = sample()
+    data["vehicle"]["plate"] = "А123ВС771234"
+
+    problems = validate(data)
+
+    assert any("длиннее 9 символов" in problem for problem in problems)
+
+
+def test_customer_email_without_phone_is_reported():
+    """
+    Почта без телефона — схема падает: «ЭлПочта» идёт только после «Тлф».
+
+    Заказчик перевозки раньше не проверялся вовсе, поэтому такая заявка
+    доходила до сборки и ломалась на валидации XSD (баг 06.12.2026).
+    """
+    data = sample()
+    data["customer"]["phone"] = ""
+    data["customer"]["email"] = "client@example.ru"
+
+    problems = validate(data)
+
+    assert any(
+        "заказчик перевозки" in problem and "телефон" in problem
+        for problem in problems
+    )
+
+
+def test_email_emitted_next_to_phone():
+    data = sample()
+    data["customer"]["email"] = "client@example.ru"
+
+    payload = build_xml(data, moment=MOMENT)
+
+    assert validate_bytes(payload) == []
+    zak = parse(payload).find("Документ/СодИнфГО/СвЗак")
+    assert zak.find(".//ЭлПочта") is not None
+
+
 def test_cargo_dimensions():
     """Габариты и объём груза: Габар и @Объем в позиции."""
     data = sample()

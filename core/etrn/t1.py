@@ -68,6 +68,7 @@ from core.etrn.format import (
     DEFAULT_TRAILER_TYPE,
     DEFAULT_VEHICLE_TYPE,
     FILE_PREFIX,
+    format_plate,
     GO_EXPEDITOR,
     GO_SHIPPER,
     KND,
@@ -233,6 +234,23 @@ def validate(data: Dict[str, Any]) -> List[str]:
             continue
         problems.extend(_party_problems(party, label))
 
+    # Заказчик перевозки (СвЗак) в _REQUIRED_PARTY не входит — он есть не
+    # у всех ролей. Если блок заполнен, схема требует у него телефон (почта
+    # без телефона роняет файл, баг 06.12.2026), но НЕ требует адреса:
+    # заявка может быть без адреса заказчика, и файл при этом проходит.
+    customer = data.get("customer") or {}
+    if customer:
+        if not text(customer.get("phone")):
+            problems.append(
+                "заказчик перевозки: не заполнен телефон (в Т1 он обязателен)"
+            )
+        inn = digits(customer.get("inn"))
+        if len(inn) not in (10, 12):
+            problems.append(
+                f"заказчик перевозки: ИНН должен быть 10 или 12 цифр "
+                f"(сейчас {len(inn)})"
+            )
+
     problems.extend(_fio_problems(data.get("driver") or {}, "водитель"))
 
     vehicle = data.get("vehicle") or {}
@@ -244,6 +262,13 @@ def validate(data: Dict[str, Any]) -> List[str]:
         problems.append("транспорт: не заполнена грузоподъёмность (обязательна в схеме)")
     if not text(vehicle.get("volume")):
         problems.append("транспорт: не заполнена вместимость (обязательна в схеме)")
+    # Схема ограничивает `РегНомер` девятью символами; пробелы убираются
+    # при сборке, но номер с лишними символами всё равно не пройдёт.
+    plate = format_plate(vehicle.get("plate"))
+    if plate and len(plate) > 9:
+        problems.append(
+            f"транспорт: государственный номер длиннее 9 символов ({plate})"
+        )
 
     trailer = data.get("trailer") or {}
     if trailer:
@@ -253,6 +278,12 @@ def validate(data: Dict[str, Any]) -> List[str]:
             problems.append("прицеп: не заполнена грузоподъёмность")
         if not text(trailer.get("volume")):
             problems.append("прицеп: не заполнена вместимость")
+        trailer_plate = format_plate(trailer.get("plate"))
+        if trailer_plate and len(trailer_plate) > 9:
+            problems.append(
+                f"прицеп: государственный номер длиннее 9 символов "
+                f"({trailer_plate})"
+            )
 
     cargo = data.get("cargo") or {}
     items = cargo.get("items") or []
@@ -373,9 +404,18 @@ def _fill_identity(holder: ET.Element, party: Dict[str, Any]) -> None:
 
     _address_element(holder, "Адрес", party.get("address") or {})
 
-    contact = _sub(holder, "Контакт")
-    _text_node(contact, "Тлф", party.get("phone"))
-    _text_node(contact, "ЭлПочта", party.get("email"))
+    # Контакт обязателен у участника, а `ЭлПочта` по схеме идёт ПОСЛЕ
+    # `Тлф` и без телефона недопустима. Поэтому почту пишем только рядом
+    # с телефоном: иначе файл падает с «Element 'ЭлПочта': not expected.
+    # Expected is (Тлф)» (баг 06.12.2026: заказчик перевозки с почтой, но
+    # без телефона не проверялся перед сборкой).
+    phone = text(party.get("phone"))
+    email = text(party.get("email"))
+    if phone:
+        contact = _sub(holder, "Контакт")
+        _text_node(contact, "Тлф", phone)
+        if email:
+            _text_node(contact, "ЭлПочта", email)
 
 
 def _customer_block(parent: ET.Element, customer: Dict[str, Any]) -> None:
@@ -520,7 +560,8 @@ def _vehicle_block(
     if vehicle:
         truck = _sub(
             holder, "ТС",
-            РегНомер=text(vehicle.get("plate")),
+            # Схема: не больше 9 символов. «Н 658 РВ 790» с пробелами — 12.
+            РегНомер=format_plate(vehicle.get("plate")),
             ТипВлад=text(vehicle.get("owner_type")) or DEFAULT_OWNER_TYPE,
         )
         _sub(
@@ -534,7 +575,7 @@ def _vehicle_block(
     if trailer:
         wagon = _sub(
             holder, "Прицеп",
-            РегНомер=text(trailer.get("plate")),
+            РегНомер=format_plate(trailer.get("plate")),
             ТипВлад=text(trailer.get("owner_type")) or DEFAULT_OWNER_TYPE,
         )
         _sub(

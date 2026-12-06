@@ -21,6 +21,7 @@ from core.etrn.format import (
     format_datetime,
     format_money,
     format_offset,
+    format_plate,
     format_time,
     parse_geo_point,
     person_attr,
@@ -188,3 +189,25 @@ def test_data_error_lists_every_problem():
     error = EtrnDataError(["первое", "второе"])
     assert error.problems == ["первое", "второе"]
     assert "первое" in str(error) and "второе" in str(error)
+
+# ─────────────────────────────────────────────────────────────
+# Госномер
+# ─────────────────────────────────────────────────────────────
+
+def test_plate_without_spaces():
+    """Схема ограничивает номер 9 символами: пробелы не пройдут."""
+    assert format_plate("Н 658 РВ 790") == "Н658РВ790"
+    assert format_plate("ЕР 3166 50") == "ЕР316650"
+
+
+def test_plate_keeps_clean_value():
+    assert format_plate("А123ВС77") == "А123ВС77"
+
+
+def test_plate_uppercase_and_dashes():
+    assert format_plate("а-123-вс-77") == "А123ВС77"
+
+
+def test_plate_empty():
+    assert format_plate(None) == ""
+    assert format_plate("  ") == ""
