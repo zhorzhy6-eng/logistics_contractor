@@ -1034,6 +1034,32 @@ def test_find_customer_inn_requires_name(dialog, quiet):
 # Грузополучатель по ссылке на запись справочника
 # ─────────────────────────────────────────────────────────────
 
+def test_problems_hint_points_to_block():
+    """
+    Подсказка в окне «Данные неполные» называет блок, где исправить.
+
+    Оператор видел «заказчик перевозки: не заполнен телефон» и не знал,
+    что поле — в «Сторонах» (жалоба 07.12.2026).
+    """
+    from ui.etrn_dialog import EtrnDialog
+
+    hint = EtrnDialog._problems_hint(
+        ["заказчик перевозки: не заполнен телефон (в Т1 он обязателен)"]
+    )
+    assert "Стороны" in hint
+
+    cargo_hint = EtrnDialog._problems_hint(
+        ["груз, S9 SX Premium: не заполнена масса брутто"]
+    )
+    assert "Груз" in cargo_hint
+
+
+def test_problems_hint_empty_for_unknown():
+    from ui.etrn_dialog import EtrnDialog
+
+    assert EtrnDialog._problems_hint(["неизвестная проблема"]) == ""
+
+
 def test_point_record_prefers_address_id(monkeypatch, qt_app, isolated_db, tmp_path):
     """
     Точка со ссылкой на справочник: салон берётся по id, а не по тексту.

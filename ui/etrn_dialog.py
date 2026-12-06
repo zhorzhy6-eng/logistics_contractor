@@ -1869,7 +1869,8 @@ class EtrnDialog(QDialog):
         if problems:
             QMessageBox.warning(
                 self, "Данные неполные",
-                "Файл не сформирован:\n\n" + "\n".join(problems),
+                "Файл не сформирован:\n\n" + "\n".join(problems)
+                + "\n\n" + self._problems_hint(problems),
             )
             return
 
@@ -1950,6 +1951,32 @@ class EtrnDialog(QDialog):
                 logger.warning("Профиль не сохранён: %s", type(exc).__name__)
         logger.info("Сформирован XML ЭТрН (%s байт)", len(payload))
         self._show_file_ready(path)
+
+    @staticmethod
+    def _problems_hint(problems: List[str]) -> str:
+        """
+        Подсказка, где исправить: оператор не обязан помнить структуру окна.
+
+        Сообщение «заказчик перевозки: не заполнен телефон» само по себе не
+        говорит, что поле — в блоке «Стороны» (жалоба 07.12.2026).
+        """
+        text = " ".join(problems)
+        hints = []
+        if any(word in text for word in (
+            "заказчик", "перевозчик", "грузополучатель", "телефон", "ИНН"
+        )):
+            hints.append("реквизиты сторон — блок «Стороны»")
+        if any(word in text for word in ("масса", "габарит", "груз")):
+            hints.append("груз — таблица «Груз» (масса, длина, ширина, высота)")
+        if "погрузка" in text:
+            hints.append("погрузка — блок «Погрузка»")
+        if any(word in text for word in ("транспорт", "прицеп", "номер")):
+            hints.append("транспорт — блок «Водитель и транспорт»")
+        if any(word in text for word in ("документ", "заявка")):
+            hints.append("номер и дата — блок «Документ»")
+        if not hints:
+            return ""
+        return "Где исправить:\n" + "\n".join(f"• {hint}" for hint in hints)
 
     def _remove_previous_files(self, keep_path: str) -> None:
         """
