@@ -158,7 +158,10 @@ REQUIRED_GROUPS = {
 #: integration 31 → 33 (`test_db_address_enrich.py` — колонки обогащения и
 #: миграция, `tools/test_enrich_address_book.py` — массовый прогон),
 #: ui 83 → 84 (`test_ui_address_book_dadata.py` — блок DaData в карточке).
-EXPECTED_FILES = {"unit": 95, "integration": 33, "ui": 84}
+#: 06.12.2026, шаг «ядро ЭТрН»: unit 95 → 97 — `tests/unit/etrn/
+#: test_etrn_format.py` (нормализаторы формата: даты, суммы, ФИО, пояс) и
+#: `test_etrn_t1.py` (сборка титула грузоотправителя и валидация по XSD).
+EXPECTED_FILES = {"unit": 97, "integration": 33, "ui": 84}
 
 #: Файлы, которым положено остаться в корне tests/.
 ROOT_KEEP = {"conftest.py", "test_tests_layout.py"}
