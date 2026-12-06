@@ -183,8 +183,16 @@ def _vehicle_params(
     source: Dict[str, Any],
     extra: Dict[str, Any],
 ) -> Dict[str, Any]:
-    """Тягач/прицеп: данные формы + грузоподъёмность и вместимость из окна."""
+    """
+    Тягач/прицеп: данные формы + параметры из окна.
+
+    ``owner_type`` и ``lease`` — то, чего в форме нет: тип владения
+    (1–5) и основание аренды/лизинга (номер, дата, ИНН арендодателя).
+    Без них титул по арендованной машине собрать нельзя: формат ждёт
+    документ при владении 3, 4 и 5.
+    """
     source = source or {}
+    lease = extra.get("lease") or {}
     return {
         "plate": _text(source.get("plate_number")),
         "brand": _text(source.get("brand_model")),
@@ -192,6 +200,7 @@ def _vehicle_params(
         "capacity": _text(extra.get("capacity")),
         "volume": _text(extra.get("volume")),
         "owner_type": _text(extra.get("owner_type")),
+        "lease": dict(lease) if isinstance(lease, dict) else {},
     }
 
 

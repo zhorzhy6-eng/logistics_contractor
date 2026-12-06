@@ -43,6 +43,7 @@ from PyQt5.QtWidgets import (
 
 from core.contracts.paths import OUTPUT_DIR, contract_output_path
 from core.data.contract_data import ContractData
+from core.etrn.format import DEFAULT_LEASE_DOC, OWNERSHIP_TYPES
 from core.etrn import (
     EtrnDataError,
     build_xml,
@@ -72,8 +73,8 @@ ROLE_VALUES = {ROLE_EXPEDITOR: "expeditor", ROLE_SHIPPER: "shipper"}
 #: Пункт списка «добавить организацию»: открывает поиск по справочнику.
 ADD_ORGANIZATION = "__add__"
 
-#: Признак владения ТС: 1 — собственность, 2 — иное.
-OWNER_TYPES = ("1", "2")
+#: Коды владения, при которых формат ждёт документ-основание.
+OWNERSHIP_WITH_DOC = ("3", "4", "5")
 
 #: Колонки таблицы груза.
 CARGO_COLUMNS = ("VIN", "Марка / модель", "Масса, кг")
@@ -516,9 +517,83 @@ class EtrnDialog(QDialog):
         self.trailer_volume = QLineEdit("")
         form.addRow("Вместимость прицепа:", self.trailer_volume)
 
+        # ── Владение тягачом и основание (аренда/лизинг) ──
         self.owner_type = QComboBox()
-        self.owner_type.addItems(list(OWNER_TYPES))
-        form.addRow("Владение ТС (1 — своё, 2 — иное):", self.owner_type)
+        for code, label in OWNERSHIP_TYPES:
+            self.owner_type.addItem(label, code)
+        self.owner_type.currentIndexChanged.connect(self._on_ownership_changed)
+        form.addRow("Владение тягачом *:", self.owner_type)
+
+        self.lease_doc_name = QLineEdit(DEFAULT_LEASE_DOC)
+        form.addRow("Основание (документ):", self.lease_doc_name)
+        self.lease_number = QLineEdit("")
+        form.addRow("Номер документа:", self.lease_number)
+        self.lease_date = QLineEdit("")
+        self.lease_date.setPlaceholderText("ДД.ММ.ГГГГ")
+        form.addRow("Дата документа:", self.lease_date)
+        self.lease_inn = QLineEdit("")
+        self.lease_inn.setPlaceholderText("ИНН арендодателя / лизингодателя")
+        form.addRow("ИНН владельца:", self.lease_inn)
+
+        # ── Владение прицепом ──
+        self.trailer_owner_type = QComboBox()
+        for code, label in OWNERSHIP_TYPES:
+            self.trailer_owner_type.addItem(label, code)
+        self.trailer_owner_type.currentIndexChanged.connect(
+            self._on_trailer_ownership_changed
+        )
+        form.addRow("Владение прицепом *:", self.trailer_owner_type)
+
+        self.trailer_lease_number = QLineEdit("")
+        form.addRow("Прицеп: номер документа:", self.trailer_lease_number)
+        self.trailer_lease_date = QLineEdit("")
+        form.addRow("Прицеп: дата документа:", self.trailer_lease_date)
+        self.trailer_lease_inn = QLineEdit("")
+        form.addRow("Прицеп: ИНН владельца:", self.trailer_lease_inn)
+
+        self._on_ownership_changed()
+        self._on_trailer_ownership_changed()
+
+    def _ownership_document_widgets(self, prefix: str) -> List[QWidget]:
+        """Поля документа-основания для тягача или прицепа."""
+        if prefix == "trailer":
+            return [self.trailer_lease_number, self.trailer_lease_date,
+                    self.trailer_lease_inn]
+        return [self.lease_doc_name, self.lease_number, self.lease_date,
+                self.lease_inn]
+
+    def _set_document_enabled(self, prefix: str, enabled: bool) -> None:
+        for widget in self._ownership_document_widgets(prefix):
+            widget.setEnabled(enabled)
+
+    def _on_ownership_changed(self, _index: int = 0) -> None:
+        """
+        Документ-основание нужен только при аренде, лизинге и безвозмездном
+        пользовании (коды 3, 4, 5). При собственности поля неактивны, чтобы
+        их не заполняли зря.
+        """
+        code = str(self.owner_type.currentData() or "1")
+        self._set_document_enabled("vehicle", code in OWNERSHIP_WITH_DOC)
+
+    def _on_trailer_ownership_changed(self, _index: int = 0) -> None:
+        code = str(self.trailer_owner_type.currentData() or "1")
+        self._set_document_enabled("trailer", code in OWNERSHIP_WITH_DOC)
+
+    def _lease_payload(self, prefix: str) -> Dict[str, str]:
+        """Документ-основание в виде, который понимает сервис."""
+        if prefix == "trailer":
+            number = self.trailer_lease_number.text().strip()
+            date = self.trailer_lease_date.text().strip()
+            inn = self.trailer_lease_inn.text().strip()
+            doc_name = DEFAULT_LEASE_DOC
+        else:
+            number = self.lease_number.text().strip()
+            date = self.lease_date.text().strip()
+            inn = self.lease_inn.text().strip()
+            doc_name = self.lease_doc_name.text().strip()
+        if not (number or date or inn):
+            return {}
+        return {"doc_name": doc_name, "number": number, "date": date, "inn": inn}
 
     def _build_cargo_block(self) -> None:
         form = self._group("Груз")
@@ -568,6 +643,9 @@ class EtrnDialog(QDialog):
         self.terminal_inn = QLineEdit("")
         form.addRow("Терминал (ИНН):", self.terminal_inn)
 
+        self.terminal_kpp = QLineEdit("")
+        form.addRow("Терминал (КПП):", self.terminal_kpp)
+
         self.terminal_phone = QLineEdit("")
         form.addRow("Терминал (телефон):", self.terminal_phone)
 
@@ -600,6 +678,15 @@ class EtrnDialog(QDialog):
             start = window.split("-")[0].strip()
             if start:
                 self.loading_time.setText(start)
+
+        # Терминал: если у точки погрузки есть наименование (склад, ТЛЦ),
+        # подставляем его — ИНН/КПП оператор дополнит сам. В образцах
+        # Контура владелец места погрузки указан в 21 случае из 22.
+        if not self.terminal_name.text().strip():
+            point_name = str(loading.get("name", "")).strip()
+            if point_name:
+                self.terminal_name.setText(point_name)
+
         trailer = self.contract.trailer or {}
         if not str(trailer.get("plate_number", "")).strip():
             self.trailer_type.setEnabled(False)
@@ -714,13 +801,15 @@ class EtrnDialog(QDialog):
                 "type": self.vehicle_type.text().strip(),
                 "capacity": self.vehicle_capacity.text().strip(),
                 "volume": self.vehicle_volume.text().strip(),
-                "owner_type": self.owner_type.currentText(),
+                "owner_type": str(self.owner_type.currentData() or "1"),
+                "lease": self._lease_payload("vehicle"),
             },
             "trailer": {
                 "type": self.trailer_type.text().strip(),
                 "capacity": self.trailer_capacity.text().strip(),
                 "volume": self.trailer_volume.text().strip(),
-                "owner_type": self.owner_type.currentText(),
+                "owner_type": str(self.trailer_owner_type.currentData() or "1"),
+                "lease": self._lease_payload("trailer"),
             },
             "loading_date": self.loading_date.text().strip(),
             "loading_time": self.loading_time.text().strip(),
@@ -730,6 +819,7 @@ class EtrnDialog(QDialog):
         terminal = {
             "name": self.terminal_name.text().strip(),
             "inn": self.terminal_inn.text().strip(),
+            "kpp": self.terminal_kpp.text().strip(),
             "phone": self.terminal_phone.text().strip(),
         }
         if terminal["name"]:

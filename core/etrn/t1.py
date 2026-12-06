@@ -59,6 +59,7 @@ from xml.etree import ElementTree as ET
 from core.etrn.format import (
     COUNTRY_CODE,
     DEFAULT_CARGO_STATE,
+    DEFAULT_LEASE_DOC,
     DEFAULT_MASS_METHOD,
     DEFAULT_OWNER_TYPE,
     DEFAULT_PACKAGING,
@@ -472,6 +473,29 @@ def _instructions_block(parent: ET.Element, sender: Dict[str, Any]) -> None:
     _text_node(contact, "Тлф", sender.get("phone"))
 
 
+def _lease_element(parent: ET.Element, lease: Dict[str, Any]) -> None:
+    """
+    Основание аренды/лизинга ТС (``ОснАрЛиз``).
+
+    Формат ждёт этот блок при ``ТипВлад`` 3 (аренда), 4 (лизинг) и 5
+    (безвозмездное пользование) — [табл. 5.37 приказа ФНС]. В образцах
+    Контура наименование документа — «Договор аренды транспортного
+    средства», а в ``ИдРекСост`` указан ИНН арендодателя.
+    """
+    if not lease:
+        return
+    document = _sub(
+        parent, "ОснАрЛиз",
+        НаимДок=text(lease.get("doc_name")) or DEFAULT_LEASE_DOC,
+        НомерДок=text(lease.get("number")),
+        ДатаДок=format_date(lease.get("date")),
+    )
+    inn = digits(lease.get("inn"))
+    if inn:
+        ident = _sub(document, "ИдРекСост")
+        _text_node(ident, "ИННЮЛ" if len(inn) == 10 else "ИННФЛ", inn)
+
+
 def _vehicle_block(
     parent: ET.Element,
     vehicle: Dict[str, Any],
@@ -494,6 +518,7 @@ def _vehicle_block(
             Грузопод=text(vehicle.get("capacity")),
             Вместим=text(vehicle.get("volume")),
         )
+        _lease_element(truck, vehicle.get("lease") or {})
     if trailer:
         wagon = _sub(
             holder, "Прицеп",
@@ -507,6 +532,7 @@ def _vehicle_block(
             Грузопод=text(trailer.get("capacity")),
             Вместим=text(trailer.get("volume")),
         )
+        _lease_element(wagon, trailer.get("lease") or {})
 
 
 def _cargo_sum(items: List[Dict[str, Any]], key: str) -> str:
@@ -578,8 +604,13 @@ def _loading_block(
         _text_node(ident, "ИННЮЛ" if len(sender_inn) == 10 else "ИННФЛ", sender_inn)
 
     # Владелец инфраструктуры погрузки: терминал или сам грузоотправитель.
+    # Реквизиты терминала пишутся, только если есть имя, ИНН и телефон:
+    # `СвЮЛУч` без ИНН схема не примет, а `Контакт` без `Тлф` — тем более
+    # (телефон в контакте обязателен). Иначе ставится признак «совпадает
+    # с грузоотправителем», чтобы файл остался корректным.
     terminal = loading.get("terminal") or {}
-    if text(terminal.get("name")):
+    if (text(terminal.get("name")) and digits(terminal.get("inn"))
+            and text(terminal.get("phone"))):
         owner = _sub(holder, "ВладИнфр", СовпГОВ=MATCH_NO)
         rek = _sub(owner, "РекВладИнф")
         _fill_identity(rek, terminal)

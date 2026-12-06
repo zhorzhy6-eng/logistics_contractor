@@ -375,6 +375,59 @@ def test_empty_customer_address_is_not_emitted():
     assert root.find("Документ/СодИнфГО/СвЗак/РекИдентЗак/Адрес") is None
 
 
+def test_vehicle_lease_document():
+    """Аренда ТС: тип владения 3 и документ-основание в титуле."""
+    data = sample()
+    data["vehicle"].update({
+        "owner_type": "3",
+        "lease": {
+            "doc_name": "Договор аренды транспортного средства",
+            "number": "25-02/28",
+            "date": "28.02.2025",
+            "inn": "7701234567",
+        },
+    })
+
+    payload = build_xml(data, moment=MOMENT)
+
+    assert validate_bytes(payload) == []
+    truck = parse(payload).find("Документ/СодИнфГО/СвТС/ТС")
+    assert truck.get("ТипВлад") == "3"
+    lease = truck.find("ОснАрЛиз")
+    assert lease is not None
+    assert lease.get("НаимДок") == "Договор аренды транспортного средства"
+    assert lease.get("НомерДок") == "25-02/28"
+    assert lease.get("ДатаДок") == "28.02.2025"
+    assert lease.find("ИдРекСост/ИННЮЛ").text == "7701234567"
+
+
+def test_trailer_lease_document():
+    """У прицепа свой документ-основание — он тоже попадает в файл."""
+    data = sample()
+    data["trailer"].update({
+        "owner_type": "4",
+        "lease": {"number": "ЛЗ-7", "date": "01.03.2025", "inn": "770999888777"},
+    })
+
+    root = parse(build_xml(data, moment=MOMENT))
+    wagon = root.find("Документ/СодИнфГО/СвТС/Прицеп")
+
+    assert wagon.get("ТипВлад") == "4"
+    assert wagon.find("ОснАрЛиз").get("НомерДок") == "ЛЗ-7"
+    assert wagon.find("ОснАрЛиз").get("НаимДок") == (
+        "Договор аренды транспортного средства"
+    )
+
+
+def test_ownership_without_lease_has_no_document():
+    """Собственность (1): блока ОснАрЛиз нет вовсе."""
+    root = parse(build_xml(sample(), moment=MOMENT))
+    truck = root.find("Документ/СодИнфГО/СвТС/ТС")
+
+    assert truck.get("ТипВлад") == "1"
+    assert truck.find("ОснАрЛиз") is None
+
+
 def test_terminal_requisites_when_loading_on_terminal():
     data = sample()
     data["loading"]["terminal"] = {
@@ -383,11 +436,30 @@ def test_terminal_requisites_when_loading_on_terminal():
         "address": {"postal_code": "141870", "region_code": "50",
                     "settlement": "с. Белый Раст"},
     }
-    root = parse(build_xml(data, moment=MOMENT))
+    payload = build_xml(data, moment=MOMENT)
 
-    owner = root.find("Документ/СодИнфГО/СвПогруз/ВладИнфр")
+    assert validate_bytes(payload) == []
+    owner = parse(payload).find("Документ/СодИнфГО/СвПогруз/ВладИнфр")
     assert owner.get("СовпГОВ") == "2"
-    assert owner.find("РекВладИнф/ИдСв/СвЮЛУч").get("ИННЮЛ") == "7703543814"
+    unit = owner.find("РекВладИнф/ИдСв/СвЮЛУч")
+    assert unit.get("ИННЮЛ") == "7703543814"
+    assert unit.get("КПП") == "500701001"
+
+
+def test_terminal_without_inn_falls_back_to_shipper():
+    """
+    Наименование терминала без ИНН не делает его владельцем места погрузки:
+    ``СвЮЛУч`` без ИНН схема не примет, а пустой блок ввёл бы в заблуждение.
+    """
+    data = sample()
+    data["loading"]["terminal"] = {"name": "ТЛЦ Белый Раст"}
+
+    payload = build_xml(data, moment=MOMENT)
+
+    assert validate_bytes(payload) == []
+    owner = parse(payload).find("Документ/СодИнфГО/СвПогруз/ВладИнфр")
+    assert owner.get("СовпГОВ") == "1"
+    assert owner.find("РекВладИнф") is None
 
 
 def test_loader_is_driver_with_duties():

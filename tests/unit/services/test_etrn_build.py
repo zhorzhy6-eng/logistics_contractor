@@ -256,6 +256,34 @@ def test_vehicle_params_from_extra():
     assert data["trailer"]["plate"] == "АВ123477"
 
 
+def test_vehicle_lease_is_passed_through():
+    """Основание аренды из окна доезжает до словаря титула."""
+    extra = dict(EXTRA)
+    extra["vehicle"] = dict(
+        EXTRA["vehicle"],
+        owner_type="3",
+        lease={"doc_name": "Договор аренды", "number": "25-02/28",
+               "date": "28.02.2025", "inn": "7701234567"},
+    )
+
+    data = build_title_data(
+        make_contract(), VEHICLES, own_org=OWN_ORG,
+        role="expeditor", address_of=lookup, extra=extra,
+    )
+
+    assert data["vehicle"]["owner_type"] == "3"
+    assert data["vehicle"]["lease"]["number"] == "25-02/28"
+    assert data["vehicle"]["lease"]["inn"] == "7701234567"
+
+
+def test_vehicle_without_lease_has_empty_dict():
+    data = build_title_data(
+        make_contract(), VEHICLES, own_org=OWN_ORG,
+        role="expeditor", address_of=lookup, extra=EXTRA,
+    )
+    assert data["vehicle"]["lease"] == {}
+
+
 def test_no_trailer_when_empty():
     contract = make_contract()
     contract.trailer = {}

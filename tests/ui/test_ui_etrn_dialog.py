@@ -21,6 +21,7 @@ import os
 os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 
 import pytest  # noqa: E402
+from xml.etree import ElementTree as ET  # noqa: E402
 
 from core.data.contract_data import ContractData  # noqa: E402
 from core.etrn import validate_bytes  # noqa: E402
@@ -204,12 +205,120 @@ def test_vehicle_capacity_from_fields(dialog):
     assert data["vehicle"]["volume"] == "99"
 
 
+# ─────────────────────────────────────────────────────────────
+# Владение ТС и основание аренды/лизинга
+# ─────────────────────────────────────────────────────────────
+
+def test_ownership_combo_has_five_types(dialog):
+    codes = [
+        dialog.owner_type.itemData(index)
+        for index in range(dialog.owner_type.count())
+    ]
+    assert codes == ["1", "2", "3", "4", "5"]
+
+
+def test_lease_fields_enabled_only_for_arenda(dialog):
+    dialog.owner_type.setCurrentIndex(0)          # собственность
+    assert dialog.lease_number.isEnabled() is False
+
+    dialog.owner_type.setCurrentIndex(2)          # аренда (код 3)
+    assert dialog.lease_number.isEnabled() is True
+    assert dialog.lease_inn.isEnabled() is True
+
+    dialog.owner_type.setCurrentIndex(1)          # совместная собственность
+    assert dialog.lease_number.isEnabled() is False
+
+
+def test_collect_extra_passes_lease(dialog):
+    dialog.owner_type.setCurrentIndex(2)          # аренда
+    dialog.lease_number.setText("25-02/28")
+    dialog.lease_date.setText("28.02.2025")
+    dialog.lease_inn.setText("7701234567")
+
+    extra = dialog.collect_extra()
+
+    assert extra["vehicle"]["owner_type"] == "3"
+    assert extra["vehicle"]["lease"]["number"] == "25-02/28"
+    assert extra["vehicle"]["lease"]["date"] == "28.02.2025"
+    assert extra["vehicle"]["lease"]["inn"] == "7701234567"
+
+
+def test_trailer_lease_separate_from_vehicle(dialog):
+    """У прицепа своё владение и свой документ — они не смешиваются."""
+    dialog.owner_type.setCurrentIndex(0)          # тягач — собственность
+    dialog.trailer_owner_type.setCurrentIndex(3)  # прицеп — лизинг (код 4)
+    dialog.trailer_lease_number.setText("ЛЗ-7")
+    dialog.lease_number.setText("")
+
+    extra = dialog.collect_extra()
+
+    assert extra["vehicle"]["owner_type"] == "1"
+    assert extra["vehicle"]["lease"] == {}
+    assert extra["trailer"]["owner_type"] == "4"
+    assert extra["trailer"]["lease"]["number"] == "ЛЗ-7"
+
+
+def test_lease_payload_empty_when_nothing_filled(dialog):
+    dialog.owner_type.setCurrentIndex(2)          # аренда, но документ пуст
+    assert dialog._lease_payload("vehicle") == {}
+
+
 def test_loading_time_from_window(dialog):
     data = dialog.collect_data()
 
     assert data["loading"]["datetime"] == "29.11.2026"
     assert data["loading"]["datetime_time"] == "10:00"
     assert data["loading"]["timezone"] == "+03:00"
+
+
+# ─────────────────────────────────────────────────────────────
+# Терминал погрузки
+# ─────────────────────────────────────────────────────────────
+
+def test_terminal_prefilled_from_point_name(dialog):
+    """Наименование точки погрузки подсказывает терминал."""
+    assert dialog.terminal_name.text() == "ТЛЦ"
+
+
+def test_terminal_passed_with_kpp(dialog):
+    dialog.terminal_inn.setText("7703543814")
+    dialog.terminal_kpp.setText("500701001")
+    dialog.terminal_phone.setText("+79650000000")
+
+    terminal = dialog.collect_extra().get("terminal") or {}
+
+    assert terminal["name"] == "ТЛЦ"
+    assert terminal["inn"] == "7703543814"
+    assert terminal["kpp"] == "500701001"
+    assert terminal["phone"] == "+79650000000"
+
+
+def test_terminal_absent_when_name_cleared(dialog):
+    dialog.terminal_name.setText("")
+
+    assert "terminal" not in dialog.collect_extra()
+
+
+def test_terminal_reaches_xml(dialog, quiet, tmp_path):
+    """Терминал с ИНН попадает в титул как владелец места погрузки."""
+    dialog.vehicle_capacity.setText("18")
+    dialog.vehicle_volume.setText("99")
+    dialog.trailer_capacity.setText("18")
+    dialog.trailer_volume.setText("99")
+    dialog.terminal_inn.setText("7703543814")
+    dialog.terminal_kpp.setText("500701001")
+    dialog.terminal_phone.setText("+79650000000")
+
+    dialog._on_generate()
+
+    assert dialog.last_path
+    from ui.etrn_dialog import long_path
+
+    payload = open(long_path(dialog.last_path), "rb").read()
+    root = ET.fromstring(payload)
+    owner = root.find("Документ/СодИнфГО/СвПогруз/ВладИнфр")
+    assert owner.get("СовпГОВ") == "2"
+    assert owner.find("РекВладИнф/ИдСв/СвЮЛУч").get("ИННЮЛ") == "7703543814"
 
 
 # ─────────────────────────────────────────────────────────────
