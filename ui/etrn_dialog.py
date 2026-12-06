@@ -40,7 +40,7 @@ from PyQt5.QtWidgets import (
     QLabel, QLineEdit, QMessageBox, QPushButton, QScrollArea, QTableWidget,
     QTableWidgetItem, QVBoxLayout, QWidget,
 )
-from PyQt5.QtCore import Qt
+from PyQt5.QtCore import Qt, QTimer
 
 from core.contracts.paths import OUTPUT_DIR, contract_output_path
 from db.crud.terminals import get_terminals, save_terminal
@@ -354,6 +354,8 @@ class EtrnDialog(QDialog):
         self.last_path = ""
         #: Предлагали ли уже добавить организацию при первом показе окна.
         self._profile_prompted = False
+        #: Запускали ли автоподбор ИНН салона при открытии окна.
+        self._salon_lookup_started = False
 
         self._build_ui()
         self._fill_from_data()
@@ -1072,17 +1074,49 @@ class EtrnDialog(QDialog):
 
     def showEvent(self, event) -> None:
         """
-        Первый показ окна: если организаций нет — сразу предлагаем добавить.
+        Первый показ окна: профиль организации и ИНН салона.
 
-        Иначе оператор видит пустой список и не понимает, что делать.
-        Диалог открывается ОДИН раз за жизнь окна и только когда своих
-        организаций действительно нет.
+        Если своих организаций нет — сразу предлагаем добавить (иначе
+        оператор видит пустой список). Отдельно: если у грузополучателя
+        не заполнен ИНН, он подбирается в DaData — после показа окна,
+        чтобы сеть не задерживала открытие.
         """
         super().showEvent(event)
+        if not self._salon_lookup_started:
+            self._salon_lookup_started = True
+            QTimer.singleShot(0, self._auto_salon_inn)
         if self._profile_prompted or self.saved_profiles:
             return
         self._profile_prompted = True
         self._on_edit_profile()
+
+    def _auto_salon_inn(self) -> None:
+        """
+        Тихо подставляет ИНН салона, если он не заполнен.
+
+        Ошибка или неоднозначное совпадение — просто ничего не делаем:
+        при открытии окна оператору не нужен диалог о том, чего нет.
+        """
+        if self.consignee_inn.text().strip():
+            return
+        name = self.consignee_name.text().strip()
+        if not name:
+            return
+        from services.etrn.salon_lookup import find_salon
+
+        city = str(self._unloading_record().get("city") or "").strip()
+        try:
+            found = find_salon(name, city)
+        except Exception as exc:  # noqa: BLE001 — окно не должно падать
+            logger.warning("DaData при открытии: %s", type(exc).__name__)
+            return
+        if not found or self.consignee_inn.text().strip():
+            return
+        self.consignee_inn.setText(found["inn"])
+        if found.get("kpp") and not self.consignee_kpp.text().strip():
+            self.consignee_kpp.setText(found["kpp"])
+        self._found_salon = found
+        logger.info("ИНН салона подобран автоматически")
 
     def _cargo_vehicles(self) -> List[Dict[str, Any]]:
         """Машины с полями из таблицы: масса, габариты и объём правятся тут."""

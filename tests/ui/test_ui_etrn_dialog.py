@@ -523,6 +523,61 @@ def test_find_salon_inn_requires_name(dialog, quiet):
     assert quiet, "без названия искать нечего"
 
 
+def test_salon_inn_autofilled_on_show(dialog, quiet, monkeypatch):
+    """При открытии окна ИНН салона подбирается сам, без нажатий."""
+    from PyQt5.QtWidgets import QApplication
+
+    from services.etrn import salon_lookup
+
+    monkeypatch.setattr(
+        salon_lookup, "find_salon", lambda name, city="": dict(SALON_FOUND)
+    )
+    dialog.consignee_inn.setText("")
+    dialog.consignee_kpp.setText("")
+
+    dialog.show()
+    QApplication.processEvents()
+
+    assert dialog.consignee_inn.text() == "1215104114"
+    assert dialog.consignee_kpp.text() == "121501001"
+
+
+def test_salon_inn_not_overwritten_on_show(dialog, quiet, monkeypatch):
+    """Заполненный ИНН не трогается: сеть не нужна."""
+    from PyQt5.QtWidgets import QApplication
+
+    from services.etrn import salon_lookup
+
+    calls = []
+    monkeypatch.setattr(
+        salon_lookup, "find_salon",
+        lambda name, city="": calls.append(name) or dict(SALON_FOUND),
+    )
+    dialog.consignee_inn.setText("1215104114")
+
+    dialog.show()
+    QApplication.processEvents()
+
+    assert calls == []
+    assert dialog.consignee_inn.text() == "1215104114"
+
+
+def test_salon_inn_autofill_silent_when_not_found(dialog, quiet, monkeypatch):
+    """Не нашлось — окно не ругается и поле остаётся пустым."""
+    from PyQt5.QtWidgets import QApplication
+
+    from services.etrn import salon_lookup
+
+    monkeypatch.setattr(salon_lookup, "find_salon", lambda name, city="": None)
+    dialog.consignee_inn.setText("")
+
+    dialog.show()
+    QApplication.processEvents()
+
+    assert dialog.consignee_inn.text() == ""
+    assert not quiet, "при открытии диалогов быть не должно"
+
+
 def test_save_salon_writes_to_directory(dialog, quiet, monkeypatch):
     from db.crud import addresses as addresses_module
 
