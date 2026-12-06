@@ -566,12 +566,40 @@ class EtrnDialog(QDialog):
         form = self._group("Стороны")
         customer = self.contract.customer or {}
         carrier = self.contract.carrier or {}
+        own_inn = str(
+            self.profile.get("organization_inn") or self.profile.get("inn") or ""
+        ).strip()
 
-        self.customer_label = QLabel(
-            str(customer.get("full_name") or customer.get("short_name") or "—")
+        # Заказчик перевозки: в Т1 у него обязательны наименование, ИНН и
+        # телефон. Если в заявке его нет (частая ситуация), ввести можно
+        # прямо здесь — иначе проверка показывала ошибку, которую негде
+        # исправить (баг 07.12.2026).
+        self.customer_name = QLineEdit(
+            str(customer.get("full_name") or customer.get("short_name") or "")
         )
-        self.customer_label.setWordWrap(True)
-        form.addRow("Заказчик:", self.customer_label)
+        self.customer_name.setPlaceholderText("наименование заказчика")
+        form.addRow("Наименование заказчика *:", self.customer_name)
+
+        customer_inn = str(customer.get("inn") or "").strip()
+        if not customer_inn:
+            # Заказчик — наша организация: ИНН уже есть в профиле.
+            name = str(customer.get("full_name") or "").strip()
+            if own_inn and (not name or self.profile.get("full_name") == name):
+                customer_inn = own_inn
+        self.customer_inn = QLineEdit(customer_inn)
+        inn_row = QHBoxLayout()
+        inn_row.setContentsMargins(0, 0, 0, 0)
+        inn_row.addWidget(self.customer_inn)
+        self.btn_find_customer_inn = QPushButton("🔎")
+        self.btn_find_customer_inn.setToolTip(
+            "Найти ИНН заказчика в DaData по наименованию"
+        )
+        self.btn_find_customer_inn.setFixedWidth(34)
+        self.btn_find_customer_inn.clicked.connect(self._on_find_customer_inn)
+        inn_row.addWidget(self.btn_find_customer_inn)
+        inn_widget = QWidget()
+        inn_widget.setLayout(inn_row)
+        form.addRow("ИНН заказчика *:", inn_widget)
 
         # Телефон заказчика обязателен в Т1, а в карточке его часто нет
         # (DaData телефоны не отдаёт). Правится здесь и запоминается —
@@ -1346,17 +1374,57 @@ class EtrnDialog(QDialog):
             )
             self.org_phone.setText(str(self.profile.get("phone", "")))
 
-    def _on_save_customer_phone(self) -> None:
-        """Кнопка «💾» у заказчика: телефон в карточку организации."""
-        self._save_party_phone("customer", self.customer_phone, "заказчика")
-
     def _on_save_carrier_phone(self) -> None:
         """Кнопка «💾» у перевозчика: телефон в карточку организации."""
         self._save_party_phone("carrier", self.carrier_phone, "перевозчика")
 
-    def _save_party_phone(self, key: str, widget: QLineEdit, label: str) -> None:
+    def _on_save_customer_phone(self) -> None:
+        """Кнопка «💾» у заказчика: телефон (и ИНН, если ввели) в карточку."""
+        self._save_party_phone(
+            "customer", self.customer_phone, "заказчика",
+            name_widget=self.customer_name, inn_widget=self.customer_inn,
+        )
+
+    def _on_find_customer_inn(self) -> None:
         """
-        Сохраняет телефон в карточку заказчика или перевозчика.
+        Кнопка «🔎»: ищет ИНН заказчика в DaData по наименованию.
+
+        Заказчик перевозки в Т1 обязателен с ИНН, а в заявке его может не
+        быть вовсе — искать вручную по названию долго.
+        """
+        from services.etrn.salon_lookup import find_salon
+
+        name = self.customer_name.text().strip()
+        if not name:
+            QMessageBox.warning(
+                self, "ИНН заказчика",
+                "Сначала впишите наименование заказчика.",
+            )
+            return
+        self.setCursor(Qt.WaitCursor)
+        try:
+            found = find_salon(name)
+        finally:
+            self.unsetCursor()
+        if not found:
+            QMessageBox.information(
+                self, "ИНН заказчика",
+                "DaData не нашёл однозначного совпадения. Введите ИНН вручную.",
+            )
+            return
+        self.customer_inn.setText(found["inn"])
+        if found.get("name") and not self.customer_name.text().strip():
+            self.customer_name.setText(found["name"])
+        self.found_customer = found
+        QMessageBox.information(
+            self, "ИНН заказчика", f"Найден ИНН {found['inn']}."
+        )
+
+    def _save_party_phone(self, key: str, widget: QLineEdit, label: str,
+                          *, name_widget: Optional[QLineEdit] = None,
+                          inn_widget: Optional[QLineEdit] = None) -> None:
+        """
+        Сохраняет телефон (и наименование/ИНН, если переданы) в карточку.
 
         В Т1 телефон обязателен у каждой стороны, а в справочнике его часто
         нет. Кнопка нужна, чтобы ввести номер здесь и не искать карточку.
@@ -1384,13 +1452,17 @@ class EtrnDialog(QDialog):
             )
             return
         org["phone"] = phone
+        if name_widget is not None and name_widget.text().strip():
+            org["full_name"] = name_widget.text().strip()
+        if inn_widget is not None and inn_widget.text().strip():
+            org["inn"] = inn_widget.text().strip()
         if update_organization(int(org_id), org, is_carrier=is_carrier):
             QMessageBox.information(
-                self, "Телефон", f"Телефон {label} сохранён в справочник."
+                self, "Телефон", f"Реквизиты {label} сохранены в справочник."
             )
         else:
             QMessageBox.warning(
-                self, "Телефон", f"Не удалось сохранить телефон {label}."
+                self, "Телефон", f"Не удалось сохранить реквизиты {label}."
             )
 
     def _on_save_phone(self) -> None:
@@ -1494,6 +1566,10 @@ class EtrnDialog(QDialog):
             "order_extra": self.order_extra.text().strip(),
             "signer_fio": self.signer_fio.text().strip(),
             "signer_position": self.signer_position.text().strip(),
+            # Заказчик перевозки: в Т1 у него обязательны наименование, ИНН
+            # и телефон. В заявке их может не быть — тогда берём из окна.
+            "customer_name": self.customer_name.text().strip(),
+            "customer_inn": self.customer_inn.text().strip(),
             # Телефоны сторон: в Т1 они обязательны, а в карточках их
             # часто нет — введённое в окне главнее карточки.
             "customer_phone": self.customer_phone.text().strip(),

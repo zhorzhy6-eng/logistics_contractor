@@ -250,10 +250,14 @@ def build_title_data(
     customer: Dict[str, Any] = {}
     if role != "shipper":
         customer = party_from(contract.customer or {}, address_of)
-        # Телефон могли ввести в окне: в карточке его часто нет, а в Т1 он
-        # обязателен. Значение из окна главнее карточки.
+        # Телефон, ИНН и наименование могли ввести в окне: в карточке их
+        # часто нет, а в Т1 они обязательны. Значение из окна главнее.
         if _text(extra.get("customer_phone")):
             customer["phone"] = _text(extra.get("customer_phone"))
+        if _text(extra.get("customer_inn")):
+            customer["inn"] = _text(extra.get("customer_inn"))
+        if _text(extra.get("customer_name")):
+            customer["name"] = _text(extra.get("customer_name"))
         # Заказчик перевозки — наша же организация (частый случай): телефон
         # уже есть в профиле, требовать его второй раз незачем.
         if (not _text(customer.get("phone"))

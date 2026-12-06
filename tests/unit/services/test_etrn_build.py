@@ -320,6 +320,21 @@ def test_customer_phone_from_window_overrides_card():
     assert data["customer"]["phone"] == "+79005553322"
 
 
+def test_customer_inn_and_name_from_window_override_card():
+    """ИНН и наименование заказчика, введённые в окне, главнее карточки."""
+    extra = dict(EXTRA)
+    extra["customer_inn"] = "7701234567"
+    extra["customer_name"] = "ООО Новый заказчик"
+
+    data = build_title_data(
+        make_contract(), VEHICLES, own_org=OWN_ORG,
+        role="expeditor", address_of=lookup, extra=extra,
+    )
+
+    assert data["customer"]["inn"] == "7701234567"
+    assert data["customer"]["name"] == "ООО Новый заказчик"
+
+
 def test_customer_phone_taken_from_own_org_when_same():
     """Заказчик перевозки — наша организация: телефон берём из профиля."""
     contract = make_contract()

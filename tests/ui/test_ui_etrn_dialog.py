@@ -936,6 +936,74 @@ def test_customer_phone_taken_from_profile_for_own_org(monkeypatch, qt_app, tmp_
         window.deleteLater()
 
 
+# ─────────────────────────────────────────────────────────────
+# Реквизиты заказчика перевозки
+# ─────────────────────────────────────────────────────────────
+
+def test_customer_fields_exist(dialog):
+    assert dialog.customer_name.text() == 'ООО "Клиент"'
+    assert dialog.customer_inn.text() == "9717156897"
+
+
+def test_customer_fields_reach_title(dialog):
+    dialog.customer_inn.setText("7701234567")
+    dialog.customer_name.setText("ООО Новый заказчик")
+
+    data = dialog.collect_data()
+
+    assert data["customer"]["inn"] == "7701234567"
+    assert data["customer"]["name"] == "ООО Новый заказчик"
+
+
+def test_customer_inn_taken_from_profile_when_same_org(monkeypatch, qt_app, tmp_path):
+    """Заказчик без ИНН, но это наша организация — ИНН из профиля."""
+    from ui import etrn_dialog as module
+
+    monkeypatch.setattr(module, "load_profile", lambda: dict(PROFILE))
+    monkeypatch.setattr(module, "all_profiles", lambda: {"9709112631": dict(PROFILE)})
+    monkeypatch.setattr(module, "organizations", lambda: [OOO_ROW])
+    monkeypatch.setattr(module, "get_terminals", lambda: [])
+    monkeypatch.setattr(module, "save_terminal", lambda data: 1)
+    monkeypatch.setattr(module, "get_vehicle_sizes", lambda vins: {})
+    monkeypatch.setattr(module, "save_vehicle_sizes", lambda vehicles: 0)
+    monkeypatch.setattr(module, "get_vehicle_tech", lambda plates: {})
+    monkeypatch.setattr(module, "save_vehicle_tech", lambda items: 0)
+    monkeypatch.setattr(module, "get_spec", lambda kind, model: {})
+    monkeypatch.setattr(module, "save_spec", lambda *a, **k: True)
+    contract = make_contract()
+    contract.customer = {"full_name": PROFILE["full_name"], "phone": "+79001234567"}
+
+    window = module.EtrnDialog(
+        contract, VEHICLES, address_of=lookup, output_dir=str(tmp_path),
+    )
+    try:
+        assert window.customer_inn.text() == PROFILE["inn"]
+    finally:
+        window.deleteLater()
+
+
+def test_find_customer_inn_fills_field(dialog, quiet, monkeypatch):
+    from services.etrn import salon_lookup
+
+    monkeypatch.setattr(
+        salon_lookup, "find_salon",
+        lambda name, city="": {"name": 'ООО "Клиент"', "inn": "9717156897"},
+    )
+    dialog.customer_inn.setText("")
+
+    dialog._on_find_customer_inn()
+
+    assert dialog.customer_inn.text() == "9717156897"
+
+
+def test_find_customer_inn_requires_name(dialog, quiet):
+    dialog.customer_name.setText("")
+
+    dialog._on_find_customer_inn()
+
+    assert quiet, "без наименования искать нечего"
+
+
 def test_party_phones_reach_title(dialog):
     dialog.customer_phone.setText("+7 900 111-22-33")
 
