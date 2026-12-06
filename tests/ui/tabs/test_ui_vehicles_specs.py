@@ -122,6 +122,25 @@ def test_from_gigachat_with_confirmation(tab, dialogs, monkeypatch):
     assert saved and saved[0][0] == "cargo"
 
 
+def test_gigachat_value_is_marked_draft(tab, dialogs, monkeypatch):
+    """Масса из GigaChat помечается как черновик, а не выдаётся за точную."""
+    from services.etrn import model_specs_llm
+
+    monkeypatch.setattr(
+        model_specs_llm, "ask_model_specs",
+        lambda kind, model, client=None: {
+            "values": {"mass_kg": "1915"}, "confidence": 0.9,
+        },
+    )
+    monkeypatch.setattr(model_specs_llm, "apply_result", lambda *a, **k: True)
+    row = prepare_row(tab, "Aion V EX")
+
+    tab._on_lookup_specs()
+
+    item = tab.table.item(row, tab.COL_MASS)
+    assert "gigachat" in item.toolTip().lower()
+
+
 def test_gigachat_rejected_by_operator(tab, dialogs, monkeypatch):
     from services.etrn import model_specs_llm
     from ui.tabs import vehicles_tab as module

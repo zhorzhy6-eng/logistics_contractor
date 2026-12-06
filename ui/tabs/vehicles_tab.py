@@ -61,7 +61,7 @@ from PyQt5.QtWidgets import (
 )
 from PyQt5.QtCore import QEvent, Qt, pyqtSignal
 
-from PyQt5.QtGui import QBrush
+from PyQt5.QtGui import QBrush, QColor
 
 from core.mirror import address_link
 from core.utils.address_utils import short_place_label
@@ -468,19 +468,28 @@ class VehiclesTab(TabMixin, QWidget):
         if answer != QMessageBox.Yes:
             return
         if values.get("mass_kg"):
-            self._set_mass(row, values["mass_kg"])
+            self._set_mass(row, values["mass_kg"], draft=True)
         apply_result(KIND_CARGO, model, result)
         QMessageBox.information(
             self, "Габариты",
             "Масса подставлена, характеристики сохранены в справочник моделей.",
         )
 
-    def _set_mass(self, row: int, value: str) -> None:
-        """Записывает массу в ячейку строки (габариты в таблице не колонка)."""
+    def _set_mass(self, row: int, value: str, *, draft: bool = False) -> None:
+        """
+        Записывает массу в ячейку строки (габариты в таблице не колонка).
+
+        :param draft: True — значение пришло от GigaChat: клетка помечается
+                      цветом и подсказкой, проверять по ОТТС обязательно
+        """
         index = self.COLUMN_INDEX.get(FIELD_MASS)
         if index is None:
             return
-        self.table.setItem(row, index, QTableWidgetItem(str(value)))
+        item = QTableWidgetItem(str(value))
+        if draft:
+            item.setBackground(QBrush(QColor(92, 78, 18)))
+            item.setToolTip("Черновик GigaChat — проверьте по ОТТС")
+        self.table.setItem(row, index, item)
         self._remember_row(row)
 
     def _on_import_requested(self) -> None:

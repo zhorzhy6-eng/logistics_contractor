@@ -41,6 +41,7 @@ from PyQt5.QtWidgets import (
     QTableWidgetItem, QVBoxLayout, QWidget,
 )
 from PyQt5.QtCore import Qt, QTimer
+from PyQt5.QtGui import QBrush, QColor
 
 from core.contracts.paths import OUTPUT_DIR, contract_output_path
 from db.crud.terminals import get_terminals, save_terminal
@@ -1434,6 +1435,10 @@ class EtrnDialog(QDialog):
 
         fields = ("mass", "length", "width", "height", "volume")
         plans = []
+        # Кэш по модели: одна и та же модель в разных строках должна получить
+        # ОДНИ цифры. Иначе GigaChat отвечает на каждую строку по-своему, и
+        # в таблице появляются разные массы у одинаковых машин (баг 06.12.2026).
+        by_model: Dict[str, Dict[str, Any]] = {}
         for row, vehicle in enumerate(self.vehicles):
             model = str(vehicle.get("brand_model") or "").strip()
             if not model:
@@ -1445,7 +1450,11 @@ class EtrnDialog(QDialog):
             ]
             if not empty:
                 continue
-            spec = self._model_spec(KIND_CARGO, model)
+            spec = by_model.get(model)
+            if spec is None:
+                spec = self._model_spec(KIND_CARGO, model)
+                if spec:
+                    by_model[model] = spec
             if spec:
                 plans.append({"row": row, "model": model, "values": spec,
                               "source": "справочник", "confidence": 1.0})
@@ -1461,6 +1470,7 @@ class EtrnDialog(QDialog):
                 )
                 return
             if result:
+                by_model[model] = result["values"]
                 plans.append({"row": row, "model": model,
                               "values": result["values"], "source": "GigaChat",
                               "confidence": result.get("confidence", 0.0)})
@@ -1504,10 +1514,14 @@ class EtrnDialog(QDialog):
                 item = self.cargo_table.item(row, CARGO_FIELD_COLUMNS[field])
                 if value and item is not None and not item.text().strip():
                     item.setText(value)
+                    if plan["source"] == "GigaChat":
+                        self._mark_draft(item)
             mass = str(values.get("mass_kg") or "").strip()
             item = self.cargo_table.item(row, CARGO_FIELD_COLUMNS["mass"])
             if mass and item is not None and not item.text().strip():
                 item.setText(mass)
+                if plan["source"] == "GigaChat":
+                    self._mark_draft(item)
             if plan["source"] == "GigaChat":
                 apply_result(KIND_CARGO, plan["model"], {
                     "values": values, "confidence": plan["confidence"],
@@ -1518,6 +1532,17 @@ class EtrnDialog(QDialog):
             f"Заполнено строк: {len(plans)}. Проверьте данные перед "
             "формированием файла.",
         )
+
+    @staticmethod
+    def _mark_draft(item: QTableWidgetItem) -> None:
+        """
+        Помечает значение, подставленное из GigaChat.
+
+        Цвет и подсказка говорят оператору: это черновик нейросети, а не
+        заводские данные. Проверять по ОТТС обязательно.
+        """
+        item.setBackground(QBrush(QColor(92, 78, 18)))
+        item.setToolTip("Черновик GigaChat — проверьте по ОТТС")
 
     def _refresh_cargo_from_specs(self) -> None:
         """Подставляет в таблицу груза значения из справочника моделей."""

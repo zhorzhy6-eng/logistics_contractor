@@ -61,8 +61,8 @@ def test_add_and_save_row(window, dialogs):
     assert window.table.rowCount() == 1
 
     window.table.item(0, 1).setText("GS8IIFL GX Premium")
-    window.table.item(0, 2).setText("1680")
-    window.table.item(0, 3).setText("4.73")
+    window.table.item(0, 3).setText("1680")
+    window.table.item(0, 4).setText("4.73")
     window._on_save()
 
     from services.etrn.model_specs import get_spec
@@ -139,6 +139,16 @@ def test_import_cancelled(window, dialogs, monkeypatch):
     window._on_import()
 
     assert not dialogs["information"], "отмена — без сообщений"
+
+
+def test_source_column_shows_llm(window, dialogs):
+    """Видно, откуда данные: подтверждённая подсказка помечается llm."""
+    from services.etrn.model_specs import save_spec
+
+    save_spec("cargo", "GS8", {"mass_kg": "2020"}, source="llm")
+    window.fill_table()
+
+    assert window.table.item(0, 2).text() == "llm"
 
 
 def test_add_models_from_database(window, dialogs, isolated_db):

@@ -50,6 +50,7 @@ KIND_TITLES = {
 COLUMNS = (
     ("Вид", None),
     ("Модель", "title"),
+    ("Источник", "source"),
     ("Масса, кг", "mass_kg"),
     ("Длина, м", "length_m"),
     ("Ширина, м", "width_m"),

@@ -402,6 +402,89 @@ def test_suggest_specs_unavailable_warns(dialog, quiet, monkeypatch):
     assert quiet, "недоступность GigaChat — предупреждение"
 
 
+def test_suggest_specs_same_model_gets_same_numbers(monkeypatch, qt_app, tmp_path):
+    """
+    Две машины одной модели получают ОДНИ цифры.
+
+    Раньше GigaChat спрашивали для каждой строки отдельно, и ответы
+    расходились (баг 06.12.2026: у трёх Aion V EX — три разных массы).
+    """
+    from services.etrn import model_specs_llm
+    from ui import etrn_dialog as module
+
+    vehicles = [
+        {"vin": "A1", "brand_model": "Aion V EX"},
+        {"vin": "A2", "brand_model": "Aion V EX"},
+    ]
+    monkeypatch.setattr(module, "load_profile", lambda: dict(PROFILE))
+    monkeypatch.setattr(module, "all_profiles", lambda: {"9709112631": dict(PROFILE)})
+    monkeypatch.setattr(module, "organizations", lambda: [OOO_ROW])
+    monkeypatch.setattr(module, "get_terminals", lambda: [])
+    monkeypatch.setattr(module, "save_terminal", lambda data: 1)
+    monkeypatch.setattr(module, "get_vehicle_sizes", lambda vins: {})
+    monkeypatch.setattr(module, "save_vehicle_sizes", lambda vehicles: 0)
+    monkeypatch.setattr(module, "get_vehicle_tech", lambda plates: {})
+    monkeypatch.setattr(module, "save_vehicle_tech", lambda items: 0)
+    monkeypatch.setattr(module, "get_spec", lambda kind, model: {})
+    monkeypatch.setattr(module, "save_spec", lambda *a, **k: True)
+    monkeypatch.setattr(
+        module.QMessageBox, "question",
+        staticmethod(lambda *args, **kwargs: QMessageBox.Yes),
+    )
+    monkeypatch.setattr(
+        module.QMessageBox, "information",
+        staticmethod(lambda *args, **kwargs: None),
+    )
+    monkeypatch.setattr(
+        module.QMessageBox, "warning",
+        staticmethod(lambda *args, **kwargs: None),
+    )
+    calls = []
+
+    def fake_ask(kind, model, client=None):
+        calls.append(model)
+        return {"values": {"mass_kg": "1915", "length_m": "4.605"},
+                "confidence": 0.95}
+
+    monkeypatch.setattr(model_specs_llm, "ask_model_specs", fake_ask)
+    monkeypatch.setattr(model_specs_llm, "apply_result", lambda *a, **k: True)
+
+    window = module.EtrnDialog(
+        make_contract(), vehicles, address_of=lookup, output_dir=str(tmp_path),
+    )
+    try:
+        window._on_suggest_specs()
+        assert calls == ["Aion V EX"], "одна модель — один запрос"
+        assert window.cargo_table.item(0, 2).text() == "1915"
+        assert window.cargo_table.item(1, 2).text() == "1915"
+    finally:
+        window.deleteLater()
+
+
+def test_suggest_specs_marks_draft(dialog, quiet, monkeypatch):
+    """Значение из GigaChat помечается как черновик."""
+    from services.etrn import model_specs_llm
+    from ui import etrn_dialog as module
+
+    monkeypatch.setattr(
+        module.QMessageBox, "question",
+        staticmethod(lambda *args, **kwargs: QMessageBox.Yes),
+    )
+    monkeypatch.setattr(
+        model_specs_llm, "ask_model_specs",
+        lambda kind, model, client=None: {
+            "values": {"mass_kg": "2020"}, "confidence": 0.9,
+        },
+    )
+    monkeypatch.setattr(model_specs_llm, "apply_result", lambda *a, **k: True)
+    dialog.cargo_table.item(0, 2).setText("")
+
+    dialog._on_suggest_specs()
+
+    item = dialog.cargo_table.item(0, 2)
+    assert "gigachat" in item.toolTip().lower()
+
+
 # ─────────────────────────────────────────────────────────────
 # Габариты машин
 # ─────────────────────────────────────────────────────────────
