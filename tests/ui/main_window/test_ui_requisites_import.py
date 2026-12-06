@@ -6,6 +6,10 @@
 диалог выбора файла → задача чтения → заполнение вкладки и отчёт.
 Чтение файла и DaData подменяются: тест не ходит в сеть и не зависит от
 состояния диска. Qt — в offscreen-режиме.
+
+Кнопка есть не на каждой вкладке (задание оператора 06.12.2026): на
+«Перевозимых авто», «Договоре» и «Заказчике» её убрали, поэтому здесь
+два встречных набора — где кнопка обязана быть и где её быть не должно.
 """
 
 import os
@@ -94,15 +98,40 @@ def window(qt_app, isolated_db, monkeypatch):
 # Кнопка на панели распознавания
 # ─────────────────────────────────────────────────────────────
 
-def test_every_tab_has_import_button(qt_app):
+def test_tabs_with_import_button(qt_app):
+    """Кнопка осталась на вкладках, где файл реквизитов имеет смысл."""
     from ui.tabs.carrier_tab import CarrierTab
-    from ui.tabs.customer_tab import CustomerTab
+    from ui.tabs.driver_tab import DriverTab
+    from ui.tabs.trailer_tab import TrailerTab
 
-    for tab_class in (CarrierTab, CustomerTab):
+    for tab_class in (CarrierTab, DriverTab, TrailerTab):
         tab = tab_class()
         button = tab.recognition_panel.btn_import
         assert button.text() == "📥 Импорт из файла"
         assert "Word, PDF" in button.toolTip()
+        tab.deleteLater()
+
+
+def test_tabs_without_import_button(qt_app):
+    """
+    «Перевозимые авто», «Договор», «Заказчик» — без кнопки импорта.
+
+    Кнопка не прячется, а не создаётся вовсе: иначе она занимала бы место
+    в строке, а `btn_import` на панели продолжал бы существовать.
+    """
+    from ui.tabs.contract_tab import ContractTab
+    from ui.tabs.customer_tab import CustomerTab
+    from ui.tabs.vehicles_tab import VehiclesTab
+
+    for tab_class in (ContractTab, CustomerTab, VehiclesTab):
+        tab = tab_class()
+        panel = tab.recognition_panel
+        assert not hasattr(panel, "btn_import"), (
+            f"{tab_class.__name__}: кнопка «Импорт из файла» не создаётся"
+        )
+        # Остальные кнопки панели на месте: вставка и распознавание.
+        assert panel.btn_paste is not None
+        assert panel.btn_recognize.text() == "Распознать вкладку"
         tab.deleteLater()
 
 
@@ -154,24 +183,18 @@ def test_carrier_tab_is_filled_from_file(window, monkeypatch):
     assert window.carrier_tab.recognition_panel.btn_import.isEnabled()
 
 
-def test_customer_tab_is_filled_from_file(window, monkeypatch):
-    from ui.main_window import recognition as recognition_module
+def test_customer_tab_has_no_file_import(window):
+    """
+    «Заказчик»: кнопки импорта нет, и главное окно сигнала с неё не ждёт.
 
-    monkeypatch.setattr(
-        QFileDialog, "getOpenFileName",
-        staticmethod(lambda *a, **k: ("D:/in/Реквизиты.pdf", "")),
-    )
-    monkeypatch.setattr(
-        recognition_module, "import_requisites",
-        lambda path: make_result(file_name="Реквизиты.pdf", file_format="PDF"),
-    )
-
-    window.customer_tab.recognition_panel.btn_import.click()
-
-    assert window.customer_tab.inn.text() == "7707654321"
-    assert window.customer_tab.correspondent_account.text() == (
-        "30101810400000000225"
-    )
+    Раньше файл заполнял и эту вкладку (реквизиты заказчика — такие же
+    реквизиты организации). С 06.12.2026 кнопка убрана вместе с сигналом
+    вкладки: `_on_requisites_finished` умеет заполнять её, но пути из UI
+    к этому больше нет — сервис импорта оставлен целиком.
+    """
+    assert not hasattr(window.customer_tab, "file_import_requested")
+    assert not hasattr(window.customer_tab.recognition_panel, "btn_import")
+    assert window._is_party_tab(window.customer_tab)
 
 
 def test_other_tabs_receive_text_only(window, monkeypatch):

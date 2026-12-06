@@ -307,6 +307,11 @@ class RecognitionPanel(QFrame):
     """
     Панель для вставки текста и распознавания через GigaChat.
     Используется на каждой вкладке отдельно.
+
+    Кнопка «📥 Импорт из файла» есть не везде: на вкладках «Перевозимые
+    авто», «Договор» и «Заказчик» её нет (`show_file_import_button=False`,
+    задание оператора 06.12.2026) — там файл реквизитов не нужен, и кнопка
+    только отнимала место у «Распознать вкладку».
     """
 
     recognize_requested = pyqtSignal(str)
@@ -319,6 +324,7 @@ class RecognitionPanel(QFrame):
         self,
         parent: Optional[QWidget] = None,
         placeholder: str = "Вставьте текст для распознавания...",
+        show_file_import_button: bool = True,
     ):
         super().__init__(parent)
         self.setObjectName("recognitionPanel")
@@ -342,13 +348,14 @@ class RecognitionPanel(QFrame):
         button_layout.addLayout(heading)
         button_layout.addStretch()
 
-        self.btn_import = theme.secondary_button(
-            "📥 Импорт из файла",
-            tooltip="Загрузить реквизиты из файла Word, PDF или Excel "
-                    "(данные берутся из документа, ЕГРЮЛ и банка по БИК)",
-        )
-        self.btn_import.clicked.connect(self._on_file_import)
-        button_layout.addWidget(self.btn_import)
+        if show_file_import_button:
+            self.btn_import = theme.secondary_button(
+                "📥 Импорт из файла",
+                tooltip="Загрузить реквизиты из файла Word, PDF или Excel "
+                        "(данные берутся из документа, ЕГРЮЛ и банка по БИК)",
+            )
+            self.btn_import.clicked.connect(self._on_file_import)
+            button_layout.addWidget(self.btn_import)
 
         self.btn_paste = theme.clipboard_button()
         self.btn_paste.clicked.connect(self._on_paste)

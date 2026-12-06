@@ -32,9 +32,6 @@ class CustomerTab(DadataFillMixin, DadataBankMixin, QWidget):
     """
 
     recognize_requested = pyqtSignal(str)
-    #: Кнопка «📥 Импорт из файла» на панели распознавания. Файл выбирает и
-    #: читает главное окно: вкладка про файлы ничего не знает.
-    file_import_requested = pyqtSignal()
 
     # ── Действия вкладки (ЭТАП 2B) ──
     create_contract_requested = pyqtSignal()
@@ -54,13 +51,14 @@ class CustomerTab(DadataFillMixin, DadataBankMixin, QWidget):
         layout = QVBoxLayout(content_widget)
 
         # ── Панель распознавания ──
+        # Кнопки «📥 Импорт из файла» здесь нет (задание оператора
+        # 06.12.2026): реквизиты заказчика берутся из справочника или
+        # распознаванием вставленного текста, файл на этой вкладке не нужен.
         self.recognition_panel = RecognitionPanel(
-            placeholder="Вставьте текст с данными заказчика (реквизиты организации)..."
+            placeholder="Вставьте текст с данными заказчика (реквизиты организации)...",
+            show_file_import_button=False,
         )
         self.recognition_panel.recognize_requested.connect(self._on_recognize_requested)
-        self.recognition_panel.file_import_requested.connect(
-            self._on_tab_file_import
-        )
         layout.addWidget(self.recognition_panel)
 
         # ── Группа «Общие сведения» ──
