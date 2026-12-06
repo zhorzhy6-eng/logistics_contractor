@@ -396,12 +396,18 @@ class EtrnDialog(QDialog):
 
     @staticmethod
     def _ensure_builtin_specs() -> None:
-        """Догружает встроенный справочник моделей, если база пуста."""
-        from services.etrn.model_specs import list_specs, load_builtin_specs
+        """
+        Приводит справочник моделей к проверенным данным.
+
+        Вызывается при каждом открытии окна, а не только на пустой базе:
+        черновики GigaChat (`source="llm"`) должны уступить встроенному
+        справочнику, иначе «кривые» цифры остаются в типовых моделях
+        (баг 07.12.2026: GS4 шёл с 1430 кг вместо 1745).
+        """
+        from services.etrn.model_specs import load_builtin_specs
 
         try:
-            if not list_specs():
-                load_builtin_specs()
+            load_builtin_specs()
         except Exception as exc:  # noqa: BLE001 — окно не должно падать
             logger.warning("Встроенный справочник моделей: %s", type(exc).__name__)
 
