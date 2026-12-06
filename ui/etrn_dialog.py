@@ -655,7 +655,7 @@ class EtrnDialog(QDialog):
         form.addRow("Телефон перевозчика *:", carrier_widget)
 
         unloading = (self.contract.unloadings or [{}])[0]
-        record = self._record(str(unloading.get("address", "")))
+        record = self._point_record(unloading)
         self.consignee_name = QLineEdit(
             str(record.get("salon_name", "") or unloading.get("name", ""))
         )
@@ -711,7 +711,7 @@ class EtrnDialog(QDialog):
     def _unloading_record(self) -> Dict[str, Any]:
         """Запись справочника точки выгрузки (для салона и города)."""
         unloading = (self.contract.unloadings or [{}])[0]
-        return self._record(str(unloading.get("address", "")))
+        return self._point_record(unloading)
 
     def _on_find_salon_inn(self) -> None:
         """
@@ -1219,7 +1219,7 @@ class EtrnDialog(QDialog):
     def _build_loading_block(self) -> None:
         form = self._group("Погрузка")
         loading = (self.contract.loadings or [{}])[0]
-        record = self._record(str(loading.get("address", "")))
+        record = self._point_record(loading)
 
         self.loading_address_label = QLabel(str(loading.get("address", "—")))
         self.loading_address_label.setWordWrap(True)
@@ -1274,6 +1274,28 @@ class EtrnDialog(QDialog):
         except Exception as exc:  # noqa: BLE001 — окно не должно падать
             logger.warning("Справочник адресов: %s", type(exc).__name__)
             return {}
+
+    def _point_record(self, point: Dict[str, Any]) -> Dict[str, Any]:
+        """
+        Запись справочника для точки маршрута.
+
+        Сначала по ссылке ``address_id``, потом по тексту адреса: адрес в
+        заявке часто записан иначе, чем в справочнике («влд. 112» против
+        «владение 112»), и точное совпадение не находится — салон с ИНН
+        и телефоном терялся (баг 07.12.2026).
+        """
+        point = point or {}
+        record_id = point.get("address_id") or point.get("id")
+        if record_id:
+            try:
+                from db.crud.addresses import get_address
+
+                found = get_address(int(record_id))
+                if found:
+                    return found
+            except Exception as exc:  # noqa: BLE001
+                logger.warning("Запись адреса по id: %s", type(exc).__name__)
+        return self._record(str(point.get("address", "")))
 
     def _organization_summary(self) -> str:
         if not self.profile:

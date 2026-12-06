@@ -1004,6 +1004,53 @@ def test_find_customer_inn_requires_name(dialog, quiet):
     assert quiet, "без наименования искать нечего"
 
 
+# ─────────────────────────────────────────────────────────────
+# Грузополучатель по ссылке на запись справочника
+# ─────────────────────────────────────────────────────────────
+
+def test_point_record_prefers_address_id(monkeypatch, qt_app, isolated_db, tmp_path):
+    """
+    Точка со ссылкой на справочник: салон берётся по id, а не по тексту.
+
+    Адрес в заявке часто записан иначе, чем в справочнике, и поиск по
+    строке терял салон с ИНН и телефоном.
+    """
+    from db.crud.addresses import save_address, set_address_details
+    from ui import etrn_dialog as module
+
+    addr_id = save_address(
+        "unloading", "141870, Московская обл, с. Белый Раст, влд. 112",
+        salon_name="ООО Салон", salon_inn="7701234567",
+    )
+    set_address_details(addr_id, {"salon_phone": "+79001234567"})
+    contract = make_contract()
+    contract.unloadings = [{
+        "address": "другой текст адреса", "address_id": addr_id, "name": "",
+    }]
+    monkeypatch.setattr(module, "load_profile", lambda: dict(PROFILE))
+    monkeypatch.setattr(module, "all_profiles", lambda: {"9709112631": dict(PROFILE)})
+    monkeypatch.setattr(module, "organizations", lambda: [OOO_ROW])
+    monkeypatch.setattr(module, "get_terminals", lambda: [])
+    monkeypatch.setattr(module, "save_terminal", lambda data: 1)
+    monkeypatch.setattr(module, "get_vehicle_sizes", lambda vins: {})
+    monkeypatch.setattr(module, "save_vehicle_sizes", lambda vehicles: 0)
+    monkeypatch.setattr(module, "get_vehicle_tech", lambda plates: {})
+    monkeypatch.setattr(module, "save_vehicle_tech", lambda items: 0)
+    monkeypatch.setattr(module, "get_spec", lambda kind, model: {})
+    monkeypatch.setattr(module, "save_spec", lambda *a, **k: True)
+
+    window = module.EtrnDialog(
+        contract, VEHICLES, address_of=lambda address: None,
+        output_dir=str(tmp_path),
+    )
+    try:
+        assert window.consignee_name.text() == "ООО Салон"
+        assert window.consignee_inn.text() == "7701234567"
+        assert window.consignee_phone.text() == "+79001234567"
+    finally:
+        window.deleteLater()
+
+
 def test_party_phones_reach_title(dialog):
     dialog.customer_phone.setText("+7 900 111-22-33")
 
