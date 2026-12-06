@@ -359,6 +359,7 @@ class EtrnDialog(QDialog):
         *,
         address_of: Optional[Callable[[str], Optional[Dict[str, Any]]]] = None,
         output_dir: Optional[str] = None,
+        folder: Optional[str] = None,
         parent=None,
     ):
         super().__init__(parent)
@@ -369,6 +370,10 @@ class EtrnDialog(QDialog):
         self.vehicles = list(vehicles or [])
         self.address_of = address_of
         self.output_dir = output_dir or str(OUTPUT_DIR)
+        #: Точная папка файла: папка созданного договора, если окно открыли
+        #: сразу после него. Тогда XML лежит рядом с договором, а не в
+        #: подпапке, пересчитанной по данным.
+        self.folder = folder or ""
         #: Справочник организаций — нужен только при добавлении своей
         #: организации (читается по кнопке, а не при открытии окна).
         self.organizations: List[Dict[str, Any]] = []
@@ -1748,9 +1753,14 @@ class EtrnDialog(QDialog):
             )
             return
 
-        path = contract_output_path(
-            self.output_dir, file_name_for(id_file), self.contract
-        )
+        if self.folder:
+            # Окно открыли сразу после договора — файл должен лежать рядом
+            # с ним, в той же папке рейса.
+            path = os.path.join(self.folder, file_name_for(id_file))
+        else:
+            path = contract_output_path(
+                self.output_dir, file_name_for(id_file), self.contract
+            )
 
         write_path = long_path(path)
         if os.path.exists(write_path):
@@ -1794,12 +1804,45 @@ class EtrnDialog(QDialog):
             except Exception as exc:  # noqa: BLE001
                 logger.warning("Профиль не сохранён: %s", type(exc).__name__)
         logger.info("Сформирован XML ЭТрН (%s байт)", len(payload))
-        QMessageBox.information(
-            self, "Файл готов",
+        self._show_file_ready(path)
+
+    def _show_file_ready(self, path: str) -> None:
+        """
+        Окно «Файл готов» с кнопкой «Открыть папку».
+
+        Файл лежит в папке рейса — той же, куда сохраняются договоры
+        (``contract_output_path``). Кнопка открывает её в проводнике: искать
+        путь руками в длинном сообщении неудобно.
+        """
+        folder = os.path.dirname(path)
+        box = QMessageBox(self)
+        box.setWindowTitle("Файл готов")
+        box.setIcon(QMessageBox.Information)
+        box.setText(
             f"Файл сформирован:\n{os.path.basename(path)}\n\n"
-            f"Папка: {os.path.dirname(path)}\n\n"
-            "Загрузите его в кабинет Контур.ЭТрН вручную.",
+            f"Папка: {folder}\n\n"
+            "Загрузите его в кабинет Контур.ЭТрН вручную."
         )
+        open_button = box.addButton("Открыть папку", QMessageBox.ActionRole)
+        box.addButton(QMessageBox.Ok)
+        box.exec_()
+        if box.clickedButton() is open_button:
+            self._open_folder(folder)
+
+    def _open_folder(self, folder: str) -> None:
+        """Открывает папку в проводнике (Windows) или через QDesktopServices."""
+        from PyQt5.QtCore import QUrl
+        from PyQt5.QtGui import QDesktopServices
+
+        if not folder or not os.path.isdir(folder):
+            QMessageBox.warning(
+                self, "Открыть папку", "Папка не найдена — возможно, её удалили."
+            )
+            return
+        if not QDesktopServices.openUrl(QUrl.fromLocalFile(folder)):
+            QMessageBox.information(
+                self, "Открыть папку", f"Папка: {folder}"
+            )
 
     # ─────────────────────────────────────────────────────────
     # Совместимость с тестами

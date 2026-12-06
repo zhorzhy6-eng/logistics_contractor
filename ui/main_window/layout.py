@@ -32,6 +32,7 @@
 """
 
 import logging
+import os
 
 from PyQt5.QtCore import QSize, QTimer
 from PyQt5.QtWidgets import (
@@ -568,10 +569,14 @@ class LayoutMixin:
             return
 
         logger.info("Открыто окно ЭТрН")
+        # Папка последнего созданного договора: XML ложится рядом с ним,
+        # а не в подпапку, пересчитанную по данным (баг 07.12.2026).
+        folder = getattr(self, "_last_contract_folder", None)
         dialog = EtrnDialog(
             data,
             list(data.vehicles or []),
             address_of=self._etrn_address_of(),
+            folder=folder if folder and os.path.isdir(folder) else None,
             parent=self,
         )
         dialog.exec_()

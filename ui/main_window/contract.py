@@ -660,6 +660,9 @@ class ContractMixin:
         в output/, и до них больше не нужно добираться вручную.
         """
         folder = os.path.dirname(os.path.abspath(path))
+        # Запоминаем папку рейса: окно ЭТрН положит XML рядом с договором,
+        # а не в пересчитанную по данным подпапку (баг 07.12.2026).
+        self._last_contract_folder = folder
 
         box = QMessageBox(self)
         box.setWindowTitle("Успех")

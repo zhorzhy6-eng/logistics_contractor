@@ -186,6 +186,13 @@ def quiet(monkeypatch):
         module.QMessageBox, "question",
         staticmethod(lambda *args, **kwargs: module.QMessageBox.Yes),
     )
+    # Окно «Файл готов» — это QMessageBox с кнопкой «Открыть папку» и
+    # собственным exec_(); в offscreen-тесте его нужно заменить заглушкой,
+    # иначе прогон падает при закрытии модального окна.
+    monkeypatch.setattr(
+        module.EtrnDialog, "_show_file_ready",
+        lambda self, path: shown.append(("file", path)),
+    )
     return shown
 
 
@@ -581,6 +588,92 @@ def test_dimensions_in_generated_xml(dialog, quiet):
     gabar = operation.find("Габар")
     assert gabar is not None
     assert gabar.get("ДлЗнач") == "4.50"
+
+
+# ─────────────────────────────────────────────────────────────
+# Папка файла: рядом с договором и кнопка «Открыть папку»
+# ─────────────────────────────────────────────────────────────
+
+def _make_window(monkeypatch, qt_app, tmp_path, **kwargs):
+    from ui import etrn_dialog as module
+
+    monkeypatch.setattr(module, "load_profile", lambda: dict(PROFILE))
+    monkeypatch.setattr(module, "all_profiles", lambda: {"9709112631": dict(PROFILE)})
+    monkeypatch.setattr(module, "organizations", lambda: [OOO_ROW])
+    monkeypatch.setattr(module, "get_terminals", lambda: [])
+    monkeypatch.setattr(module, "save_terminal", lambda data: 1)
+    monkeypatch.setattr(module, "get_vehicle_sizes", lambda vins: {})
+    monkeypatch.setattr(module, "save_vehicle_sizes", lambda vehicles: 0)
+    monkeypatch.setattr(module, "get_vehicle_tech", lambda plates: {})
+    monkeypatch.setattr(module, "save_vehicle_tech", lambda items: 0)
+    monkeypatch.setattr(module, "get_spec", lambda kind, model: {})
+    monkeypatch.setattr(module, "save_spec", lambda *a, **k: True)
+    return module.EtrnDialog(
+        make_contract(), VEHICLES, address_of=lookup,
+        output_dir=str(tmp_path), **kwargs,
+    )
+
+
+def test_file_goes_to_contract_folder(monkeypatch, qt_app, tmp_path, quiet):
+    """XML ложится в папку созданного договора, а не в подпапку."""
+    folder = tmp_path / "рейс"
+    folder.mkdir()
+    window = _make_window(monkeypatch, qt_app, tmp_path, folder=str(folder))
+    try:
+        window._on_generate()
+
+        assert window.last_path
+        assert os.path.dirname(window.last_path) == str(folder)
+        from ui.etrn_dialog import long_path
+
+        assert os.path.exists(long_path(window.last_path))
+    finally:
+        window.deleteLater()
+
+
+def test_ready_window_has_open_folder_button(monkeypatch, qt_app, tmp_path):
+    """В окне «Файл готов» есть кнопка «Открыть папку»."""
+    from ui import etrn_dialog as module
+
+    window = _make_window(monkeypatch, qt_app, tmp_path)
+    captured = {}
+
+    class FakeBox:
+        # Класс подменяет QMessageBox целиком, поэтому константы нужны свои.
+        Information = 1
+        ActionRole = 2
+        Ok = "OK"
+
+        def __init__(self, parent=None):
+            self.buttons = []
+
+        def setWindowTitle(self, *args):
+            pass
+
+        def setIcon(self, *args):
+            pass
+
+        def setText(self, text):
+            captured["text"] = text
+
+        def addButton(self, *args):
+            self.buttons.append(str(args[0]))
+            return str(args[0])
+
+        def exec_(self):
+            captured["buttons"] = list(self.buttons)
+            return 0
+
+        def clickedButton(self):
+            return None
+
+    monkeypatch.setattr(module, "QMessageBox", FakeBox)
+    try:
+        window._show_file_ready(str(tmp_path / "файл.xml"))
+    finally:
+        window.deleteLater()
+
+    assert "Открыть папку" in captured.get("buttons", [])
 
 
 def test_role_switch_changes_sender_flag(dialog):
