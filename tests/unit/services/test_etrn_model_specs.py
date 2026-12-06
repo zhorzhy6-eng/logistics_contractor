@@ -21,6 +21,17 @@ def test_normalize_strips_engine_and_gearbox():
     assert normalize_model("S9 SX Premium") == "s9"
 
 
+def test_normalize_strips_russian_trims():
+    """В справочнике комплектации пишут по-русски: «Комфорт», «Премиум»."""
+    assert normalize_model("JETOUR X70PLUS 1.6Т 7DCT Комфорт") == "jetourx70plus"
+    assert normalize_model("JETOUR T2 2.0Т 8AT Премиум") == "jetourt2"
+
+
+def test_normalize_strips_hybrid_marks():
+    """«i-DM», «1.5TD», «1DHT», «PHEV» в названии — не модель."""
+    assert normalize_model("JETOUR T1 i-DM 1.5TD 1DHT Премиум PHEV") == "jetourt1dm1dht"
+
+
 def test_normalize_keeps_brand_when_present():
     assert normalize_model("GAC GS8") == "gacgs8"
     assert normalize_model("VOLVO FH") == "volvofh"
