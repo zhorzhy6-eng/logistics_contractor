@@ -189,7 +189,8 @@ __all__ = [
     "delete_organization", "find_organization_id", "get_all_organizations",
     "load_organization", "load_organization_by_id", "restore_organization",
     "save_organization", "search_organizations", "update_organization",
-    "load_contract_vehicles", "load_driver_vehicle", "save_driver_vehicle", "save_vehicles",
+    "load_contract_vehicles", "load_driver_vehicle", "save_driver_vehicle",
+    "save_vehicles",
     # схема, миграции, поиск, справочник салонов
     "INDEXES", "SOFT_DELETE_TABLES", "rebuild_fts_index",
     "SALONS_XLSX_NAME", "SALON_COLUMN_KEYS", "read_salons_rows",
