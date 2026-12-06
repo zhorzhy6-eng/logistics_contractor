@@ -1032,6 +1032,14 @@ class EtrnDialog(QDialog):
         self.btn_save_models.clicked.connect(self._on_save_cargo_models)
         form.addRow("", self.btn_save_models)
 
+        self.btn_suggest_specs = QPushButton("🤖 Подсказать характеристики")
+        self.btn_suggest_specs.setToolTip(
+            "Заполнить пустые массу и габариты: справочник моделей, затем "
+            "черновик GigaChat — с подтверждением, без автозамены"
+        )
+        self.btn_suggest_specs.clicked.connect(self._on_suggest_specs)
+        form.addRow("", self.btn_suggest_specs)
+
     def _model_spec(self, kind: str, model: Any) -> Dict[str, str]:
         """Запись справочника моделей или пустой словарь (окно не падает)."""
         text = str(model or "").strip()
@@ -1406,6 +1414,110 @@ class EtrnDialog(QDialog):
         if self.cargo_table.columnCount():
             self._refresh_cargo_from_specs()
         self._apply_known_tech()
+
+    def _on_suggest_specs(self) -> None:
+        """
+        Кнопка «🤖 Подсказать»: заполняет пустые характеристики по моделям.
+
+        Сначала справочник (проверенные данные), затем GigaChat — черновик.
+        Ничего не применяется без подтверждения оператора: у языковой
+        модели цифры могут быть неверными, а масса в накладной — не то
+        место, где это допустимо.
+        """
+        from services.etrn.model_specs import KIND_CARGO
+        from services.etrn.model_specs_llm import (
+            CONFIDENCE_MIN,
+            SpecsUnavailable,
+            apply_result,
+            ask_model_specs,
+        )
+
+        fields = ("mass", "length", "width", "height", "volume")
+        plans = []
+        for row, vehicle in enumerate(self.vehicles):
+            model = str(vehicle.get("brand_model") or "").strip()
+            if not model:
+                continue
+            empty = [
+                field for field in fields
+                if not (self.cargo_table.item(row, CARGO_FIELD_COLUMNS[field]) or
+                        QTableWidgetItem()).text().strip()
+            ]
+            if not empty:
+                continue
+            spec = self._model_spec(KIND_CARGO, model)
+            if spec:
+                plans.append({"row": row, "model": model, "values": spec,
+                              "source": "справочник", "confidence": 1.0})
+                continue
+            try:
+                result = ask_model_specs(KIND_CARGO, model)
+            except SpecsUnavailable as exc:
+                logger.warning("GigaChat недоступен: %s", type(exc).__name__)
+                QMessageBox.warning(
+                    self, "Подсказка характеристик",
+                    "GigaChat недоступен. Проверьте ключ в настройках или "
+                    "впишите массу вручную.",
+                )
+                return
+            if result:
+                plans.append({"row": row, "model": model,
+                              "values": result["values"], "source": "GigaChat",
+                              "confidence": result.get("confidence", 0.0)})
+
+        if not plans:
+            QMessageBox.information(
+                self, "Подсказка характеристик",
+                "Нет моделей с пустыми характеристиками — либо ничего не "
+                "нашлось в справочнике и у GigaChat.",
+            )
+            return
+
+        lines = []
+        for plan in plans:
+            values = plan["values"]
+            mass = values.get("mass_kg") or "—"
+            size = " × ".join(
+                str(values.get(key) or "—")
+                for key in ("length_m", "width_m", "height_m")
+            )
+            note = ""
+            if plan["source"] == "GigaChat" and plan["confidence"] < CONFIDENCE_MIN:
+                note = f" (уверенность {plan['confidence']:.2f} — проверьте)"
+            lines.append(
+                f"{plan['model']}: {mass} кг, {size} м{note} "
+                f"[{plan['source']}]"
+            )
+        answer = QMessageBox.question(
+            self, "Подсказка характеристик",
+            "Заполнить пустые поля?\n\n" + "\n".join(lines),
+            QMessageBox.Yes | QMessageBox.No, QMessageBox.No,
+        )
+        if answer != QMessageBox.Yes:
+            return
+
+        for plan in plans:
+            row = plan["row"]
+            values = plan["values"]
+            for field, spec_field in _SPEC_FIELDS.items():
+                value = str(values.get(spec_field) or "").strip()
+                item = self.cargo_table.item(row, CARGO_FIELD_COLUMNS[field])
+                if value and item is not None and not item.text().strip():
+                    item.setText(value)
+            mass = str(values.get("mass_kg") or "").strip()
+            item = self.cargo_table.item(row, CARGO_FIELD_COLUMNS["mass"])
+            if mass and item is not None and not item.text().strip():
+                item.setText(mass)
+            if plan["source"] == "GigaChat":
+                apply_result(KIND_CARGO, plan["model"], {
+                    "values": values, "confidence": plan["confidence"],
+                })
+        logger.info("Подсказка характеристик применена: %s", len(plans))
+        QMessageBox.information(
+            self, "Подсказка характеристик",
+            f"Заполнено строк: {len(plans)}. Проверьте данные перед "
+            "формированием файла.",
+        )
 
     def _refresh_cargo_from_specs(self) -> None:
         """Подставляет в таблицу груза значения из справочника моделей."""

@@ -280,6 +280,18 @@ class VehiclesTab(TabMixin, QWidget):
         self.btn_import_excel.clicked.connect(self._on_import_requested)
         button_layout.addWidget(self.btn_import_excel)
 
+        # ── Масса и габариты по модели ──
+        # Сначала ищем в справочнике моделей (точно), затем спрашиваем
+        # GigaChat и показываем черновик на подтверждение. Автоматически
+        # в накладную цифры модели не попадают: проверяет оператор.
+        self.btn_specs = theme.secondary_button(
+            "🔎 Габариты",
+            tooltip="Масса и габариты выделенной машины: из справочника "
+                    "моделей, а если там нет — черновик от GigaChat на проверку",
+        )
+        self.btn_specs.clicked.connect(self._on_lookup_specs)
+        button_layout.addWidget(self.btn_specs)
+
         button_layout.addStretch()
 
         # ── Подпись о ненадёжных VIN (пустая, пока всё в порядке) ──
@@ -366,6 +378,110 @@ class VehiclesTab(TabMixin, QWidget):
 
         # Оператор поправил ячейку — подсветка VIN пересчитывается сразу.
         self.table.itemChanged.connect(self._on_item_changed)
+
+    def _on_lookup_specs(self) -> None:
+        """
+        Кнопка «🔎 Габариты»: масса и габариты выделенной машины по модели.
+
+        Порядок: справочник моделей (проверенные данные) → GigaChat
+        (черновик с подтверждением). В накладную масса попадает только
+        после ответа оператора; подтверждённое сохраняется в справочник.
+        """
+        from services.etrn.model_specs import KIND_CARGO, get_spec
+        from services.etrn.model_specs_llm import (
+            CONFIDENCE_MIN,
+            SpecsUnavailable,
+            apply_result,
+            ask_model_specs,
+        )
+
+        row = self.table.currentRow()
+        if row < 0:
+            QMessageBox.information(self, "Габариты", "Выберите строку машины.")
+            return
+        model = self._cell_text(row, FIELD_BRAND).strip()
+        if not model:
+            QMessageBox.information(
+                self, "Габариты",
+                "У машины не заполнена марка/модель — искать нечего.",
+            )
+            return
+
+        spec = get_spec(KIND_CARGO, model)
+        if spec:
+            mass = str(spec.get("mass_kg") or "").strip()
+            if mass:
+                self._set_mass(row, mass)
+            dimensions = " × ".join(
+                str(spec.get(key) or "—") for key in ("length_m", "width_m", "height_m")
+            )
+            QMessageBox.information(
+                self, "Габариты",
+                f"Данные из справочника моделей.\n\n"
+                f"Масса: {mass or '—'} кг\nГабариты: {dimensions} м",
+            )
+            return
+
+        try:
+            result = ask_model_specs(KIND_CARGO, model)
+        except SpecsUnavailable as exc:
+            logger.warning("GigaChat недоступен: %s", type(exc).__name__)
+            QMessageBox.warning(
+                self, "Габариты",
+                "GigaChat недоступен. Проверьте ключ в настройках или "
+                "впишите массу вручную.",
+            )
+            return
+        if not result:
+            QMessageBox.information(
+                self, "Габариты",
+                "Ни в справочнике, ни у GigaChat нет точных данных по этой "
+                "модели. Впишите массу вручную.",
+            )
+            return
+
+        values = result["values"]
+        lines = [f"Модель: {model}", ""]
+        if values.get("mass_kg"):
+            lines.append(f"Масса: {values['mass_kg']} кг")
+        if values.get("length_m"):
+            lines.append(
+                "Габариты: "
+                + " × ".join(
+                    str(values.get(key) or "—")
+                    for key in ("length_m", "width_m", "height_m")
+                )
+                + " м"
+            )
+        if result.get("reason"):
+            lines.append(f"Основание: {result['reason']}")
+        if result.get("confidence", 0) < CONFIDENCE_MIN:
+            lines.append(
+                f"\nУверенность модели: {result['confidence']:.2f} — "
+                "обязательно сверьте с ОТТС."
+            )
+        lines.append("\nПрименить и запомнить в справочнике?")
+        answer = QMessageBox.question(
+            self, "Габариты — черновик GigaChat", "\n".join(lines),
+            QMessageBox.Yes | QMessageBox.No, QMessageBox.No,
+        )
+        if answer != QMessageBox.Yes:
+            return
+        if values.get("mass_kg"):
+            self._set_mass(row, values["mass_kg"])
+        apply_result(KIND_CARGO, model, result)
+        QMessageBox.information(
+            self, "Габариты",
+            "Масса подставлена, характеристики сохранены в справочник моделей.",
+        )
+
+    def _set_mass(self, row: int, value: str) -> None:
+        """Записывает массу в ячейку строки (габариты в таблице не колонка)."""
+        index = self.COLUMN_INDEX.get(FIELD_MASS)
+        if index is None:
+            return
+        self.table.setItem(row, index, QTableWidgetItem(str(value)))
+        self._remember_row(row)
 
     def _on_import_requested(self) -> None:
         """

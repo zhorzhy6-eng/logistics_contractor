@@ -138,3 +138,25 @@ def test_list_vehicle_models_by_frequency(isolated_db):
     models = list_vehicle_models()
 
     assert models == ["GS8IIFL GX Premium", "JETOUR X70PLUS"]
+
+
+def test_apply_result_saves_with_llm_source(isolated_db):
+    """Подтверждённая подсказка GigaChat помечается источником llm."""
+    from services.etrn.model_specs_llm import apply_result
+
+    ok = apply_result("cargo", "GS8", {
+        "values": {"mass_kg": "2020", "length_m": "4.98"},
+        "confidence": 0.95,
+    })
+
+    assert ok is True
+    spec = get_spec("cargo", "GS8")
+    assert spec["mass_kg"] == "2020"
+    assert spec["source"] == "llm"
+
+
+def test_apply_result_empty_is_false(isolated_db):
+    from services.etrn.model_specs_llm import apply_result
+
+    assert apply_result("cargo", "GS8", {}) is False
+    assert apply_result("cargo", "GS8", {"values": {}}) is False

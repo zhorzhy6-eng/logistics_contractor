@@ -22,6 +22,7 @@ os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 
 import pytest  # noqa: E402
 from xml.etree import ElementTree as ET  # noqa: E402
+from PyQt5.QtWidgets import QMessageBox  # noqa: E402
 
 from core.data.contract_data import ContractData  # noqa: E402
 from core.etrn import validate_bytes  # noqa: E402
@@ -332,6 +333,73 @@ def test_save_cargo_models_needs_values(dialog, quiet):
     dialog._on_save_cargo_models()
 
     assert quiet, "пустые значения не сохраняются"
+
+
+# ─────────────────────────────────────────────────────────────
+# Подсказка характеристик (GigaChat) в окне ЭТрН
+# ─────────────────────────────────────────────────────────────
+
+LLM_VALUES = {"mass_kg": "2020", "length_m": "4.98", "width_m": "1.95",
+              "height_m": "1.78"}
+
+
+def test_suggest_specs_fills_from_llm(dialog, quiet, monkeypatch):
+    from services.etrn import model_specs_llm
+    from ui import etrn_dialog as module
+
+    monkeypatch.setattr(
+        module.QMessageBox, "question",
+        staticmethod(lambda *args, **kwargs: QMessageBox.Yes),
+    )
+    monkeypatch.setattr(
+        model_specs_llm, "ask_model_specs",
+        lambda kind, model, client=None: {
+            "values": dict(LLM_VALUES), "confidence": 0.95, "reason": "gac.ru",
+        },
+    )
+    monkeypatch.setattr(model_specs_llm, "apply_result", lambda *a, **k: True)
+    dialog.cargo_table.item(0, 2).setText("")
+    dialog.cargo_table.item(0, 3).setText("")
+
+    dialog._on_suggest_specs()
+
+    assert dialog.cargo_table.item(0, 2).text() == "2020"
+    assert dialog.cargo_table.item(0, 3).text() == "4.98"
+
+
+def test_suggest_specs_rejected_by_operator(dialog, quiet, monkeypatch):
+    from services.etrn import model_specs_llm
+    from ui import etrn_dialog as module
+
+    monkeypatch.setattr(
+        module.QMessageBox, "question",
+        staticmethod(lambda *args, **kwargs: QMessageBox.No),
+    )
+    monkeypatch.setattr(
+        model_specs_llm, "ask_model_specs",
+        lambda kind, model, client=None: {
+            "values": dict(LLM_VALUES), "confidence": 0.5,
+        },
+    )
+    dialog.cargo_table.item(0, 2).setText("")
+
+    dialog._on_suggest_specs()
+
+    assert dialog.cargo_table.item(0, 2).text() == ""
+
+
+def test_suggest_specs_unavailable_warns(dialog, quiet, monkeypatch):
+    from services.etrn import model_specs_llm
+
+    def boom(kind, model, client=None):
+        raise model_specs_llm.SpecsUnavailable("нет ключа")
+
+    monkeypatch.setattr(model_specs_llm, "ask_model_specs", boom)
+    dialog.cargo_table.item(0, 2).setText("")
+
+    dialog._on_suggest_specs()
+
+    assert quiet, "недоступность GigaChat — предупреждение"
 
 
 # ─────────────────────────────────────────────────────────────
