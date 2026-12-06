@@ -312,6 +312,68 @@ def test_profile_dialog_search_filters_directory(qt_app):
 
 
 # ─────────────────────────────────────────────────────────────
+# Первый запуск: организаций ещё нет
+# ─────────────────────────────────────────────────────────────
+
+@pytest.fixture
+def empty_dialog(monkeypatch, qt_app, tmp_path):
+    """Окно без сохранённых профилей — состояние первого запуска."""
+    from ui import etrn_dialog as module
+
+    monkeypatch.setattr(module, "load_profile", lambda: {})
+    monkeypatch.setattr(module, "all_profiles", lambda: {})
+    monkeypatch.setattr(module, "organizations", lambda: [OOO_ROW, IP_ROW])
+
+    window = module.EtrnDialog(
+        make_contract(), VEHICLES, address_of=lookup, output_dir=str(tmp_path),
+    )
+    yield window
+    window.deleteLater()
+
+
+def test_empty_list_has_only_service_items(empty_dialog):
+    """Нет профилей — в списке только «выберите» и «добавить», без чужих."""
+    from ui.etrn_dialog import ADD_ORGANIZATION
+
+    data = [
+        empty_dialog.org_combo.itemData(index)
+        for index in range(empty_dialog.org_combo.count())
+    ]
+    assert data == ["", ADD_ORGANIZATION]
+
+
+def test_empty_list_explains_what_to_do(empty_dialog):
+    """Пустой список не оставляет оператора без объяснения."""
+    text = empty_dialog.org_label.text().lower()
+
+    assert "не добавлены" in text
+    assert "добавление организации" in text
+
+
+def test_first_show_opens_profile_dialog(empty_dialog, monkeypatch):
+    """При первом показе без организаций сразу предлагаем добавить."""
+    opened = []
+    monkeypatch.setattr(
+        empty_dialog, "_on_edit_profile", lambda: opened.append(True)
+    )
+
+    empty_dialog.show()
+    empty_dialog.show()          # второй показ диалог не повторяет
+
+    assert opened == [True]
+
+
+def test_show_does_not_open_dialog_when_organizations_exist(dialog, monkeypatch):
+    """Если организации уже добавлены — ничего не навязываем."""
+    opened = []
+    monkeypatch.setattr(dialog, "_on_edit_profile", lambda: opened.append(True))
+
+    dialog.show()
+
+    assert opened == []
+
+
+# ─────────────────────────────────────────────────────────────
 # Проверка и генерация
 # ─────────────────────────────────────────────────────────────
 

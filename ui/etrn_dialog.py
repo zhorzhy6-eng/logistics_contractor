@@ -202,6 +202,9 @@ class OrganizationProfileDialog(QDialog):
         buttons.addWidget(save)
         layout.addLayout(buttons)
 
+        # Курсор сразу в поиск: справочник большой, листать его не нужно.
+        self.search_edit.setFocus()
+
     def _on_search_changed(self, text: str = "") -> None:
         """
         Фильтрует справочник по ИНН или названию (до 50 строк).
@@ -323,6 +326,8 @@ class EtrnDialog(QDialog):
         self.profile = load_profile()
         #: Последний сформированный файл (для тестов и отчёта окна).
         self.last_path = ""
+        #: Предлагали ли уже добавить организацию при первом показе окна.
+        self._profile_prompted = False
 
         self._build_ui()
         self._fill_from_data()
@@ -333,7 +338,6 @@ class EtrnDialog(QDialog):
 
     def _build_ui(self) -> None:
         outer = QVBoxLayout(self)
-
         scroll = QScrollArea()
         scroll.setWidgetResizable(True)
         inner = QWidget()
@@ -426,6 +430,17 @@ class EtrnDialog(QDialog):
         form.addRow("Должность *:", self.signer_position)
 
         self._select_saved_organization()
+        self._update_organization_hint()
+
+    def _update_organization_hint(self) -> None:
+        """Подсказка, пока не добавлено ни одной своей организации."""
+        if self.saved_profiles:
+            return
+        self.org_label.setText(
+            "Организации ещё не добавлены. Нажмите «Реквизиты и добавление "
+            "организации…» и найдите организацию в справочнике по ИНН или "
+            "названию — она запомнится и появится в списке."
+        )
 
     def _fill_organization_combo(self) -> None:
         """Заполняет список нашими организациями (сохранённые профили)."""
@@ -655,6 +670,20 @@ class EtrnDialog(QDialog):
                 self.signer_position.setText(
                     str(self.profile.get("director_position", ""))
                 )
+
+    def showEvent(self, event) -> None:
+        """
+        Первый показ окна: если организаций нет — сразу предлагаем добавить.
+
+        Иначе оператор видит пустой список и не понимает, что делать.
+        Диалог открывается ОДИН раз за жизнь окна и только когда своих
+        организаций действительно нет.
+        """
+        super().showEvent(event)
+        if self._profile_prompted or self.saved_profiles:
+            return
+        self._profile_prompted = True
+        self._on_edit_profile()
 
     def _cargo_vehicles(self) -> List[Dict[str, Any]]:
         """Машины с массой из таблицы (её оператор может поправить)."""
