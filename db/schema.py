@@ -140,6 +140,7 @@ def create_all(conn: sqlite3.Connection) -> None:
             license_expiry_date TEXT,
             license_categories TEXT,
             phone TEXT,
+            inn TEXT,
             default_carrier_id INTEGER,
             is_deleted INTEGER DEFAULT 0,
             created_at TEXT DEFAULT CURRENT_TIMESTAMP,

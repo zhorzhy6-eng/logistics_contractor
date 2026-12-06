@@ -15,10 +15,10 @@ import re
 from typing import Any, Dict, List
 
 from PyQt5.QtWidgets import (
-    QWidget, QVBoxLayout, QFormLayout, QDateEdit,
-    QGroupBox, QScrollArea, QComboBox,
+    QWidget, QVBoxLayout, QFormLayout, QDateEdit, QHBoxLayout,
+    QGroupBox, QScrollArea, QComboBox, QPushButton, QMessageBox,
 )
-from PyQt5.QtCore import QDate, pyqtSignal
+from PyQt5.QtCore import QDate, Qt, pyqtSignal
 
 from db.database import get_all_organizations
 from ui import theme
@@ -195,6 +195,25 @@ class DriverTab(DadataDriverMixin, QWidget):
         self.registration_address = PasteableTextEdit("Полный адрес регистрации", max_height=60)
         passport_layout.addRow("Адрес регистрации *", self.registration_address)
 
+        # ИНН физлица (для СвВодит@ИННФЛ в ЭТрН). Кнопка «🔎» ищет ИНН в
+        # сервисе ФНС по ФИО и паспорту: у ИП и самозанятых этот номер
+        # знает не каждый водитель наизусть.
+        self.inn = PasteableLineEdit("XXXXXXXXXXXX")
+        self.inn.setMaxLength(12)
+        inn_row = QHBoxLayout()
+        inn_row.setContentsMargins(0, 0, 0, 0)
+        inn_row.addWidget(self.inn)
+        self.btn_find_inn = QPushButton("🔎")
+        self.btn_find_inn.setToolTip(
+            "Узнать ИНН в сервисе ФНС по ФИО, дате рождения и паспорту"
+        )
+        self.btn_find_inn.setFixedWidth(34)
+        self.btn_find_inn.clicked.connect(self._on_find_inn)
+        inn_row.addWidget(self.btn_find_inn)
+        inn_widget = QWidget()
+        inn_widget.setLayout(inn_row)
+        passport_layout.addRow("ИНН", inn_widget)
+
         layout.addWidget(passport_group)
 
         # ── Группа «Водительское удостоверение» ──
@@ -334,6 +353,90 @@ class DriverTab(DadataDriverMixin, QWidget):
         count = self.fill_carriers()
         logger.debug(f"UI: список перевозчиков обновлён вручную ({count})")
 
+    def _on_find_inn(self) -> None:
+        """
+        Кнопка «🔎» у поля ИНН: ищет ИНН в сервисе ФНС.
+
+        Данные уходят в ФНС России — поэтому сначала подтверждение.
+        Капча и недоступность сервиса не считаются ошибкой программы:
+        оператор получает текст и при необходимости вводит ИНН вручную.
+        """
+        from infrastructure.api import fns_inn
+
+        full_name = self.full_name.text().strip()
+        series = _normalize_series(self.passport_series.text())
+        number = self.passport_number.text().strip()
+        if not full_name or not series or not number:
+            QMessageBox.warning(
+                self, "ИНН",
+                "Для поиска нужны ФИО и паспортные данные водителя.",
+            )
+            return
+
+        answer = QMessageBox.question(
+            self, "ИНН в сервисе ФНС",
+            "Отправить ФИО, дату рождения и паспортные данные в сервис "
+            "ФНС России, чтобы узнать ИНН?\n\n"
+            "Данные передаются только в ФНС (service.nalog.ru).",
+            QMessageBox.Yes | QMessageBox.No,
+            QMessageBox.No,
+        )
+        if answer != QMessageBox.Yes:
+            return
+
+        client = fns_inn.FnsInnClient()
+        self.setCursor(Qt.WaitCursor)
+        try:
+            result = client.find_inn(
+                full_name=full_name,
+                birth_date=self.birth_date.date().toString("dd.MM.yyyy"),
+                passport_series=series,
+                passport_number=number,
+                passport_issue_date=(
+                    self.passport_issue_date.date().toString("dd.MM.yyyy")
+                ),
+            )
+        except fns_inn.FnsCaptchaRequired:
+            QMessageBox.information(
+                self, "ИНН",
+                "Сервис ФНС просит ввод капчи. Откройте "
+                "service.nalog.ru/inn.do, получите ИНН там и впишите вручную.",
+            )
+            return
+        except fns_inn.FnsInnError as exc:
+            logger.warning("Сервис ФНС недоступен: %s", type(exc).__name__)
+            QMessageBox.warning(
+                self, "ИНН",
+                "Сервис ФНС сейчас недоступен. Введите ИНН вручную.",
+            )
+            return
+        finally:
+            self.unsetCursor()
+
+        if result["state"] == fns_inn.STATE_FOUND:
+            inn = result["inn"]
+            if not fns_inn.validate_inn(inn):
+                QMessageBox.warning(
+                    self, "ИНН",
+                    f"Сервис вернул номер {inn}, но он не проходит проверку "
+                    "контрольной суммы. Введите ИНН вручную.",
+                )
+                return
+            self.inn.setText(inn)
+            QMessageBox.information(self, "ИНН", "ИНН найден и подставлен.")
+        elif result["state"] == fns_inn.STATE_NOT_FOUND:
+            QMessageBox.information(
+                self, "ИНН",
+                "Сервис ФНС не нашёл ИНН по этим данным. Введите вручную "
+                "или проверьте паспортные данные.",
+            )
+        else:
+            QMessageBox.warning(
+                self, "ИНН",
+                "Сервис ФНС не вернул результат (идёт обработка или сбой). "
+                "Попробуйте позже или введите ИНН вручную.",
+            )
+
     def get_data(self) -> Dict[str, Any]:
         """Собирает данные из полей."""
         return {
@@ -352,6 +455,9 @@ class DriverTab(DadataDriverMixin, QWidget):
             "license_expiry_date": self.license_expiry_date.date().toString("yyyy-MM-dd"),
             "license_categories": self.license_categories.text().strip(),
             "phone": self.phone.text().strip(),
+            # ИНН физлица (для СвВодит@ИННФЛ в ЭТрН): у ИП это ИНН
+            # предпринимателя, у самозанятого — его же.
+            "inn": self.inn.text().strip(),
             # Основной перевозчик: None — «— не указан —».
             "default_carrier_id": self.carrier_combo.currentData(),
         }
@@ -397,6 +503,8 @@ class DriverTab(DadataDriverMixin, QWidget):
             self.license_categories.setText(data["license_categories"])
         if data.get("phone"):
             self.phone.setText(data["phone"])
+        if data.get("inn"):
+            self.inn.setText(str(data["inn"]))
 
         # Основной перевозчик: ключа может не быть (распознавание, зеркало,
         # старые данные) — тогда выбор не трогаем.
@@ -422,6 +530,7 @@ class DriverTab(DadataDriverMixin, QWidget):
         self.license_expiry_date.setDate(QDate.currentDate().addYears(10))
         self.license_categories.clear()
         self.phone.clear()
+        self.inn.clear()
         # Основной перевозчик — на «— не указан —» (список не перечитываем).
         self._select_carrier(None)
         self.recognition_panel.clear()

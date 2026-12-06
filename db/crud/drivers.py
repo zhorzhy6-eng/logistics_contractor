@@ -110,8 +110,8 @@ def save_driver(driver_data: Dict[str, Any]) -> int:
             registration_address,
             license_series, license_number,
             license_issue_date, license_expiry_date, license_categories,
-            phone, default_carrier_id
-        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+            phone, inn, default_carrier_id
+        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
     """, (
         driver_data.get("full_name", ""),
         driver_data.get("birth_date", ""),
@@ -128,6 +128,9 @@ def save_driver(driver_data: Dict[str, Any]) -> int:
         driver_data.get("license_expiry_date", ""),
         driver_data.get("license_categories", ""),
         driver_data.get("phone", ""),
+        # ИНН физлица (шаг «ИНН водителя из ФНС», 06.12.2026): нужен для
+        # СвВодит@ИННФЛ в ЭТрН, у ИП это ИНН предпринимателя.
+        driver_data.get("inn", ""),
         # Основной перевозчик (ШАГ «Привязка водителей к перевозчикам»).
         # Ключа нет — водитель заводится без привязки (NULL).
         _carrier_id_or_none(driver_data.get("default_carrier_id")),
@@ -193,6 +196,16 @@ def update_driver(driver_id: int, driver_data: Dict[str, Any]) -> bool:
         # собирает запись из своих полей (merge_driver_records), и этого
         # ключа в ней нет — иначе сохранение из аренды обнулило бы
         # привязку, выставленную в «Экспедиторстве».
+        #
+        # То же с ИНН: его заполняет только карточка водителя, поэтому
+        # пишем его лишь при явном наличии ключа — иначе сохранение из
+        # другого места стёрло бы найденный в ФНС номер.
+        if "inn" in driver_data:
+            cursor.execute(
+                "UPDATE drivers SET inn = ? WHERE id = ?",
+                (driver_data.get("inn", ""), driver_id),
+            )
+
         if "default_carrier_id" in driver_data:
             cursor.execute(
                 "UPDATE drivers SET default_carrier_id = ? WHERE id = ?",
