@@ -1,0 +1,141 @@
+#!/usr/bin/env python3
+# -*- coding: utf-8 -*-
+"""
+Окно «Справочник моделей»: таблица, сохранение, импорт и экспорт CSV.
+
+Проверяется то, ради чего окно существует: модели правятся целиком, а
+CSV позволяет залить характеристики пачкой (например, собранные по ОТТС)
+и выгрузить шаблон для заполнения.
+
+База — временная (`isolated_db`), файлы — во `tmp_path`, данные
+синтетические.
+"""
+
+import csv
+import os
+
+os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
+
+import pytest  # noqa: E402
+from PyQt5.QtWidgets import QApplication  # noqa: E402
+
+
+@pytest.fixture(scope="module")
+def qt_app():
+    app = QApplication.instance() or QApplication([])
+    yield app
+
+
+@pytest.fixture
+def dialogs(monkeypatch):
+    """Модальные окна не останавливают тест."""
+    from ui import model_specs_dialog as module
+
+    shown = {"information": [], "warning": []}
+    monkeypatch.setattr(
+        module.QMessageBox, "information",
+        staticmethod(lambda *args, **kwargs: shown["information"].append(args)),
+    )
+    monkeypatch.setattr(
+        module.QMessageBox, "warning",
+        staticmethod(lambda *args, **kwargs: shown["warning"].append(args)),
+    )
+    return shown
+
+
+@pytest.fixture
+def window(isolated_db, qt_app):
+    from ui.model_specs_dialog import ModelSpecsDialog
+
+    dialog = ModelSpecsDialog()
+    yield dialog
+    dialog.deleteLater()
+
+
+def test_window_starts_empty(window):
+    assert window.table.rowCount() == 0
+
+
+def test_add_and_save_row(window, dialogs):
+    window._on_add()
+    assert window.table.rowCount() == 1
+
+    window.table.item(0, 1).setText("GS8IIFL GX Premium")
+    window.table.item(0, 2).setText("1680")
+    window.table.item(0, 3).setText("4.73")
+    window._on_save()
+
+    from services.etrn.model_specs import get_spec
+
+    spec = get_spec("cargo", "GS8IIFL GX Premium")
+    assert spec is not None
+    assert spec["mass_kg"] == "1680"
+    assert spec["length_m"] == "4.73"
+    assert dialogs["information"]
+
+
+def test_save_without_values_warns(window, dialogs):
+    window._on_add()
+    window.table.item(0, 1).setText("Пустая модель")
+
+    window._on_save()
+
+    assert dialogs["warning"], "сохранять нечего — предупреждение"
+
+
+def test_import_csv(window, dialogs, monkeypatch, tmp_path):
+    from ui import model_specs_dialog as module
+
+    path = tmp_path / "specs.csv"
+    with open(path, "w", encoding="utf-8-sig", newline="") as handle:
+        writer = csv.writer(handle)
+        writer.writerow(["kind", "model", "mass_kg", "length_m", "volume_m3"])
+        writer.writerow(["cargo", "GS8", "1680", "4.73", ""])
+        writer.writerow(["truck", "VOLVO FH", "", "", "99"])
+    monkeypatch.setattr(
+        module.QFileDialog, "getOpenFileName",
+        staticmethod(lambda *args, **kwargs: (str(path), "CSV (*.csv)")),
+    )
+
+    window._on_import()
+
+    from services.etrn.model_specs import get_spec
+
+    assert get_spec("cargo", "GS8")["mass_kg"] == "1680"
+    assert get_spec("truck", "VOLVO FH")["volume_m3"] == "99"
+    assert window.table.rowCount() == 2
+
+
+def test_export_csv(window, dialogs, monkeypatch, tmp_path):
+    from ui import model_specs_dialog as module
+    from services.etrn.model_specs import save_spec
+
+    save_spec("cargo", "GS8", {"mass_kg": "1680"})
+    window.fill_table()
+
+    path = tmp_path / "out.csv"
+    monkeypatch.setattr(
+        module.QFileDialog, "getSaveFileName",
+        staticmethod(lambda *args, **kwargs: (str(path), "CSV (*.csv)")),
+    )
+
+    window._on_export()
+
+    assert path.exists()
+    with open(path, "r", encoding="utf-8-sig", newline="") as handle:
+        rows = list(csv.DictReader(handle))
+    assert rows and rows[0]["model"] == "GS8"
+    assert rows[0]["mass_kg"] == "1680"
+
+
+def test_import_cancelled(window, dialogs, monkeypatch):
+    from ui import model_specs_dialog as module
+
+    monkeypatch.setattr(
+        module.QFileDialog, "getOpenFileName",
+        staticmethod(lambda *args, **kwargs: ("", "")),
+    )
+
+    window._on_import()
+
+    assert not dialogs["information"], "отмена — без сообщений"

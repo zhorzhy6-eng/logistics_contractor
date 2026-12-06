@@ -157,6 +157,9 @@ def dialog(monkeypatch, qt_app, tmp_path):
     monkeypatch.setattr(module, "save_vehicle_sizes", lambda vehicles: 0)
     monkeypatch.setattr(module, "get_vehicle_tech", lambda plates: {})
     monkeypatch.setattr(module, "save_vehicle_tech", lambda items: 0)
+    # Справочник моделей: пусто и заглушка записи — тест не должен лезть в базу.
+    monkeypatch.setattr(module, "get_spec", lambda kind, model: {})
+    monkeypatch.setattr(module, "save_spec", lambda *a, **k: True)
 
     window = module.EtrnDialog(
         make_contract(), VEHICLES,
@@ -205,6 +208,130 @@ def test_mass_edit_is_used(dialog):
 
     data = dialog.collect_data()
     assert data["cargo"]["items"][0]["mass"] == "2650"
+
+
+# ─────────────────────────────────────────────────────────────
+# Справочник моделей
+# ─────────────────────────────────────────────────────────────
+
+GS8_SPEC = {
+    "mass_kg": "1680", "length_m": "4.73", "width_m": "1.91",
+    "height_m": "1.77", "volume_m3": "16.0",
+}
+
+
+def _dialog_with_specs(monkeypatch, qt_app, tmp_path, spec):
+    from ui import etrn_dialog as module
+
+    monkeypatch.setattr(module, "load_profile", lambda: dict(PROFILE))
+    monkeypatch.setattr(module, "all_profiles", lambda: {"9709112631": dict(PROFILE)})
+    monkeypatch.setattr(module, "organizations", lambda: [OOO_ROW])
+    monkeypatch.setattr(module, "get_terminals", lambda: [])
+    monkeypatch.setattr(module, "save_terminal", lambda data: 1)
+    monkeypatch.setattr(module, "get_vehicle_sizes", lambda vins: {})
+    monkeypatch.setattr(module, "save_vehicle_sizes", lambda vehicles: 0)
+    monkeypatch.setattr(module, "get_vehicle_tech", lambda plates: {})
+    monkeypatch.setattr(module, "save_vehicle_tech", lambda items: 0)
+    monkeypatch.setattr(module, "get_spec", lambda kind, model: dict(spec))
+    monkeypatch.setattr(module, "save_spec", lambda *a, **k: True)
+    return module.EtrnDialog(
+        make_contract(), VEHICLES, address_of=lookup, output_dir=str(tmp_path),
+    )
+
+
+def test_cargo_spec_fills_table(monkeypatch, qt_app, tmp_path):
+    """Модель из справочника подставляет габариты и объём груза."""
+    window = _dialog_with_specs(monkeypatch, qt_app, tmp_path, GS8_SPEC)
+    try:
+        assert window.cargo_table.item(0, 3).text() == "4.73"
+        assert window.cargo_table.item(0, 4).text() == "1.91"
+        assert window.cargo_table.item(0, 5).text() == "1.77"
+        assert window.cargo_table.item(0, 6).text() == "16.0"
+    finally:
+        window.deleteLater()
+
+
+def test_cargo_spec_fills_mass_when_vehicle_has_none(monkeypatch, qt_app, tmp_path):
+    """Масса из справочника — когда в заявке её нет."""
+    from ui import etrn_dialog as module
+
+    vehicles = [{"vin": "EC3DLUFD2TC018297", "brand_model": "GS8IIFL GX Premium"}]
+    monkeypatch.setattr(module, "load_profile", lambda: dict(PROFILE))
+    monkeypatch.setattr(module, "all_profiles", lambda: {"9709112631": dict(PROFILE)})
+    monkeypatch.setattr(module, "organizations", lambda: [OOO_ROW])
+    monkeypatch.setattr(module, "get_terminals", lambda: [])
+    monkeypatch.setattr(module, "save_terminal", lambda data: 1)
+    monkeypatch.setattr(module, "get_vehicle_sizes", lambda vins: {})
+    monkeypatch.setattr(module, "save_vehicle_sizes", lambda vehicles: 0)
+    monkeypatch.setattr(module, "get_vehicle_tech", lambda plates: {})
+    monkeypatch.setattr(module, "save_vehicle_tech", lambda items: 0)
+    monkeypatch.setattr(module, "get_spec", lambda kind, model: dict(GS8_SPEC))
+    monkeypatch.setattr(module, "save_spec", lambda *a, **k: True)
+
+    window = module.EtrnDialog(
+        make_contract(), vehicles, address_of=lookup, output_dir=str(tmp_path),
+    )
+    try:
+        assert window.cargo_table.item(0, 2).text() == "1680"
+    finally:
+        window.deleteLater()
+
+
+def test_truck_spec_fills_fields(monkeypatch, qt_app, tmp_path):
+    """Модель ТС из справочника подставляет грузоподъёмность и вместимость."""
+    window = _dialog_with_specs(
+        monkeypatch, qt_app, tmp_path, {"capacity_t": "20", "volume_m3": "99"}
+    )
+    try:
+        assert window.vehicle_capacity.text() == "20"
+        assert window.vehicle_volume.text() == "99"
+    finally:
+        window.deleteLater()
+
+
+def test_save_cargo_models_button(dialog, quiet, monkeypatch):
+    from ui import etrn_dialog as module
+
+    saved = []
+    monkeypatch.setattr(
+        module, "save_spec",
+        lambda kind, model, values, source="manual":
+            saved.append((kind, model, values)) or True,
+    )
+    dialog.cargo_table.item(0, 2).setText("1680")
+    dialog.cargo_table.item(0, 3).setText("4.5")
+
+    dialog._on_save_cargo_models()
+
+    assert saved and saved[0][0] == "cargo"
+    assert saved[0][2]["mass_kg"] == "1680"
+    assert saved[0][2]["length_m"] == "4.5"
+
+
+def test_save_truck_models_button(dialog, quiet, monkeypatch):
+    from ui import etrn_dialog as module
+
+    saved = []
+    monkeypatch.setattr(
+        module, "save_spec",
+        lambda kind, model, values, source="manual":
+            saved.append((kind, model, values)) or True,
+    )
+    dialog.vehicle_capacity.setText("18")
+    dialog.vehicle_volume.setText("99")
+
+    dialog._on_save_truck_models()
+
+    assert saved and saved[0][0] == "truck"
+    assert saved[0][2]["capacity_t"] == "18"
+
+
+def test_save_cargo_models_needs_values(dialog, quiet):
+    dialog.cargo_table.item(0, 2).setText("")
+
+    dialog._on_save_cargo_models()
+
+    assert quiet, "пустые значения не сохраняются"
 
 
 # ─────────────────────────────────────────────────────────────
@@ -933,6 +1060,9 @@ def empty_dialog(monkeypatch, qt_app, tmp_path):
     monkeypatch.setattr(module, "save_vehicle_sizes", lambda vehicles: 0)
     monkeypatch.setattr(module, "get_vehicle_tech", lambda plates: {})
     monkeypatch.setattr(module, "save_vehicle_tech", lambda items: 0)
+    # Справочник моделей: пусто и заглушка записи — тест не должен лезть в базу.
+    monkeypatch.setattr(module, "get_spec", lambda kind, model: {})
+    monkeypatch.setattr(module, "save_spec", lambda *a, **k: True)
 
     window = module.EtrnDialog(
         make_contract(), VEHICLES, address_of=lookup, output_dir=str(tmp_path),

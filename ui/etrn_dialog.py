@@ -51,6 +51,11 @@ from db.crud.vehicle_tech import (
     get_vehicle_tech,
     save_vehicle_tech,
 )
+from services.etrn.model_specs import (
+    KIND_CARGO,
+    get_spec,
+    save_spec,
+)
 from core.data.contract_data import ContractData
 from core.etrn.format import DEFAULT_LEASE_DOC, OWNERSHIP_TYPES
 from core.etrn import (
@@ -102,6 +107,14 @@ CARGO_FIELD_COLUMNS = {
     "width": 4,
     "height": 5,
     "volume": 6,
+}
+
+#: Поле формы → колонка справочника моделей.
+_SPEC_FIELDS = {
+    "length": "length_m",
+    "width": "width_m",
+    "height": "height_m",
+    "volume": "volume_m3",
 }
 
 
@@ -382,6 +395,13 @@ class EtrnDialog(QDialog):
 
         buttons = QHBoxLayout()
         buttons.addStretch()
+        self.btn_model_specs = QPushButton("Справочник моделей…")
+        self.btn_model_specs.setToolTip(
+            "Масса и габариты по моделям: заполнить один раз и импортировать CSV"
+        )
+        self.btn_model_specs.clicked.connect(self._on_open_model_specs)
+        buttons.addWidget(self.btn_model_specs)
+
         self.btn_check = QPushButton("Проверить")
         self.btn_check.clicked.connect(self._on_check)
         buttons.addWidget(self.btn_check)
@@ -740,6 +760,16 @@ class EtrnDialog(QDialog):
         self._on_trailer_ownership_changed()
         self._apply_known_tech()
 
+        self.btn_save_truck_models = QPushButton(
+            "💾 Запомнить грузоподъёмность и вместимость для марок ТС"
+        )
+        self.btn_save_truck_models.setToolTip(
+            "Сохранить значения в справочник моделей: следующие машины этих "
+            "марок заполнятся автоматически"
+        )
+        self.btn_save_truck_models.clicked.connect(self._on_save_truck_models)
+        form.addRow("", self.btn_save_truck_models)
+
     # ─────────────────────────────────────────────────────────
     # Память параметров тягача и прицепа по госномеру
     # ─────────────────────────────────────────────────────────
@@ -772,6 +802,16 @@ class EtrnDialog(QDialog):
             return
         truck = known.get(truck_plate) or {}
         trailer = known.get(trailer_plate) or {}
+        # Если по госномеру ещё не помним — берём параметры модели ТС:
+        # «VOLVO FH» и «JUYUN» встречаются из рейса в рейс с другими номерами.
+        if not (truck.get("capacity") or truck.get("volume")):
+            truck = self._tech_spec(
+                KIND_TRUCK, (self.contract.tractor or {}).get("brand_model")
+            ) or truck
+        if not (trailer.get("capacity") or trailer.get("volume")):
+            trailer = self._tech_spec(
+                KIND_TRAILER, (self.contract.trailer or {}).get("brand_model")
+            ) or trailer
         for widget, value in (
             (self.vehicle_capacity, truck.get("capacity")),
             (self.vehicle_volume, truck.get("volume")),
@@ -780,6 +820,46 @@ class EtrnDialog(QDialog):
         ):
             if value and not widget.text().strip():
                 widget.setText(str(value))
+
+    def _tech_spec(self, kind: str, model: Any) -> Dict[str, str]:
+        """Параметры ТС из справочника моделей в терминах окна."""
+        spec = self._model_spec(kind, model)
+        if not spec:
+            return {}
+        return {
+            "capacity": str(spec.get("capacity_t") or ""),
+            "volume": str(spec.get("volume_m3") or ""),
+        }
+
+    def _on_save_truck_models(self) -> None:
+        """Кнопка «💾» в блоке транспорта: модель ТС → грузоподъёмность/вместимость."""
+        saved = 0
+        for kind, source, capacity, volume in (
+            (KIND_TRUCK, self.contract.tractor or {},
+             self.vehicle_capacity.text(), self.vehicle_volume.text()),
+            (KIND_TRAILER, self.contract.trailer or {},
+             self.trailer_capacity.text(), self.trailer_volume.text()),
+        ):
+            model = str(source.get("brand_model") or "").strip()
+            values: Dict[str, Any] = {}
+            if capacity.strip():
+                values["capacity_t"] = capacity.strip()
+            if volume.strip():
+                values["volume_m3"] = volume.strip()
+            if model and values and save_spec(kind, model, values):
+                saved += 1
+        if not saved:
+            QMessageBox.warning(
+                self, "Справочник моделей",
+                "Нечего запоминать: нет марки ТС или пусты грузоподъёмность "
+                "и вместимость.",
+            )
+            return
+        logger.info("Модели ТС записаны в справочник: %s", saved)
+        QMessageBox.information(
+            self, "Справочник моделей",
+            f"Запомнено моделей ТС: {saved}.",
+        )
 
     def _save_known_tech(self) -> None:
         """Запоминает параметры ТС по госномерам для следующих рейсов."""
@@ -918,22 +998,85 @@ class EtrnDialog(QDialog):
         for row, vehicle in enumerate(self.vehicles):
             vin_key = str(vehicle.get("vin") or "").strip().upper()
             known = known_sizes.get(vin_key) or {}
+            # Справочник моделей — уровень выше памяти по VIN: новая машина
+            # той же модели получает массу и габариты без истории рейсов.
+            spec = self._model_spec(KIND_CARGO, vehicle.get("brand_model"))
             values = {
                 "vin": str(vehicle.get("vin", "")),
                 "brand_model": str(vehicle.get("brand_model", "")),
                 # Массу брутто помним по VIN: в заявке её нет, а в титуле
                 # она обязательна у каждой позиции груза.
-                "mass": str(vehicle.get("mass") or known.get("mass") or ""),
+                "mass": str(
+                    vehicle.get("mass") or known.get("mass")
+                    or spec.get("mass_kg") or ""
+                ),
             }
             for field in ("length", "width", "height", "volume"):
                 values[field] = str(
-                    vehicle.get(field) or known.get(field) or ""
+                    vehicle.get(field) or known.get(field)
+                    or spec.get(_SPEC_FIELDS[field]) or ""
                 )
             for field, column in CARGO_FIELD_COLUMNS.items():
                 self.cargo_table.setItem(
                     row, column, QTableWidgetItem(values.get(field, ""))
                 )
         form.addRow(self.cargo_table)
+
+        self.btn_save_models = QPushButton(
+            "💾 Запомнить массу и габариты для этих моделей"
+        )
+        self.btn_save_models.setToolTip(
+            "Сохранить значения таблицы в справочник моделей: следующие "
+            "машины этих моделей заполнятся автоматически"
+        )
+        self.btn_save_models.clicked.connect(self._on_save_cargo_models)
+        form.addRow("", self.btn_save_models)
+
+    def _model_spec(self, kind: str, model: Any) -> Dict[str, str]:
+        """Запись справочника моделей или пустой словарь (окно не падает)."""
+        text = str(model or "").strip()
+        if not text:
+            return {}
+        try:
+            return get_spec(kind, text) or {}
+        except Exception as exc:  # noqa: BLE001
+            logger.warning("Справочник моделей: %s", type(exc).__name__)
+            return {}
+
+    def _on_save_cargo_models(self) -> None:
+        """
+        Кнопка «💾» под таблицей груза: запоминает модель → масса/габариты.
+
+        Сохраняются только строки, где введено хотя бы одно значение: пустые
+        модели в справочник не попадают.
+        """
+        saved = 0
+        for row, vehicle in enumerate(self.vehicles):
+            model = str(vehicle.get("brand_model") or "").strip()
+            if not model:
+                continue
+            values: Dict[str, Any] = {}
+            for field, spec_field in _SPEC_FIELDS.items():
+                item = self.cargo_table.item(row, CARGO_FIELD_COLUMNS[field])
+                if item and item.text().strip():
+                    values[spec_field] = item.text().strip()
+            item = self.cargo_table.item(row, CARGO_FIELD_COLUMNS["mass"])
+            if item and item.text().strip():
+                values["mass_kg"] = item.text().strip()
+            if values and save_spec(KIND_CARGO, model, values):
+                saved += 1
+        if not saved:
+            QMessageBox.warning(
+                self, "Справочник моделей",
+                "Нечего запоминать: в таблице нет ни массы, ни габаритов.",
+            )
+            return
+        logger.info("В справочник моделей записано: %s", saved)
+        QMessageBox.information(
+            self, "Справочник моделей",
+            f"Запомнено моделей: {saved}. Следующие машины этих моделей "
+            "заполнятся автоматически.",
+        )
 
     def _build_loading_block(self) -> None:
         form = self._group("Погрузка")
@@ -1248,6 +1391,39 @@ class EtrnDialog(QDialog):
     # ─────────────────────────────────────────────────────────
     # Проверка и генерация
     # ─────────────────────────────────────────────────────────
+
+    def _on_open_model_specs(self) -> None:
+        """
+        Открывает справочник моделей и обновляет поля после закрытия.
+
+        После сохранения значения должны подставиться в текущую форму,
+        иначе оператор не увидит правку.
+        """
+        from ui.model_specs_dialog import ModelSpecsDialog
+
+        dialog = ModelSpecsDialog(parent=self)
+        dialog.exec_()
+        if self.cargo_table.columnCount():
+            self._refresh_cargo_from_specs()
+        self._apply_known_tech()
+
+    def _refresh_cargo_from_specs(self) -> None:
+        """Подставляет в таблицу груза значения из справочника моделей."""
+        for row, vehicle in enumerate(self.vehicles):
+            spec = self._model_spec(KIND_CARGO, vehicle.get("brand_model"))
+            if not spec:
+                continue
+            pairs = (
+                (CARGO_FIELD_COLUMNS["mass"], spec.get("mass_kg")),
+                (CARGO_FIELD_COLUMNS["length"], spec.get("length_m")),
+                (CARGO_FIELD_COLUMNS["width"], spec.get("width_m")),
+                (CARGO_FIELD_COLUMNS["height"], spec.get("height_m")),
+                (CARGO_FIELD_COLUMNS["volume"], spec.get("volume_m3")),
+            )
+            for column, value in pairs:
+                item = self.cargo_table.item(row, column)
+                if item is not None and not item.text().strip() and value:
+                    item.setText(str(value))
 
     def _on_check(self) -> None:
         data = self.collect_data()

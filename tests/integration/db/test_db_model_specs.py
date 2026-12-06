@@ -1,0 +1,124 @@
+#!/usr/bin/env python3
+# -*- coding: utf-8 -*-
+"""
+Тесты справочника моделей в базе.
+
+Справочник закрывает поля, которых нет в заявке: масса и габариты
+перевозимого авто, грузоподъёмность и вместимость тягача и прицепа.
+Проверяется: запись, поиск по точному ключу, без бренда, по префиксу
+(только если кандидат один), дополнение без затирания, импорт CSV-строк.
+
+Данные синтетические.
+"""
+
+from services.etrn.model_specs import (
+    KIND_CARGO,
+    KIND_TRAILER,
+    KIND_TRUCK,
+    get_spec,
+    import_rows,
+    list_specs,
+    save_spec,
+)
+
+GS8 = {
+    "mass_kg": "1680",
+    "length_m": "4.73",
+    "width_m": "1.91",
+    "height_m": "1.77",
+    "volume_m3": "16.0",
+}
+
+
+def test_save_and_get_exact(isolated_db):
+    assert save_spec(KIND_CARGO, "GS8IIFL GX Premium", GS8) is True
+
+    spec = get_spec(KIND_CARGO, "GS8IIFL GT")
+    assert spec is not None
+    assert spec["mass_kg"] == "1680"
+
+
+def test_get_without_brand(isolated_db):
+    """В справочнике «GAC GS8», в заявке «GS8IIFL GX Premium» — ключи разные."""
+    save_spec(KIND_CARGO, "GAC GS8", GS8)
+
+    assert get_spec(KIND_CARGO, "GAC GS8")["mass_kg"] == "1680"
+    # Без бренда ключ «gs8» не совпадает с «gs8iifl» — и это правильно:
+    # подставлять массу GS8 модели GS4 нельзя.
+    assert get_spec(KIND_CARGO, "GS8IIFL GX Premium") is None
+
+
+def test_get_by_prefix_when_single(isolated_db):
+    save_spec(KIND_CARGO, "GS8", GS8)
+
+    spec = get_spec(KIND_CARGO, "GS8IIFL GX Premium")
+
+    assert spec is not None
+    assert spec["mass_kg"] == "1680"
+
+
+def test_get_by_prefix_ambiguous_returns_none(isolated_db):
+    """Две записи подходят по префиксу — неоднозначно, лучше пусто."""
+    save_spec(KIND_CARGO, "GS8", GS8)
+    save_spec(KIND_CARGO, "GS8IIFL", dict(GS8, mass_kg="1800"))
+
+    # «gs8iiflx» не совпадает ни с одной точно, а по префиксу подходят обе.
+    assert get_spec(KIND_CARGO, "GS8IIFLX") is None
+
+
+def test_kinds_are_separate(isolated_db):
+    save_spec(KIND_CARGO, "GS8", GS8)
+    save_spec(KIND_TRUCK, "VOLVO FH", {"capacity_t": "20", "volume_m3": "99"})
+
+    assert get_spec(KIND_TRUCK, "VOLVO FH")["capacity_t"] == "20"
+    assert get_spec(KIND_CARGO, "VOLVO FH") is None
+    assert get_spec(KIND_TRAILER, "VOLVO FH") is None
+
+
+def test_update_does_not_erase(isolated_db):
+    save_spec(KIND_CARGO, "GS8", GS8)
+    save_spec(KIND_CARGO, "GS8", {"mass_kg": "1700"})
+
+    spec = get_spec(KIND_CARGO, "GS8")
+    assert spec["mass_kg"] == "1700"
+    assert spec["length_m"] == "4.73"
+
+
+def test_empty_values_not_saved(isolated_db):
+    assert save_spec(KIND_CARGO, "GS8", {}) is False
+    assert save_spec(KIND_CARGO, "", GS8) is False
+    assert save_spec("", "GS8", GS8) is False
+
+
+def test_values_cleaned(isolated_db):
+    save_spec(KIND_CARGO, "GS8", {"mass_kg": "1 680 кг", "length_m": "4,73"})
+
+    spec = get_spec(KIND_CARGO, "GS8")
+    assert spec["mass_kg"] == "1680"
+    assert spec["length_m"] == "4.73"
+
+
+def test_list_specs(isolated_db):
+    save_spec(KIND_CARGO, "GS8", GS8)
+    save_spec(KIND_TRUCK, "VOLVO FH", {"capacity_t": "20"})
+
+    assert len(list_specs()) == 2
+    assert len(list_specs(KIND_CARGO)) == 1
+
+
+def test_import_rows(isolated_db):
+    rows = [
+        {"kind": "cargo", "model": "GS8", "mass_kg": "1680", "length_m": "4.73"},
+        {"kind": "truck", "model": "VOLVO FH", "capacity_t": "20"},
+        {"kind": "", "model": "мусор", "mass_kg": "1"},
+    ]
+
+    saved, skipped = import_rows(rows)
+
+    assert (saved, skipped) == (2, 1)
+    assert get_spec(KIND_CARGO, "GS8")["mass_kg"] == "1680"
+    assert get_spec(KIND_TRUCK, "VOLVO FH")["capacity_t"] == "20"
+
+
+def test_import_rows_empty(isolated_db):
+    assert import_rows([]) == (0, 0)

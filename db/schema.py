@@ -332,6 +332,29 @@ def create_all(conn: sqlite3.Connection) -> None:
         )
     """)
 
+    # ── model_specs ──
+    # Справочник моделей (шаг «справочник моделей», 06.12.2026): масса и
+    # габариты перевозимого авто, грузоподъёмность и вместимость тягача и
+    # прицепа. В заявке этих данных нет, а схема ЭТрН их требует. Ключ —
+    # нормализованное имя модели без комплектации: «GS8IIFL GX Premium» и
+    # «GS8IIFL GT» — одна модель GAC GS8.
+    cursor.execute("""
+        CREATE TABLE IF NOT EXISTS model_specs (
+            kind TEXT NOT NULL,
+            model_key TEXT NOT NULL,
+            title TEXT,
+            mass_kg TEXT,
+            length_m TEXT,
+            width_m TEXT,
+            height_m TEXT,
+            volume_m3 TEXT,
+            capacity_t TEXT,
+            source TEXT,
+            updated_at TEXT DEFAULT CURRENT_TIMESTAMP,
+            PRIMARY KEY (kind, model_key)
+        )
+    """)
+
     # ── vehicle_tech ──
     # Технические параметры тягача и прицепа по госномеру (шаг «память ТС»,
     # 06.12.2026). Грузоподъёмность и вместимость схема ЭТрН требует у обоих,
