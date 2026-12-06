@@ -91,6 +91,16 @@ ADD_ORGANIZATION = "__add__"
 #: Коды владения, при которых формат ждёт документ-основание.
 OWNERSHIP_WITH_DOC = ("3", "4", "5")
 
+#: Типовые параметры ТС-автовоза: грузоподъёмность (т) и вместимость (м³).
+#: Схема требует их у тягача и прицепа, а автовозы по этим параметрам почти
+#: не различаются (образцы Контура: 18/99 у тягача, 20/110 у прицепа).
+#: Значения подставляются, только если в поле пусто — введённое вручную
+#: или найденное в справочнике не перетирается.
+DEFAULT_TRUCK_CAPACITY = "18"
+DEFAULT_TRUCK_VOLUME = "99"
+DEFAULT_TRAILER_CAPACITY = "20"
+DEFAULT_TRAILER_VOLUME = "110"
+
 #: Колонки таблицы груза.
 #: Колонки таблицы груза. Габариты и объём — из формата ЭТрН
 #: (``Габар`` и ``@Объем``): у половины позиций в образцах они заполнены.
@@ -821,6 +831,23 @@ class EtrnDialog(QDialog):
         ):
             if value and not widget.text().strip():
                 widget.setText(str(value))
+
+        # Типовые параметры автовоза: если ничего не нашли — не оставляем
+        # обязательные поля пустыми. Прицеп заполняем только когда он есть
+        # в заявке (иначе его строки в титул не попадут).
+        for widget, value in (
+            (self.vehicle_capacity, DEFAULT_TRUCK_CAPACITY),
+            (self.vehicle_volume, DEFAULT_TRUCK_VOLUME),
+        ):
+            if not widget.text().strip():
+                widget.setText(value)
+        if trailer_plate:
+            for widget, value in (
+                (self.trailer_capacity, DEFAULT_TRAILER_CAPACITY),
+                (self.trailer_volume, DEFAULT_TRAILER_VOLUME),
+            ):
+                if not widget.text().strip():
+                    widget.setText(value)
 
     def _tech_spec(self, kind: str, model: Any) -> Dict[str, str]:
         """Параметры ТС из справочника моделей в терминах окна."""

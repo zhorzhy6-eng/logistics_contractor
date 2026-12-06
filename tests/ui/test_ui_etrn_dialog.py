@@ -602,6 +602,48 @@ def test_vehicle_capacity_from_fields(dialog):
 
 
 # ─────────────────────────────────────────────────────────────
+# Типовые параметры автовоза
+# ─────────────────────────────────────────────────────────────
+
+def test_tech_defaults_applied(dialog):
+    """
+    Без справочника и памяти по номеру поля не пустые.
+
+    Автовозы по грузоподъёмности почти не различаются, а схема требует
+    оба поля у тягача и прицепа.
+    """
+    assert dialog.vehicle_capacity.text() == "18"
+    assert dialog.vehicle_volume.text() == "99"
+    assert dialog.trailer_capacity.text() == "20"
+    assert dialog.trailer_volume.text() == "110"
+
+
+def test_tech_defaults_do_not_overwrite_manual(dialog):
+    dialog.vehicle_capacity.setText("25")
+    dialog.vehicle_volume.setText("120")
+
+    dialog._apply_known_tech()
+
+    assert dialog.vehicle_capacity.text() == "25"
+    assert dialog.vehicle_volume.text() == "120"
+
+
+def test_tech_defaults_allow_generation(dialog, quiet, monkeypatch):
+    """С типовыми значениями проверка проходит без предупреждений."""
+    from ui import etrn_dialog as module
+
+    warnings = []
+    monkeypatch.setattr(
+        module.QMessageBox, "warning",
+        staticmethod(lambda *args, **kwargs: warnings.append(args)),
+    )
+
+    dialog._on_check()
+
+    assert warnings == [], "ошибок быть не должно"
+
+
+# ─────────────────────────────────────────────────────────────
 # Память параметров тягача и прицепа
 # ─────────────────────────────────────────────────────────────
 
