@@ -445,10 +445,22 @@ class EtrnDialog(QDialog):
 
         # Телефон грузоотправителя обязателен в Т1, а в карточке организации
         # его часто нет (DaData телефоны не отдаёт). Правится прямо здесь:
-        # номер запоминается в профиле и уходит в СвГО/Контакт/Тлф.
+        # кнопка «💾» запоминает номер в профиле, не дожидаясь генерации.
         self.org_phone = QLineEdit(str(self.profile.get("phone", "")))
         self.org_phone.setPlaceholderText("+7 900 000-00-00 — сохранится в профиль")
-        form.addRow("Телефон:", self.org_phone)
+        phone_row = QHBoxLayout()
+        phone_row.setContentsMargins(0, 0, 0, 0)
+        phone_row.addWidget(self.org_phone)
+        self.btn_save_phone = QPushButton("💾")
+        self.btn_save_phone.setToolTip(
+            "Сохранить телефон в профиль организации (для следующих файлов)"
+        )
+        self.btn_save_phone.setFixedWidth(34)
+        self.btn_save_phone.clicked.connect(self._on_save_phone)
+        phone_row.addWidget(self.btn_save_phone)
+        phone_widget = QWidget()
+        phone_widget.setLayout(phone_row)
+        form.addRow("Телефон:", phone_widget)
 
         edit_button = QPushButton("Реквизиты и добавление организации…")
         edit_button.clicked.connect(self._on_edit_profile)
@@ -1080,6 +1092,40 @@ class EtrnDialog(QDialog):
                 str(self.profile.get("director_position", ""))
             )
             self.org_phone.setText(str(self.profile.get("phone", "")))
+
+    def _on_save_phone(self) -> None:
+        """
+        Кнопка «💾»: сохраняет телефон в профиль организации сразу.
+
+        Нужна, чтобы не ждать формирования файла: вписал номер — нажал —
+        он уже в профиле и подставится в следующий раз.
+        """
+        phone = self.org_phone.text().strip()
+        if not phone:
+            QMessageBox.warning(
+                self, "Телефон", "Впишите номер телефона организации."
+            )
+            return
+        inn = str(self.profile.get("organization_inn") or "").strip()
+        if not inn:
+            QMessageBox.warning(
+                self, "Телефон",
+                "Сначала выберите организацию в списке «Наша организация».",
+            )
+            return
+        self.profile = dict(self.profile, phone=phone)
+        if not save_profile(self.profile):
+            QMessageBox.warning(
+                self, "Телефон", "Не удалось сохранить профиль организации."
+            )
+            return
+        self.saved_profiles[inn] = dict(self.profile)
+        logger.info("Телефон организации сохранён в профиль")
+        QMessageBox.information(
+            self, "Телефон",
+            "Телефон сохранён в профиль организации — подставится в "
+            "следующих файлах.",
+        )
 
     def showEvent(self, event) -> None:
         """

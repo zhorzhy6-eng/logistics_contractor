@@ -791,6 +791,37 @@ def test_org_phone_saved_on_generate(dialog, quiet, monkeypatch):
     assert saved and saved[0]["phone"] == "+7 901 111-22-33"
 
 
+def test_save_phone_button_saves_profile(dialog, quiet, monkeypatch):
+    from ui import etrn_dialog as module
+
+    saved = []
+    monkeypatch.setattr(module, "save_profile", lambda data: saved.append(data) or True)
+    dialog.org_phone.setText("+7 901 111-22-33")
+
+    dialog._on_save_phone()
+
+    assert saved and saved[0]["phone"] == "+7 901 111-22-33"
+    assert quiet, "оператор должен увидеть подтверждение"
+
+
+def test_save_phone_button_requires_number(dialog, quiet):
+    dialog.org_phone.setText("")
+
+    dialog._on_save_phone()
+
+    assert quiet, "пустой номер не сохраняется"
+
+
+def test_save_phone_button_requires_organization(dialog, quiet):
+    dialog.profile = dict(dialog.profile)
+    dialog.profile.pop("organization_inn", None)
+    dialog.org_phone.setText("+7 901 111-22-33")
+
+    dialog._on_save_phone()
+
+    assert quiet, "без выбранной организации сохранять некуда"
+
+
 def test_switch_between_two_organizations(dialog):
     """У нас два юрлица: переключение меняет реквизиты и подписанта."""
     dialog.org_combo.setCurrentIndex(_combo_index(dialog, "9709112631"))
