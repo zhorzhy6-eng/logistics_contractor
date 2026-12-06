@@ -48,6 +48,17 @@ def _row_from_db(row: tuple) -> Dict[str, Any]:
     return dict(zip(_ADDRESS_ROW_COLUMNS, row))
 
 
+#: Реквизиты салона у точки: не обогащение, а поля записи — их сохраняет
+#: оператор (ИНН из DaData, телефон вручную) в окне ЭТрН.
+SALON_COLUMNS = (
+    "salon_name",
+    "salon_inn",
+    "salon_kpp",
+    "salon_ogrn",
+    "salon_phone",
+    "salon_email",
+)
+
 #: Колонки «обогащения» записи — данные, которые приходят от DaData:
 #: структурированный адрес для ЭТрН и реквизиты организации. Пишутся
 #: ОТДЕЛЬНОЙ функцией set_address_details(): обычные save_address и
@@ -131,6 +142,55 @@ def set_address_details(addr_id: int, values: Dict[str, Any]) -> bool:
         return True
     except Exception as e:
         logger.error(f"Ошибка обогащения адреса: {type(e).__name__}")
+        if conn:
+            conn.rollback()
+        return False
+    finally:
+        if conn:
+            conn.close()
+
+
+def set_address_salon(addr_id: int, values: Dict[str, Any]) -> bool:
+    """
+    Сохраняет реквизиты салона у точки адреса (грузополучатель в ЭТрН).
+
+    Отличие от ``set_address_details``: наименование салона и его ИНН —
+    не «обогащение», а основные поля записи, поэтому их нет в
+    ENRICH_COLUMNS. Пишем их здесь: оператор нашёл ИНН в DaData или ввёл
+    телефон вручную — это должно остаться в справочнике, иначе в следующий
+    раз искать заново. Пустые значения пропускаются: заполнение дополняет
+    запись, а не стирает её.
+
+    :return: True, если хотя бы одна колонка обновлена
+    """
+    payload: Dict[str, str] = {}
+    for key, value in (values or {}).items():
+        if key not in SALON_COLUMNS:
+            continue
+        text = "" if value is None else str(value).strip()
+        if not text:
+            continue
+        payload[key] = text
+    if not payload:
+        return False
+
+    conn = None
+    try:
+        conn = get_connection()
+        cursor = conn.cursor()
+        assignments = ", ".join(f"{name} = ?" for name in payload)
+        cursor.execute(
+            f"UPDATE address_book SET {assignments} WHERE id = ?",
+            (*payload.values(), int(addr_id)),
+        )
+        if cursor.rowcount == 0:
+            return False
+        conn.commit()
+        # В лог — только количество полей: внутри название и телефон.
+        logger.info("Салон обновлён: ID=%s, полей=%s", addr_id, len(payload))
+        return True
+    except Exception as e:
+        logger.error(f"Ошибка сохранения салона: {type(e).__name__}")
         if conn:
             conn.rollback()
         return False

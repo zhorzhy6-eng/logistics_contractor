@@ -472,6 +472,100 @@ def test_loading_time_from_window(dialog):
 
 
 # ─────────────────────────────────────────────────────────────
+# Грузополучатель: ИНН из DaData, телефон и сохранение
+# ─────────────────────────────────────────────────────────────
+
+SALON_FOUND = {
+    "name": 'ООО "АВТО-5"',
+    "inn": "1215104114",
+    "kpp": "121501001",
+    "ogrn": "1215100000001",
+    "phone": "",
+    "email": "salon@example.ru",
+    "status": "ACTIVE",
+}
+
+
+def test_find_salon_inn_fills_requisites(dialog, quiet, monkeypatch):
+    from services.etrn import salon_lookup
+
+    monkeypatch.setattr(
+        salon_lookup, "find_salon", lambda name, city="": dict(SALON_FOUND)
+    )
+    dialog.consignee_name.setText('ООО "АВТО-5"')
+    dialog.consignee_inn.setText("")
+    dialog.consignee_kpp.setText("")
+
+    dialog._on_find_salon_inn()
+
+    assert dialog.consignee_inn.text() == "1215104114"
+    assert dialog.consignee_kpp.text() == "121501001"
+
+
+def test_find_salon_inn_not_found_warns(dialog, quiet, monkeypatch):
+    from services.etrn import salon_lookup
+
+    monkeypatch.setattr(salon_lookup, "find_salon", lambda name, city="": None)
+    dialog.consignee_name.setText("Неизвестный салон")
+    dialog.consignee_inn.setText("")
+
+    dialog._on_find_salon_inn()
+
+    assert dialog.consignee_inn.text() == ""
+    assert quiet, "оператор должен узнать, что совпадения нет"
+
+
+def test_find_salon_inn_requires_name(dialog, quiet):
+    dialog.consignee_name.setText("")
+
+    dialog._on_find_salon_inn()
+
+    assert quiet, "без названия искать нечего"
+
+
+def test_save_salon_writes_to_directory(dialog, quiet, monkeypatch):
+    from db.crud import addresses as addresses_module
+
+    saved = []
+    monkeypatch.setattr(
+        addresses_module, "set_address_salon",
+        lambda addr_id, values: saved.append((addr_id, values)) or True,
+    )
+    monkeypatch.setattr(
+        dialog, "_unloading_record", lambda: {"id": 7, "city": "Уфа"}
+    )
+    dialog.consignee_inn.setText("1215104114")
+    dialog.consignee_phone.setText("+78362000000")
+
+    dialog._on_save_salon()
+
+    assert saved and saved[0][0] == 7
+    assert saved[0][1]["salon_inn"] == "1215104114"
+    assert saved[0][1]["salon_phone"] == "+78362000000"
+
+
+def test_save_salon_without_record_warns(dialog, quiet, monkeypatch):
+    monkeypatch.setattr(dialog, "_unloading_record", lambda: {})
+
+    dialog._on_save_salon()
+
+    assert quiet, "точки нет в справочнике — сохранять некуда"
+
+
+def test_find_salon_phone_opens_browser(dialog, quiet, monkeypatch):
+    import webbrowser
+
+    opened = []
+    monkeypatch.setattr(webbrowser, "open", lambda url: opened.append(url) or True)
+    dialog.consignee_name.setText('ООО "АВТО-5"')
+
+    dialog._on_find_salon_phone()
+
+    assert opened and "yandex" in opened[0]
+    assert "phone" in dialog.btn_find_salon_phone.toolTip().lower() or quiet
+
+
+# ─────────────────────────────────────────────────────────────
 # Терминал погрузки
 # ─────────────────────────────────────────────────────────────
 

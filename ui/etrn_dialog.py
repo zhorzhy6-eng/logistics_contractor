@@ -40,6 +40,7 @@ from PyQt5.QtWidgets import (
     QLabel, QLineEdit, QMessageBox, QPushButton, QScrollArea, QTableWidget,
     QTableWidgetItem, QVBoxLayout, QWidget,
 )
+from PyQt5.QtCore import Qt
 
 from core.contracts.paths import OUTPUT_DIR, contract_output_path
 from db.crud.terminals import get_terminals, save_terminal
@@ -506,14 +507,153 @@ class EtrnDialog(QDialog):
         )
         form.addRow("Грузополучатель *:", self.consignee_name)
 
+        # ИНН салона ищется в DaData (ЕГРЮЛ/ЕГРИП): по названию, которое
+        # оператор и так видит. Телефона в DaData нет — он вводится вручную
+        # или находится в интернете кнопкой «🌐» и сохраняется в справочник.
         self.consignee_inn = QLineEdit(str(record.get("salon_inn", "")))
-        form.addRow("ИНН грузополучателя *:", self.consignee_inn)
+        inn_row = QHBoxLayout()
+        inn_row.setContentsMargins(0, 0, 0, 0)
+        inn_row.addWidget(self.consignee_inn)
+        self.btn_find_salon_inn = QPushButton("🔎")
+        self.btn_find_salon_inn.setToolTip(
+            "Найти ИНН салона в DaData по названию (ЕГРЮЛ/ЕГРИП)"
+        )
+        self.btn_find_salon_inn.setFixedWidth(34)
+        self.btn_find_salon_inn.clicked.connect(self._on_find_salon_inn)
+        inn_row.addWidget(self.btn_find_salon_inn)
+        inn_widget = QWidget()
+        inn_widget.setLayout(inn_row)
+        form.addRow("ИНН грузополучателя *:", inn_widget)
 
         self.consignee_kpp = QLineEdit(str(record.get("salon_kpp", "")))
         form.addRow("КПП:", self.consignee_kpp)
 
         self.consignee_phone = QLineEdit(str(record.get("salon_phone", "")))
-        form.addRow("Телефон грузополучателя *:", self.consignee_phone)
+        phone_row = QHBoxLayout()
+        phone_row.setContentsMargins(0, 0, 0, 0)
+        phone_row.addWidget(self.consignee_phone)
+        self.btn_find_salon_phone = QPushButton("🌐")
+        self.btn_find_salon_phone.setToolTip(
+            "Найти телефон салона в интернете (откроется браузер)"
+        )
+        self.btn_find_salon_phone.setFixedWidth(34)
+        self.btn_find_salon_phone.clicked.connect(self._on_find_salon_phone)
+        phone_row.addWidget(self.btn_find_salon_phone)
+        phone_widget = QWidget()
+        phone_widget.setLayout(phone_row)
+        form.addRow("Телефон грузополучателя *:", phone_widget)
+
+        self.btn_save_salon = QPushButton("Сохранить салон в справочник")
+        self.btn_save_salon.setToolTip(
+            "Записать название, ИНН, КПП и телефон в карточку точки выгрузки"
+        )
+        self.btn_save_salon.clicked.connect(self._on_save_salon)
+        form.addRow("", self.btn_save_salon)
+
+    # ─────────────────────────────────────────────────────────
+    # Грузополучатель: ИНН из DaData, телефон — вручную
+    # ─────────────────────────────────────────────────────────
+
+    def _unloading_record(self) -> Dict[str, Any]:
+        """Запись справочника точки выгрузки (для салона и города)."""
+        unloading = (self.contract.unloadings or [{}])[0]
+        return self._record(str(unloading.get("address", "")))
+
+    def _on_find_salon_inn(self) -> None:
+        """
+        Ищет ИНН салона в DaData по названию и подставляет реквизиты.
+
+        Если уверенного совпадения нет — подсказывает, что ввести вручную:
+        чужой ИНН в накладной хуже пустого поля.
+        """
+        from services.etrn.salon_lookup import find_salon
+
+        name = self.consignee_name.text().strip()
+        if not name:
+            QMessageBox.warning(
+                self, "ИНН салона",
+                "Сначала заполните наименование грузополучателя.",
+            )
+            return
+        record = self._unloading_record()
+        city = str(record.get("city") or "").strip()
+
+        self.setCursor(Qt.WaitCursor)
+        try:
+            found = find_salon(name, city)
+        finally:
+            self.unsetCursor()
+
+        if not found:
+            QMessageBox.information(
+                self, "ИНН салона",
+                "DaData не нашёл однозначного совпадения. "
+                "Проверьте название или введите ИНН вручную.",
+            )
+            return
+        self.consignee_inn.setText(found["inn"])
+        if found.get("kpp") and not self.consignee_kpp.text().strip():
+            self.consignee_kpp.setText(found["kpp"])
+        self._found_salon = found
+        QMessageBox.information(
+            self, "ИНН салона",
+            f"Найден ИНН {found['inn']}. Проверьте название и сохраните "
+            "салон в справочник.",
+        )
+
+    def _on_find_salon_phone(self) -> None:
+        """
+        Открывает поиск телефона в браузере.
+
+        DaData телефоны организаций не отдаёт (поле есть, значение пустое),
+        поэтому телефон ищется в интернете, а вставляется и сохраняется
+        оператором — так номер можно проверить и поправить вручную.
+        """
+        import urllib.parse
+        import webbrowser
+
+        name = self.consignee_name.text().strip() or "автосалон"
+        city = str(self._unloading_record().get("city") or "").strip()
+        query = f"{name} {city} телефон".strip()
+        webbrowser.open(
+            "https://yandex.ru/search/?text=" + urllib.parse.quote(query)
+        )
+        QMessageBox.information(
+            self, "Телефон салона",
+            "Открыт поиск в браузере. Найдите телефон, вставьте его в поле "
+            "и нажмите «Сохранить салон в справочник».",
+        )
+
+    def _on_save_salon(self) -> None:
+        """Сохраняет реквизиты салона в карточку точки выгрузки."""
+        from db.crud.addresses import set_address_salon
+
+        record = self._unloading_record()
+        addr_id = record.get("id")
+        if not addr_id:
+            QMessageBox.warning(
+                self, "Салон",
+                "Точка выгрузки не найдена в справочнике — сохранить некуда.",
+            )
+            return
+        found = getattr(self, "_found_salon", {}) or {}
+        values = {
+            "salon_name": self.consignee_name.text(),
+            "salon_inn": self.consignee_inn.text(),
+            "salon_kpp": self.consignee_kpp.text(),
+            "salon_phone": self.consignee_phone.text(),
+        }
+        for key in ("ogrn", "email"):
+            if found.get(key) and not record.get(f"salon_{key}"):
+                values[f"salon_{key}"] = found[key]
+        if set_address_salon(int(addr_id), values):
+            QMessageBox.information(
+                self, "Салон", "Реквизиты салона сохранены в справочник."
+            )
+        else:
+            QMessageBox.warning(
+                self, "Салон", "Не удалось сохранить: нет данных для записи."
+            )
 
     def _build_vehicle_block(self) -> None:
         form = self._group("Водитель и транспорт")
