@@ -1889,6 +1889,10 @@ class EtrnDialog(QDialog):
             return
 
         self.last_path = path
+        # Один рейс — один файл: прежние XML-накладные этого рейса убираем.
+        # Имя файла содержит случайный GUID участника, поэтому повторное
+        # «Сформировать XML» плодило копии в папке (баг 07.12.2026).
+        self._remove_previous_files(path)
         # Габариты и массу запоминаем по VIN: в следующем рейсе та же машина
         # подставится уже заполненной. Ошибка памяти файл не отменяет.
         try:
@@ -1909,6 +1913,38 @@ class EtrnDialog(QDialog):
                 logger.warning("Профиль не сохранён: %s", type(exc).__name__)
         logger.info("Сформирован XML ЭТрН (%s байт)", len(payload))
         self._show_file_ready(path)
+
+    def _remove_previous_files(self, keep_path: str) -> None:
+        """
+        Удаляет прежние XML-накладные этого рейса, кроме только что записанной.
+
+        Имя файла — ``ON_TRNACLGROT_…_<GUID>.xml``, GUID генерируется заново,
+        поэтому после нескольких формирований в папке оказывались три-четыре
+        файла и было непонятно, какой грузить в Контур. Теперь остаётся один
+        актуальный.
+        """
+        folder = os.path.dirname(keep_path)
+        if not folder or not os.path.isdir(folder):
+            return
+        keep = os.path.abspath(keep_path)
+        try:
+            names = os.listdir(folder)
+        except OSError as exc:
+            logger.warning("Папка рейса не прочитана: %s", type(exc).__name__)
+            return
+        for name in names:
+            if not name.upper().startswith("ON_TRNACLGROT"):
+                continue
+            if not name.lower().endswith(".xml"):
+                continue
+            candidate = os.path.abspath(os.path.join(folder, name))
+            if candidate == keep:
+                continue
+            try:
+                os.remove(long_path(candidate))
+                logger.info("Прежний XML ЭТрН этого рейса удалён")
+            except OSError as exc:
+                logger.warning("Старый XML не удалён: %s", type(exc).__name__)
 
     def _show_file_ready(self, path: str) -> None:
         """

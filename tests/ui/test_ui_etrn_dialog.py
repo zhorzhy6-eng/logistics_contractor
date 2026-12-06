@@ -631,6 +631,32 @@ def test_file_goes_to_contract_folder(monkeypatch, qt_app, tmp_path, quiet):
         window.deleteLater()
 
 
+def test_second_generation_replaces_previous(monkeypatch, qt_app, tmp_path, quiet):
+    """
+    Повторное формирование оставляет в папке рейса ОДИН XML.
+
+    Имя содержит случайный GUID участника, и раньше в папке копились файлы:
+    какой грузить в Контур — непонятно.
+    """
+    folder = tmp_path / "рейс"
+    folder.mkdir()
+    window = _make_window(monkeypatch, qt_app, tmp_path, folder=str(folder))
+    try:
+        window._on_generate()
+        first = window.last_path
+        window._on_generate()
+        second = window.last_path
+
+        names = [
+            name for name in os.listdir(folder)
+            if name.upper().startswith("ON_TRNACLGROT")
+        ]
+        assert names == [os.path.basename(second)]
+        assert second != first, "GUID в имени разный — файл новый"
+    finally:
+        window.deleteLater()
+
+
 def test_ready_window_has_open_folder_button(monkeypatch, qt_app, tmp_path):
     """В окне «Файл готов» есть кнопка «Открыть папку»."""
     from ui import etrn_dialog as module
