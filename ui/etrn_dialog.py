@@ -443,6 +443,13 @@ class EtrnDialog(QDialog):
         self.org_label.setWordWrap(True)
         form.addRow("Реквизиты:", self.org_label)
 
+        # Телефон грузоотправителя обязателен в Т1, а в карточке организации
+        # его часто нет (DaData телефоны не отдаёт). Правится прямо здесь:
+        # номер запоминается в профиле и уходит в СвГО/Контакт/Тлф.
+        self.org_phone = QLineEdit(str(self.profile.get("phone", "")))
+        self.org_phone.setPlaceholderText("+7 900 000-00-00 — сохранится в профиль")
+        form.addRow("Телефон:", self.org_phone)
+
         edit_button = QPushButton("Реквизиты и добавление организации…")
         edit_button.clicked.connect(self._on_edit_profile)
         form.addRow("", edit_button)
@@ -1043,6 +1050,7 @@ class EtrnDialog(QDialog):
         self.signer_position.setText(
             str(self.profile.get("director_position", ""))
         )
+        self.org_phone.setText(str(self.profile.get("phone", "")))
 
     def _on_edit_profile(self) -> None:
         """
@@ -1071,6 +1079,7 @@ class EtrnDialog(QDialog):
             self.signer_position.setText(
                 str(self.profile.get("director_position", ""))
             )
+            self.org_phone.setText(str(self.profile.get("phone", "")))
 
     def showEvent(self, event) -> None:
         """
@@ -1175,6 +1184,11 @@ class EtrnDialog(QDialog):
     def collect_data(self) -> Dict[str, Any]:
         """Собирает словарь титула из формы и профиля."""
         role = ROLE_VALUES.get(self.role_combo.currentText(), "expeditor")
+        # Телефон, введённый в окне, — часть профиля: он попадает в
+        # СвГО/Контакт/Тлф сразу, а на диск сохраняется при генерации файла.
+        phone = self.org_phone.text().strip()
+        if phone:
+            self.profile = dict(self.profile, phone=phone)
         return build_title_data(
             self.contract,
             self._cargo_vehicles(),
@@ -1269,6 +1283,16 @@ class EtrnDialog(QDialog):
             logger.warning("Габариты машин не запомнены: %s", type(exc).__name__)
         # Параметры тягача/прицепа — по госномеру: в следующий раз подставятся.
         self._save_known_tech()
+        # Телефон своей организации запоминаем в профиль: в следующий раз
+        # поле уже заполнено, а проверка не ругается на СвГО/Контакт/Тлф.
+        if self.profile.get("phone"):
+            try:
+                save_profile(self.profile)
+                inn = str(self.profile.get("organization_inn") or "").strip()
+                if inn:
+                    self.saved_profiles[inn] = dict(self.profile)
+            except Exception as exc:  # noqa: BLE001
+                logger.warning("Профиль не сохранён: %s", type(exc).__name__)
         logger.info("Сформирован XML ЭТрН (%s байт)", len(payload))
         QMessageBox.information(
             self, "Файл готов",

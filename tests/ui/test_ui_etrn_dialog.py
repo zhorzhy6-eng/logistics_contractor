@@ -139,6 +139,9 @@ def dialog(monkeypatch, qt_app, tmp_path):
     from ui import etrn_dialog as module
 
     monkeypatch.setattr(module, "load_profile", lambda: dict(PROFILE))
+    # Профиль при генерации сохраняется на диск — в тестах это заглушка,
+    # иначе тест писал бы в общий файл профиля.
+    monkeypatch.setattr(module, "save_profile", lambda data: True)
     # В списке — только НАШИ организации (сохранённые профили): в
     # справочнике лежат все контрагенты, и показывать их целиком нельзя.
     # Справочник подменяем отдельно — он нужен лишь для добавления новой.
@@ -746,6 +749,48 @@ def test_organization_picked_from_saved(dialog):
     assert data["sender"]["phone"] == "+79019300309"
 
 
+# ─────────────────────────────────────────────────────────────
+# Телефон своей организации
+# ─────────────────────────────────────────────────────────────
+
+def test_org_phone_prefilled_from_profile(dialog):
+    assert dialog.org_phone.text() == "+79019300309"
+
+
+def test_org_phone_used_in_title(dialog):
+    dialog.org_phone.setText("+7 901 111-22-33")
+
+    data = dialog.collect_data()
+
+    assert data["sender"]["phone"] == "+7 901 111-22-33"
+
+
+def test_org_phone_switched_with_organization(dialog):
+    """У ИП свой номер — при переключении поле меняется."""
+    dialog.org_phone.setText("+79001112233")
+    dialog.org_combo.setCurrentIndex(_combo_index(dialog, "616610295207"))
+    dialog._on_organization_selected()
+
+    assert dialog.org_phone.text() == "+79001112233"
+
+
+def test_org_phone_saved_on_generate(dialog, quiet, monkeypatch):
+    from ui import etrn_dialog as module
+
+    saved = []
+    monkeypatch.setattr(module, "save_profile", lambda data: saved.append(data) or True)
+    dialog.vehicle_capacity.setText("18")
+    dialog.vehicle_volume.setText("99")
+    dialog.trailer_capacity.setText("18")
+    dialog.trailer_volume.setText("99")
+    dialog.org_phone.setText("+7 901 111-22-33")
+
+    dialog._on_generate()
+
+    assert dialog.last_path
+    assert saved and saved[0]["phone"] == "+7 901 111-22-33"
+
+
 def test_switch_between_two_organizations(dialog):
     """У нас два юрлица: переключение меняет реквизиты и подписанта."""
     dialog.org_combo.setCurrentIndex(_combo_index(dialog, "9709112631"))
@@ -848,6 +893,7 @@ def empty_dialog(monkeypatch, qt_app, tmp_path):
     from ui import etrn_dialog as module
 
     monkeypatch.setattr(module, "load_profile", lambda: {})
+    monkeypatch.setattr(module, "save_profile", lambda data: True)
     monkeypatch.setattr(module, "all_profiles", lambda: {})
     monkeypatch.setattr(module, "organizations", lambda: [OOO_ROW, IP_ROW])
     monkeypatch.setattr(module, "get_terminals", lambda: [dict(TERMINAL_ROW)])
