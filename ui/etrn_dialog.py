@@ -42,6 +42,7 @@ from PyQt5.QtWidgets import (
 )
 
 from core.contracts.paths import OUTPUT_DIR, contract_output_path
+from db.crud.terminals import get_terminals, save_terminal
 from core.data.contract_data import ContractData
 from core.etrn.format import DEFAULT_LEASE_DOC, OWNERSHIP_TYPES
 from core.etrn import (
@@ -595,6 +596,62 @@ class EtrnDialog(QDialog):
             return {}
         return {"doc_name": doc_name, "number": number, "date": date, "inn": inn}
 
+    # ─────────────────────────────────────────────────────────
+    # Склад погрузки (справочник терминалов)
+    # ─────────────────────────────────────────────────────────
+
+    def _load_terminals(self) -> None:
+        """Заполняет список складов из справочника (по частоте и алфавиту)."""
+        try:
+            rows = get_terminals()
+        except Exception as exc:  # noqa: BLE001 — окно не должно падать
+            logger.warning("Справочник терминалов: %s", type(exc).__name__)
+            rows = []
+        self.terminal_combo.blockSignals(True)
+        self.terminal_combo.clear()
+        self.terminal_combo.addItem("— ввести вручную —", "")
+        for row in rows:
+            name = str(row.get("name") or "").strip()
+            inn = str(row.get("inn") or "").strip()
+            label = f"{name} (ИНН {inn})" if inn else name
+            self.terminal_combo.addItem(label, row)
+        self.terminal_combo.blockSignals(False)
+
+    def _on_terminal_selected(self, _index: int = 0) -> None:
+        """Выбор склада подставляет его реквизиты в поля."""
+        row = self.terminal_combo.currentData()
+        if not isinstance(row, dict):
+            return
+        self.terminal_name.setText(str(row.get("name") or ""))
+        self.terminal_inn.setText(str(row.get("inn") or ""))
+        self.terminal_kpp.setText(str(row.get("kpp") or ""))
+        self.terminal_phone.setText(str(row.get("phone") or ""))
+
+    def _on_save_terminal(self) -> None:
+        """Сохраняет введённый склад в справочник, чтобы не вводить снова."""
+        name = self.terminal_name.text().strip()
+        if not name:
+            QMessageBox.warning(
+                self, "Склад погрузки", "Укажите наименование склада."
+            )
+            return
+        terminal_id = save_terminal({
+            "name": name,
+            "inn": self.terminal_inn.text().strip(),
+            "kpp": self.terminal_kpp.text().strip(),
+            "phone": self.terminal_phone.text().strip(),
+        })
+        if not terminal_id:
+            QMessageBox.warning(
+                self, "Склад погрузки",
+                "Не удалось сохранить склад в справочник.",
+            )
+            return
+        self._load_terminals()
+        QMessageBox.information(
+            self, "Склад погрузки", "Склад сохранён в справочник."
+        )
+
     def _build_cargo_block(self) -> None:
         form = self._group("Груз")
         self.cargo_table = QTableWidget(len(self.vehicles), len(CARGO_COLUMNS))
@@ -636,6 +693,11 @@ class EtrnDialog(QDialog):
         self.loading_timezone.setPlaceholderText("+03:00")
         form.addRow("Часовой пояс:", self.loading_timezone)
 
+        self.terminal_combo = QComboBox()
+        self._load_terminals()
+        self.terminal_combo.currentIndexChanged.connect(self._on_terminal_selected)
+        form.addRow("Склад погрузки:", self.terminal_combo)
+
         self.terminal_name = QLineEdit("")
         self.terminal_name.setPlaceholderText("если погрузка на терминале")
         form.addRow("Терминал (наименование):", self.terminal_name)
@@ -648,6 +710,10 @@ class EtrnDialog(QDialog):
 
         self.terminal_phone = QLineEdit("")
         form.addRow("Терминал (телефон):", self.terminal_phone)
+
+        self.btn_terminal_save = QPushButton("Сохранить склад в справочник")
+        self.btn_terminal_save.clicked.connect(self._on_save_terminal)
+        form.addRow("", self.btn_terminal_save)
 
     # ─────────────────────────────────────────────────────────
     # Заполнение и сбор данных

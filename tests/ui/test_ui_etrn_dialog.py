@@ -49,6 +49,16 @@ IP_PROFILE = {
     "organization_inn": "616610295207",
 }
 
+#: Склад из справочника терминалов (подменяет базу в тестах).
+TERMINAL_ROW = {
+    "id": 1,
+    "name": 'ООО "ТЛЦ Белый Раст"',
+    "inn": "7703543814",
+    "kpp": "500701001",
+    "phone": "+79650000000",
+    "usage_count": 3,
+}
+
 SALON = {
     "address": "г Уфа, ул Сельская Богородская, 65",
     "salon_name": 'ООО "Автосалон"',
@@ -137,6 +147,9 @@ def dialog(monkeypatch, qt_app, tmp_path):
         "616610295207": dict(IP_PROFILE),
     })
     monkeypatch.setattr(module, "organizations", lambda: [OOO_ROW, IP_ROW])
+    # Справочник складов тоже подменяем: тест не должен читать рабочую базу.
+    monkeypatch.setattr(module, "get_terminals", lambda: [dict(TERMINAL_ROW)])
+    monkeypatch.setattr(module, "save_terminal", lambda data: 1)
 
     window = module.EtrnDialog(
         make_contract(), VEHICLES,
@@ -297,6 +310,47 @@ def test_terminal_absent_when_name_cleared(dialog):
     dialog.terminal_name.setText("")
 
     assert "terminal" not in dialog.collect_extra()
+
+
+def test_terminal_combo_lists_directory(dialog):
+    """Склад выбирается из справочника, а не вводится каждый раз."""
+    assert dialog.terminal_combo.count() == 2
+    assert dialog.terminal_combo.itemData(0) == ""
+    assert isinstance(dialog.terminal_combo.itemData(1), dict)
+
+
+def test_terminal_selected_fills_requisites(dialog):
+    dialog.terminal_combo.setCurrentIndex(1)
+    dialog._on_terminal_selected()
+
+    assert dialog.terminal_name.text() == 'ООО "ТЛЦ Белый Раст"'
+    assert dialog.terminal_inn.text() == "7703543814"
+    assert dialog.terminal_kpp.text() == "500701001"
+    assert dialog.terminal_phone.text() == "+79650000000"
+
+
+def test_save_terminal_to_directory(dialog, quiet, monkeypatch):
+    from ui import etrn_dialog as module
+
+    saved = []
+    monkeypatch.setattr(
+        module, "save_terminal", lambda data: saved.append(data) or 1
+    )
+    dialog.terminal_name.setText("Новый склад")
+    dialog.terminal_inn.setText("7701234567")
+
+    dialog._on_save_terminal()
+
+    assert saved and saved[0]["name"] == "Новый склад"
+    assert saved[0]["inn"] == "7701234567"
+
+
+def test_save_terminal_without_name_warns(dialog, quiet):
+    dialog.terminal_name.setText("")
+
+    dialog._on_save_terminal()
+
+    assert quiet, "должно появиться предупреждение"
 
 
 def test_terminal_reaches_xml(dialog, quiet, tmp_path):
@@ -460,6 +514,8 @@ def empty_dialog(monkeypatch, qt_app, tmp_path):
     monkeypatch.setattr(module, "load_profile", lambda: {})
     monkeypatch.setattr(module, "all_profiles", lambda: {})
     monkeypatch.setattr(module, "organizations", lambda: [OOO_ROW, IP_ROW])
+    monkeypatch.setattr(module, "get_terminals", lambda: [dict(TERMINAL_ROW)])
+    monkeypatch.setattr(module, "save_terminal", lambda data: 1)
 
     window = module.EtrnDialog(
         make_contract(), VEHICLES, address_of=lookup, output_dir=str(tmp_path),

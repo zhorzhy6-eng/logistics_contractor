@@ -313,6 +313,25 @@ def create_all(conn: sqlite3.Connection) -> None:
         )
     """)
 
+    # ── terminals ──
+    # Справочник складов погрузки (шаг «справочник терминалов», 06.12.2026).
+    # В образцах ЭТрН владелец места погрузки указан в 21 случае из 22, и
+    # это разные склады: вводить ИНН/КПП/телефон каждый раз — ошибки.
+    # Запись выбирается в окне ЭТрН и подставляется в блок ВладИнфр.
+    cursor.execute("""
+        CREATE TABLE IF NOT EXISTS terminals (
+            id INTEGER PRIMARY KEY AUTOINCREMENT,
+            name TEXT NOT NULL,
+            inn TEXT,
+            kpp TEXT,
+            phone TEXT,
+            address TEXT,
+            usage_count INTEGER DEFAULT 0,
+            created_at TEXT DEFAULT CURRENT_TIMESTAMP,
+            UNIQUE(name, inn)
+        )
+    """)
+
     # ── address_book ──
     # Колонки после time_window (postal_code … enriched_at) — «обогащение
     # записи» через DaData: структурированный адрес для ЭТрН (индекс, код

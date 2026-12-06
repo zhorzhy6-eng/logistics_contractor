@@ -168,7 +168,9 @@ REQUIRED_GROUPS = {
 #: 06.12.2026, шаг «окно ЭТрН»: unit 98 → 99 (`test_etrn_profile.py` —
 #: профиль своей организации), ui 84 → 85 (`test_ui_etrn_dialog.py` — окно
 #: данных титула, проверка и запись файла).
-EXPECTED_FILES = {"unit": 99, "integration": 34, "ui": 85}
+#: 06.12.2026, шаг «справочник терминалов»: integration 34 → 35
+#: (`test_db_terminals.py` — склад один раз, повторное сохранение, поиск).
+EXPECTED_FILES = {"unit": 99, "integration": 35, "ui": 85}
 
 #: Файлы, которым положено остаться в корне tests/.
 ROOT_KEEP = {"conftest.py", "test_tests_layout.py"}
