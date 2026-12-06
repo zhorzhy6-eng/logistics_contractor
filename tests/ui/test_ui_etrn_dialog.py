@@ -26,16 +26,26 @@ from core.data.contract_data import ContractData  # noqa: E402
 from core.etrn import validate_bytes  # noqa: E402
 
 PROFILE = {
-    "full_name": 'ООО "Тест-Логистик"',
-    "inn": "7701234567",
-    "kpp": "770101001",
-    "phone": "+79001234567",
+    "full_name": 'ООО "Технологистика"',
+    "inn": "9709112631",
+    "kpp": "770801001",
+    "phone": "+79019300309",
     "director_name": "Ахмедов Тимур Артурович",
     "director_position": "Генеральный директор",
+    "organization_inn": "9709112631",
     "address": {
         "postal_code": "105064", "region_code": "77",
         "city": "Москва", "street": "ул Земляной Вал", "house": "9",
     },
+}
+
+IP_PROFILE = {
+    "full_name": "ИП Хейгетян Елена Валентиновна",
+    "inn": "616610295207",
+    "phone": "+79001112233",
+    "director_name": "Хейгетян Елена Валентиновна",
+    "director_position": "Индивидуальный предприниматель",
+    "organization_inn": "616610295207",
 }
 
 SALON = {
@@ -118,10 +128,14 @@ def dialog(monkeypatch, qt_app, tmp_path):
     from ui import etrn_dialog as module
 
     monkeypatch.setattr(module, "load_profile", lambda: dict(PROFILE))
-    # Своя организация ВЫБИРАЕТСЯ из справочника: подменяем список и
-    # сохранённые профили, чтобы тест не зависел от рабочей базы.
+    # В списке — только НАШИ организации (сохранённые профили): в
+    # справочнике лежат все контрагенты, и показывать их целиком нельзя.
+    # Справочник подменяем отдельно — он нужен лишь для добавления новой.
+    monkeypatch.setattr(module, "all_profiles", lambda: {
+        "9709112631": dict(PROFILE),
+        "616610295207": dict(IP_PROFILE),
+    })
     monkeypatch.setattr(module, "organizations", lambda: [OOO_ROW, IP_ROW])
-    monkeypatch.setattr(module, "all_profiles", lambda: {})
 
     window = module.EtrnDialog(
         make_contract(), VEHICLES,
@@ -157,7 +171,7 @@ def quiet(monkeypatch):
 def test_dialog_builds_title_data(dialog):
     data = dialog.collect_data()
 
-    assert data["sender"]["inn"] == "7701234567"
+    assert data["sender"]["inn"] == "9709112631"
     assert data["consignee"]["name"] == 'ООО "Автосалон"'
     assert data["consignee"]["phone"] == "+79018300309"
     assert data["cargo"]["items"][0]["mass"] == "2500"
@@ -199,12 +213,33 @@ def test_loading_time_from_window(dialog):
 
 
 # ─────────────────────────────────────────────────────────────
-# Своя организация — из справочника
+# Своя организация — только наши две, из сохранённых профилей
 # ─────────────────────────────────────────────────────────────
 
-def test_organization_picked_from_directory(dialog):
-    """Организация выбирается из справочника, а не вводится руками."""
-    dialog.org_combo.setCurrentIndex(1)          # ООО «Технологистика»
+def _combo_index(window, inn: str) -> int:
+    """Индекс пункта по ИНН (порядок зависит от названий — не полагаемся)."""
+    for index in range(window.org_combo.count()):
+        if str(window.org_combo.itemData(index) or "") == inn:
+            return index
+    return -1
+
+
+def test_only_our_organizations_are_listed(dialog):
+    """В списке ровно наши юрлица, а не весь справочник контрагентов."""
+    listed = [
+        str(dialog.org_combo.itemData(index) or "")
+        for index in range(dialog.org_combo.count())
+    ]
+
+    assert "9709112631" in listed
+    assert "616610295207" in listed
+    assert "6320033101" not in listed          # перевозчик из заявки — не наш
+    # Плюс «выберите», «добавить» и ни одной лишней организации.
+    assert len([item for item in listed if item.isdigit()]) == 2
+
+
+def test_organization_picked_from_saved(dialog):
+    dialog.org_combo.setCurrentIndex(_combo_index(dialog, "9709112631"))
 
     data = dialog.collect_data()
     assert data["sender"]["inn"] == "9709112631"
@@ -214,14 +249,14 @@ def test_organization_picked_from_directory(dialog):
 
 def test_switch_between_two_organizations(dialog):
     """У нас два юрлица: переключение меняет реквизиты и подписанта."""
-    dialog.org_combo.setCurrentIndex(1)
+    dialog.org_combo.setCurrentIndex(_combo_index(dialog, "9709112631"))
     first = dialog.collect_data()["sender"]
 
-    dialog.org_combo.setCurrentIndex(2)          # ИП Хейгетян
+    dialog.org_combo.setCurrentIndex(_combo_index(dialog, "616610295207"))
     second = dialog.collect_data()["sender"]
 
     assert first["inn"] != second["inn"]
-    assert second["inn"] == "770123456789"
+    assert second["inn"] == "616610295207"
     assert second["name"].startswith("ИП Хейгетян")
 
 
@@ -229,26 +264,51 @@ def test_organization_choice_fills_signer(dialog):
     dialog.signer_fio.setText("")
     dialog.signer_position.setText("")
 
-    dialog.org_combo.setCurrentIndex(2)
+    dialog.org_combo.setCurrentIndex(_combo_index(dialog, "616610295207"))
     dialog._on_organization_selected()
 
-    assert dialog.signer_fio.text() == "Хейгетян Артур Ашотович"
+    assert dialog.signer_fio.text() == "Хейгетян Елена Валентиновна"
     assert dialog.signer_position.text() == "Индивидуальный предприниматель"
 
 
-def test_profile_dialog_picks_from_directory(qt_app):
+def test_add_organization_item_opens_profile(dialog, monkeypatch):
+    """Пункт «Добавить организацию…» открывает поиск по справочнику."""
+    from ui import etrn_dialog as module
+
+    opened = []
+    monkeypatch.setattr(
+        dialog, "_on_edit_profile", lambda: opened.append(True)
+    )
+
+    add_index = dialog.org_combo.count() - 1
+    assert dialog.org_combo.itemData(add_index) == module.ADD_ORGANIZATION
+
+    dialog.org_combo.setCurrentIndex(add_index)
+    assert opened == [True]
+
+
+def test_profile_dialog_search_filters_directory(qt_app):
+    """В диалоге профиля — поиск: справочник большой, листать его нельзя."""
     from ui.etrn_dialog import OrganizationProfileDialog
 
     dialog = OrganizationProfileDialog({}, [OOO_ROW, IP_ROW])
     try:
-        dialog.org_combo.setCurrentIndex(1)      # ООО
+        assert dialog.org_combo.count() <= 51       # начало списка, не всё
+        dialog.search_edit.setText("техноло")
+        found = -1
+        for index in range(dialog.org_combo.count()):
+            if isinstance(dialog.org_combo.itemData(index), dict):
+                found = index
+                break
+        assert found >= 0, "поиск не нашёл организацию"
+        dialog.org_combo.setCurrentIndex(found)
         profile = dialog.get_profile()
     finally:
         dialog.deleteLater()
 
+    assert profile is not None
     assert profile["inn"] == "9709112631"
     assert profile["full_name"] == 'ООО "Технологистика"'
-    assert profile["organization_inn"] == "9709112631"
 
 
 # ─────────────────────────────────────────────────────────────
@@ -324,7 +384,7 @@ def test_profile_dialog_collects_requisites(qt_app):
     finally:
         dialog.deleteLater()
 
-    assert profile["inn"] == "7701234567"
+    assert profile["inn"] == "9709112631"
     assert profile["address"]["region_code"] == "77"
     assert profile["director_position"] == "Генеральный директор"
 

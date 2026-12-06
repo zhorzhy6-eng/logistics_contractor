@@ -55,7 +55,6 @@ from services.etrn import build_title_data
 from services.etrn.profile import (
     all_profiles,
     load_profile,
-    merge_profiles,
     organizations,
     profile_from_organization,
     save_profile,
@@ -69,6 +68,9 @@ ROLE_EXPEDITOR = "Экспедитор (грузоотправитель по п
 ROLE_SHIPPER = "Грузоотправитель"
 
 ROLE_VALUES = {ROLE_EXPEDITOR: "expeditor", ROLE_SHIPPER: "shipper"}
+
+#: Пункт списка «добавить организацию»: открывает поиск по справочнику.
+ADD_ORGANIZATION = "__add__"
 
 #: Признак владения ТС: 1 — собственность, 2 — иное.
 OWNER_TYPES = ("1", "2")
@@ -117,15 +119,20 @@ class OrganizationProfileDialog(QDialog):
         # справочника: карточка даёт основное, а структурированный адрес и
         # идентификатор ЭДО в ней не хранятся — их и оставляем.
         self._saved_participant_id = str(profile.get("participant_id", ""))
+        self._organizations = list(organizations_list or [])
+
+        # Справочник большой (в нём все контрагенты), а наших организаций
+        # две. Поэтому не список «выбери из трёхсот», а поиск по ИНН или
+        # названию: набрали «техноло» — в списке одна строка.
+        self.search_edit = QLineEdit("")
+        self.search_edit.setPlaceholderText("ИНН или часть наименования")
+        self.search_edit.textChanged.connect(self._on_search_changed)
+        form.addRow("Найти в справочнике:", self.search_edit)
 
         self.org_combo = QComboBox()
         self.org_combo.addItem("— заполнить вручную —", "")
-        for row in (organizations_list or []):
-            name = str(row.get("full_name") or row.get("short_name") or "").strip()
-            inn = str(row.get("inn") or "").strip()
-            self.org_combo.addItem(f"{name} (ИНН {inn})", row)
         self.org_combo.currentIndexChanged.connect(self._on_pick_organization)
-        form.addRow("Взять из справочника:", self.org_combo)
+        form.addRow("Наша организация:", self.org_combo)
 
         self.full_name = QLineEdit(profile.get("full_name", ""))
         self.full_name.setPlaceholderText('ООО "..." или ИП Иванов Иван Иванович')
@@ -194,6 +201,29 @@ class OrganizationProfileDialog(QDialog):
         save.clicked.connect(self._on_save)
         buttons.addWidget(save)
         layout.addLayout(buttons)
+
+    def _on_search_changed(self, text: str = "") -> None:
+        """
+        Фильтрует справочник по ИНН или названию (до 50 строк).
+
+        Пустой запрос показывает начало списка, а не триста контрагентов:
+        выбор нужен один раз, и «пролистать всё» — не выбор.
+        """
+        query = str(text or "").strip().casefold()
+        self.org_combo.blockSignals(True)
+        self.org_combo.clear()
+        self.org_combo.addItem("— заполнить вручную —", "")
+        shown = 0
+        for row in self._organizations:
+            name = str(row.get("full_name") or row.get("short_name") or "").strip()
+            inn = str(row.get("inn") or "").strip()
+            if query and query not in f"{name} {inn}".casefold():
+                continue
+            self.org_combo.addItem(f"{name} (ИНН {inn})", row)
+            shown += 1
+            if shown >= 50:
+                break
+        self.org_combo.blockSignals(False)
 
     def _on_pick_organization(self, _index: int = 0) -> None:
         """
@@ -286,8 +316,9 @@ class EtrnDialog(QDialog):
         self.vehicles = list(vehicles or [])
         self.address_of = address_of
         self.output_dir = output_dir or str(OUTPUT_DIR)
-        #: Наши организации из справочника: выбираются, а не вводятся.
-        self.organizations = organizations()
+        #: Справочник организаций — нужен только при добавлении своей
+        #: организации (читается по кнопке, а не при открытии окна).
+        self.organizations: List[Dict[str, Any]] = []
         self.saved_profiles = all_profiles()
         self.profile = load_profile()
         #: Последний сформированный файл (для тестов и отчёта окна).
@@ -366,14 +397,13 @@ class EtrnDialog(QDialog):
     def _build_organization_block(self) -> None:
         form = self._group("Своя организация и подписант")
 
-        # Организация ВЫБИРАЕТСЯ из справочника: наши юрлица уже заведены
-        # (ООО и ИП), вводить реквизиты руками второй раз не нужно.
+        # В списке — ТОЛЬКО наши организации: они сохранены профилями
+        # (у нас их две — ООО и ИП). Справочник организации большой, в нём
+        # все контрагенты, и показывать его целиком бессмысленно: нужная
+        # организация добавляется один раз через поиск.
         self.org_combo = QComboBox()
         self.org_combo.addItem("— выберите организацию —", "")
-        for row in self.organizations:
-            name = str(row.get("full_name") or row.get("short_name") or "").strip()
-            inn = str(row.get("inn") or "").strip()
-            self.org_combo.addItem(f"{name} (ИНН {inn})", row)
+        self._fill_organization_combo()
         self.org_combo.currentIndexChanged.connect(self._on_organization_selected)
         form.addRow("Наша организация:", self.org_combo)
 
@@ -381,7 +411,7 @@ class EtrnDialog(QDialog):
         self.org_label.setWordWrap(True)
         form.addRow("Реквизиты:", self.org_label)
 
-        edit_button = QPushButton("Изменить реквизиты…")
+        edit_button = QPushButton("Реквизиты и добавление организации…")
         edit_button.clicked.connect(self._on_edit_profile)
         form.addRow("", edit_button)
 
@@ -396,6 +426,21 @@ class EtrnDialog(QDialog):
         form.addRow("Должность *:", self.signer_position)
 
         self._select_saved_organization()
+
+    def _fill_organization_combo(self) -> None:
+        """Заполняет список нашими организациями (сохранённые профили)."""
+        self.org_combo.blockSignals(True)
+        self.org_combo.clear()
+        self.org_combo.addItem("— выберите организацию —", "")
+        for inn, profile in sorted(
+            self.saved_profiles.items(),
+            key=lambda item: str(item[1].get("full_name", "")).lower(),
+        ):
+            name = str(profile.get("full_name")
+                       or profile.get("short_name") or inn).strip()
+            self.org_combo.addItem(f"{name} (ИНН {inn})", inn)
+        self.org_combo.addItem("➕ Добавить организацию…", ADD_ORGANIZATION)
+        self.org_combo.blockSignals(False)
 
     def _build_parties_block(self) -> None:
         form = self._group("Стороны")
@@ -554,26 +599,27 @@ class EtrnDialog(QDialog):
         if not inn:
             return
         for index in range(self.org_combo.count()):
-            row = self.org_combo.itemData(index)
-            if isinstance(row, dict) and str(row.get("inn") or "").strip() == inn:
+            if str(self.org_combo.itemData(index) or "") == inn:
                 self.org_combo.setCurrentIndex(index)
                 return
 
     def _on_organization_selected(self, _index: int = 0) -> None:
         """
-        Выбор организации из справочника.
+        Выбор нашей организации из сохранённых профилей.
 
-        Реквизиты берутся из карточки (она источник истины), сохранённый
-        профиль той же организации дополняет их тем, чего в карточке нет:
-        структурированным адресом, телефоном, идентификатором ЭДО.
+        Список содержит только наши юрлица (ООО и ИП): в справочнике
+        организации лежат все контрагенты, и показывать их целиком
+        бессмысленно. Нужная организация добавляется один раз — через
+        пункт «Добавить организацию…» (поиск по ИНН или названию).
         """
-        row = self.org_combo.currentData()
-        if not isinstance(row, dict):
+        data = self.org_combo.currentData()
+        if data == ADD_ORGANIZATION:
+            self._on_edit_profile()
             return
-        base = profile_from_organization(row)
-        inn = str(base.get("organization_inn") or "").strip()
-        saved = self.saved_profiles.get(inn) or {}
-        self.profile = merge_profiles(base, saved)
+        inn = str(data or "").strip()
+        if not inn:
+            return
+        self.profile = dict(self.saved_profiles.get(inn) or {})
         self.org_label.setText(self._organization_summary())
         if not self.signer_fio.text().strip():
             self.signer_fio.setText(str(self.profile.get("director_name", "")))
@@ -583,6 +629,14 @@ class EtrnDialog(QDialog):
             )
 
     def _on_edit_profile(self) -> None:
+        """
+        Реквизиты организации: поиск по справочнику и сохранение профиля.
+
+        Справочник читается здесь, а не при построении окна: 300 записей
+        нужны только в момент добавления организации.
+        """
+        if not self.organizations:
+            self.organizations = organizations()
         dialog = OrganizationProfileDialog(
             self.profile, self.organizations, parent=self
         )
@@ -592,6 +646,8 @@ class EtrnDialog(QDialog):
             inn = str(self.profile.get("organization_inn") or "").strip()
             if inn:
                 self.saved_profiles[inn] = dict(self.profile)
+            self._fill_organization_combo()
+            self._select_saved_organization()
             self.org_label.setText(self._organization_summary())
             if not self.signer_fio.text().strip():
                 self.signer_fio.setText(str(self.profile.get("director_name", "")))
