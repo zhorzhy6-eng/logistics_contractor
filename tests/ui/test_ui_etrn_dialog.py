@@ -84,6 +84,25 @@ def make_contract() -> ContractData:
 VEHICLES = [{"vin": "EC3DLUFD2TC018297", "brand_model": "JETOUR DASHING",
              "mass": "2500"}]
 
+#: Наши организации в справочнике — их выбирают в окне, а не вводят.
+OOO_ROW = {
+    "full_name": 'ООО "Технологистика"',
+    "inn": "9709112631",
+    "kpp": "770801001",
+    "phone": "+79019300309",
+    "director_name": "Ахмедов Тимур Артурович",
+    "director_position": "Генеральный директор",
+    "legal_address": "105064, г Москва, ул Земляной Вал, д 9",
+}
+IP_ROW = {
+    "full_name": "ИП Хейгетян Артур Ашотович",
+    "inn": "770123456789",
+    "phone": "+79001112233",
+    "director_name": "Хейгетян Артур Ашотович",
+    "director_position": "Индивидуальный предприниматель",
+    "legal_address": "г Москва, ул Тестовая, д 1",
+}
+
 
 def lookup(address):
     if "Уфа" in address:
@@ -95,10 +114,14 @@ def lookup(address):
 
 @pytest.fixture
 def dialog(monkeypatch, qt_app, tmp_path):
-    """Окно с подменённым профилем и временной папкой вывода."""
+    """Окно с подменённым справочником организаций и временной папкой."""
     from ui import etrn_dialog as module
 
     monkeypatch.setattr(module, "load_profile", lambda: dict(PROFILE))
+    # Своя организация ВЫБИРАЕТСЯ из справочника: подменяем список и
+    # сохранённые профили, чтобы тест не зависел от рабочей базы.
+    monkeypatch.setattr(module, "organizations", lambda: [OOO_ROW, IP_ROW])
+    monkeypatch.setattr(module, "all_profiles", lambda: {})
 
     window = module.EtrnDialog(
         make_contract(), VEHICLES,
@@ -173,6 +196,59 @@ def test_loading_time_from_window(dialog):
     assert data["loading"]["datetime"] == "29.11.2026"
     assert data["loading"]["datetime_time"] == "10:00"
     assert data["loading"]["timezone"] == "+03:00"
+
+
+# ─────────────────────────────────────────────────────────────
+# Своя организация — из справочника
+# ─────────────────────────────────────────────────────────────
+
+def test_organization_picked_from_directory(dialog):
+    """Организация выбирается из справочника, а не вводится руками."""
+    dialog.org_combo.setCurrentIndex(1)          # ООО «Технологистика»
+
+    data = dialog.collect_data()
+    assert data["sender"]["inn"] == "9709112631"
+    assert data["sender"]["name"] == 'ООО "Технологистика"'
+    assert data["sender"]["phone"] == "+79019300309"
+
+
+def test_switch_between_two_organizations(dialog):
+    """У нас два юрлица: переключение меняет реквизиты и подписанта."""
+    dialog.org_combo.setCurrentIndex(1)
+    first = dialog.collect_data()["sender"]
+
+    dialog.org_combo.setCurrentIndex(2)          # ИП Хейгетян
+    second = dialog.collect_data()["sender"]
+
+    assert first["inn"] != second["inn"]
+    assert second["inn"] == "770123456789"
+    assert second["name"].startswith("ИП Хейгетян")
+
+
+def test_organization_choice_fills_signer(dialog):
+    dialog.signer_fio.setText("")
+    dialog.signer_position.setText("")
+
+    dialog.org_combo.setCurrentIndex(2)
+    dialog._on_organization_selected()
+
+    assert dialog.signer_fio.text() == "Хейгетян Артур Ашотович"
+    assert dialog.signer_position.text() == "Индивидуальный предприниматель"
+
+
+def test_profile_dialog_picks_from_directory(qt_app):
+    from ui.etrn_dialog import OrganizationProfileDialog
+
+    dialog = OrganizationProfileDialog({}, [OOO_ROW, IP_ROW])
+    try:
+        dialog.org_combo.setCurrentIndex(1)      # ООО
+        profile = dialog.get_profile()
+    finally:
+        dialog.deleteLater()
+
+    assert profile["inn"] == "9709112631"
+    assert profile["full_name"] == 'ООО "Технологистика"'
+    assert profile["organization_inn"] == "9709112631"
 
 
 # ─────────────────────────────────────────────────────────────

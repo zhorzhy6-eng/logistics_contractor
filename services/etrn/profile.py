@@ -1,29 +1,30 @@
 #!/usr/bin/env python3
 # -*- coding: utf-8 -*-
 """
-Профиль своей организации для титула ЭТрН.
+Профиль СВОЕЙ организации для титула ЭТрН.
 
-Зачем отдельный файл
---------------------
+Зачем
+-----
 В заявке «Экспедиторства» есть перевозчик и заказчик, но нет НАШЕЙ
-организации: программа готовит документ между ними. В титуле
-грузоотправителя нужна именно наша организация (``СвГО``) — её
-наименование, ИНН, КПП, адрес с индексом и кодом региона, телефон и
-подписант. Эти реквизиты не меняются от рейса к рейсу, поэтому вводятся
-один раз и хранятся рядом с настройками.
+организации. В титуле грузоотправителя нужна именно она (``СвГО``).
+Вводить реквизиты руками второй раз незачем: наши юрлица лежат в
+справочнике организации (``customers`` / ``carriers``) — их и берём.
 
-Где хранится
+Как хранится
 ------------
-``<папка данных>/config/etrn_profile.json`` — там же, где
-``settings.json`` (см. ``core/data_paths.py``). Файл локальный: в git не
-попадает и у другого пользователя свой. Ключи ИНН/КПП — реквизиты
-организации, а не персональные данные; ФИО директора нужно для подписи.
+``<папка данных>/config/etrn_profile.json``::
 
-Что делает модуль
------------------
-Читает и пишет профиль, чистит ключи (белый список), молча возвращает
-пустой профиль, если файла нет или он битый: отсутствие профиля — не
-авария, а первый запуск.
+    {"profiles": {"<ИНН>": {…реквизиты…}}, "selected_inn": "<ИНН>"}
+
+Ключ — ИНН: у нас несколько юрлиц (ООО и ИП), и у каждого свои реквизиты
+и свой подписант. Профиль — СНИМОК справочника плюс то, чего в справочнике
+нет (например, структурированный адрес с индексом и кодом региона или
+идентификатор участника ЭДО).
+
+Обратная совместимость
+----------------------
+Файл первой версии был плоским (один профиль). Такой файл читается как
+профиль без ИНН — в окне он подхватится, если выбрать ту же организацию.
 """
 
 from __future__ import annotations
@@ -32,7 +33,7 @@ import json
 import logging
 import os
 from pathlib import Path
-from typing import Any, Dict, Optional
+from typing import Any, Dict, List, Optional
 
 from core import data_paths
 
@@ -46,10 +47,10 @@ FIELDS = (
     "full_name", "short_name", "inn", "kpp", "ogrn", "entity_type",
     "legal_address", "phone", "email",
     "director_name", "director_position",
-    "participant_id", "role",
+    "participant_id", "role", "organization_inn",
 )
 
-#: Поля адреса, которые переносятся в профиль (структура для ЭТрН).
+#: Поля адреса, которые переносятся в профиль.
 ADDRESS_FIELDS = (
     "postal_code", "region_code", "region", "area", "city", "settlement",
     "street", "house", "block", "flat", "fias_id", "timezone",
@@ -74,16 +75,16 @@ def _clean_address(source: Any) -> Dict[str, str]:
         value = _clean(source.get(key))
         if value:
             address[key] = value
+    # Текст адреса — тоже поле адреса: без него организация из справочника
+    # (там адрес одной строкой) осталась бы без адреса вовсе.
+    text = _clean(source.get("text"))
+    if text:
+        address["text"] = text
     return address
 
 
 def clean_profile(data: Dict[str, Any]) -> Dict[str, Any]:
-    """
-    Приводит профиль к известному виду: белый список ключей и строки.
-
-    Неизвестные ключи отбрасываются — файл мог остаться от прошлой версии
-    или быть отредактированным руками.
-    """
+    """Белый список ключей и строк: файл могли править руками."""
     data = data or {}
     profile: Dict[str, Any] = {}
     for key in FIELDS:
@@ -96,13 +97,61 @@ def clean_profile(data: Dict[str, Any]) -> Dict[str, Any]:
     return profile
 
 
-def load_profile(path: Optional[str] = None) -> Dict[str, Any]:
+def profile_from_organization(row: Dict[str, Any]) -> Dict[str, Any]:
     """
-    Читает профиль. Нет файла, битый JSON, чужая структура — пустой профиль.
+    Запись справочника организации → профиль для титула.
 
-    Пустой профиль — нормальное состояние первого запуска: окно ЭТрН
-    предложит заполнить реквизиты.
+    Берём всё, что есть в карточке: наименование, ИНН/КПП/ОГРН, телефоны,
+    руководителя. Адрес — строкой (``legal_address``): в справочнике он
+    не структурирован, но и ``АдрИнф`` схема принимает. Структуру
+    (индекс, код региона) можно добавить в профиле — она переживёт
+    обновление из справочника.
     """
+    row = row or {}
+    profile = clean_profile({
+        "full_name": row.get("full_name"),
+        "short_name": row.get("short_name"),
+        "inn": row.get("inn"),
+        "kpp": row.get("kpp"),
+        "ogrn": row.get("ogrn"),
+        "entity_type": row.get("entity_type"),
+        "phone": row.get("phone"),
+        "email": row.get("email"),
+        "director_name": row.get("director_name"),
+        "director_position": row.get("director_position"),
+        "organization_inn": row.get("inn"),
+    })
+    legal = _clean(row.get("legal_address")) or _clean(row.get("actual_address"))
+    if legal:
+        profile["address"] = {"text": legal}
+    return profile
+
+
+def merge_profiles(base: Dict[str, Any], saved: Dict[str, Any]) -> Dict[str, Any]:
+    """
+    Справочник + сохранённый профиль: сохранённое дополняет, не затирая.
+
+    Реквизиты — из справочника (он источник истины), а сохранённый профиль
+    добавляет то, чего в карточке нет: структурированный адрес, телефон,
+    идентификатор ЭДО. Если в справочнике поле пустое — берётся из профиля.
+    """
+    merged = dict(base or {})
+    for key, value in (saved or {}).items():
+        if key == "address":
+            address = dict(merged.get("address") or {})
+            for addr_key, addr_value in (value or {}).items():
+                if addr_value and not address.get(addr_key):
+                    address[addr_key] = addr_value
+            if address:
+                merged["address"] = address
+            continue
+        if value and not merged.get(key):
+            merged[key] = value
+    return merged
+
+
+def _read_file(path: Optional[str] = None) -> Dict[str, Any]:
+    """Сырое содержимое файла профиля (пусто при любой проблеме)."""
     target = Path(path) if path else profile_path()
     if not target.is_file():
         return {}
@@ -113,27 +162,76 @@ def load_profile(path: Optional[str] = None) -> Dict[str, Any]:
         logger.warning("Профиль ЭТрН не прочитан (%s: %s)",
                        type(exc).__name__, exc)
         return {}
-    if not isinstance(data, dict):
-        return {}
-    return clean_profile(data)
+    return data if isinstance(data, dict) else {}
 
 
-def save_profile(data: Dict[str, Any], path: Optional[str] = None) -> bool:
+def all_profiles(path: Optional[str] = None) -> Dict[str, Dict[str, Any]]:
+    """Все сохранённые профили по ИНН (плоский файл первой версии — один)."""
+    raw = _read_file(path)
+    profiles = raw.get("profiles")
+    if isinstance(profiles, dict):
+        result: Dict[str, Dict[str, Any]] = {}
+        for inn, profile in profiles.items():
+            cleaned = clean_profile(profile)
+            if cleaned:
+                cleaned.setdefault("organization_inn", _clean(inn))
+                result[_clean(inn) or _clean(cleaned.get("inn"))] = cleaned
+        return result
+    legacy = clean_profile(raw)
+    if legacy:
+        inn = _clean(legacy.get("organization_inn")) or _clean(legacy.get("inn"))
+        legacy["organization_inn"] = inn
+        return {inn: legacy} if inn else {}
+    return {}
+
+
+def load_profile(path: Optional[str] = None, inn: str = "") -> Dict[str, Any]:
     """
-    Пишет профиль атомарно: временный файл + ``os.replace``.
+    Профиль организации: по ИНН, иначе — выбранный в прошлый раз.
 
-    Полузаписанный файл хуже отсутствующего: окно прочитало бы его как
-    пустой профиль и заставило вводить реквизиты заново.
+    Нет файла, битый JSON, чужая структура — пустой профиль: это не
+    авария, а первый запуск (окно предложит выбрать организацию).
+    """
+    raw = _read_file(path)
+    profiles = all_profiles(path)
+    wanted = _clean(inn) or _clean(raw.get("selected_inn"))
+    if wanted and wanted in profiles:
+        return dict(profiles[wanted])
+    if profiles:
+        return dict(next(iter(profiles.values())))
+    return {}
+
+
+def save_profile(
+    data: Dict[str, Any],
+    path: Optional[str] = None,
+) -> bool:
+    """
+    Сохраняет профиль организации (по её ИНН) атомарной записью.
+
+    Другие профили в файле не теряются: у нас два юрлица, и оба должны
+    помниться. Полузаписанный файл хуже отсутствующего — поэтому
+    временный файл и ``os.replace``.
     """
     target = Path(path) if path else profile_path()
     profile = clean_profile(data)
+    inn = _clean(profile.get("organization_inn")) or _clean(profile.get("inn"))
+    if not inn:
+        logger.warning("Профиль ЭТрН без ИНН не сохранён")
+        return False
+    profile["organization_inn"] = inn
+
+    profiles = all_profiles(path)
+    profiles[inn] = profile
+
+    payload = {"profiles": profiles, "selected_inn": inn}
     tmp = target.with_suffix(".tmp")
     try:
         target.parent.mkdir(parents=True, exist_ok=True)
         with open(tmp, "w", encoding="utf-8") as handle:
-            json.dump(profile, handle, ensure_ascii=False, indent=2)
+            json.dump(payload, handle, ensure_ascii=False, indent=2)
         os.replace(tmp, target)
-        logger.info("Профиль ЭТрН сохранён: полей %s", len(profile))
+        logger.info("Профиль ЭТрН сохранён: организация %s", inn[:4] + "…")
         return True
     except OSError as exc:
         logger.error("Профиль ЭТрН не сохранён: %s", type(exc).__name__)
@@ -144,12 +242,49 @@ def save_profile(data: Dict[str, Any], path: Optional[str] = None) -> bool:
         return False
 
 
+def organizations() -> List[Dict[str, Any]]:
+    """
+    Наши организации из справочника: заказчики и перевозчики без дублей.
+
+    Дубль определяется по ИНН: одна и та же организация может быть
+    заведена и заказчиком, и перевозчиком.
+    """
+    try:
+        from db.database import get_all_organizations
+    except Exception as exc:  # noqa: BLE001 — без базы окно работает вручную
+        logger.warning("Справочник организаций недоступен: %s",
+                       type(exc).__name__)
+        return []
+
+    rows: List[Dict[str, Any]] = []
+    seen = set()
+    for is_carrier in (False, True):
+        try:
+            found = get_all_organizations(is_carrier=is_carrier)
+        except Exception as exc:  # noqa: BLE001
+            logger.warning("Справочник организаций: %s", type(exc).__name__)
+            continue
+        for row in found:
+            inn = _clean(row.get("inn"))
+            key = inn or _clean(row.get("full_name")).lower()
+            if not key or key in seen:
+                continue
+            seen.add(key)
+            rows.append(row)
+    rows.sort(key=lambda row: _clean(row.get("full_name")).lower())
+    return rows
+
+
 __all__ = [
     "ADDRESS_FIELDS",
     "FIELDS",
     "PROFILE_FILENAME",
+    "all_profiles",
     "clean_profile",
     "load_profile",
+    "merge_profiles",
+    "organizations",
+    "profile_from_organization",
     "profile_path",
     "save_profile",
 ]

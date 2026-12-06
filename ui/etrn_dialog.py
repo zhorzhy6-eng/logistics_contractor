@@ -52,7 +52,14 @@ from core.etrn import (
     validate_bytes,
 )
 from services.etrn import build_title_data
-from services.etrn.profile import load_profile, save_profile
+from services.etrn.profile import (
+    all_profiles,
+    load_profile,
+    merge_profiles,
+    organizations,
+    profile_from_organization,
+    save_profile,
+)
 from ui import theme
 
 logger = logging.getLogger("ui.etrn_dialog")
@@ -91,7 +98,12 @@ def long_path(path: str) -> str:
 class OrganizationProfileDialog(QDialog):
     """Реквизиты СВОЕЙ организации — один раз на все рейсы."""
 
-    def __init__(self, profile: Optional[Dict[str, Any]] = None, parent=None):
+    def __init__(
+        self,
+        profile: Optional[Dict[str, Any]] = None,
+        organizations_list: Optional[List[Dict[str, Any]]] = None,
+        parent=None,
+    ):
         super().__init__(parent)
         self.setWindowTitle("Реквизиты своей организации")
         self.setMinimumWidth(560)
@@ -100,6 +112,20 @@ class OrganizationProfileDialog(QDialog):
 
         layout = QVBoxLayout(self)
         form = QFormLayout()
+
+        # Прежние реквизиты не теряются при выборе организации из
+        # справочника: карточка даёт основное, а структурированный адрес и
+        # идентификатор ЭДО в ней не хранятся — их и оставляем.
+        self._saved_participant_id = str(profile.get("participant_id", ""))
+
+        self.org_combo = QComboBox()
+        self.org_combo.addItem("— заполнить вручную —", "")
+        for row in (organizations_list or []):
+            name = str(row.get("full_name") or row.get("short_name") or "").strip()
+            inn = str(row.get("inn") or "").strip()
+            self.org_combo.addItem(f"{name} (ИНН {inn})", row)
+        self.org_combo.currentIndexChanged.connect(self._on_pick_organization)
+        form.addRow("Взять из справочника:", self.org_combo)
 
         self.full_name = QLineEdit(profile.get("full_name", ""))
         self.full_name.setPlaceholderText('ООО "..." или ИП Иванов Иван Иванович')
@@ -169,6 +195,34 @@ class OrganizationProfileDialog(QDialog):
         buttons.addWidget(save)
         layout.addLayout(buttons)
 
+    def _on_pick_organization(self, _index: int = 0) -> None:
+        """
+        Заполняет поля из выбранной карточки справочника.
+
+        Это явное действие оператора: поля перезаписываются тем, что есть
+        в карточке. Структурированный адрес (индекс, код региона) и
+        идентификатор ЭДО в карточке не хранятся — они остаются.
+        """
+        row = self.org_combo.currentData()
+        if not isinstance(row, dict):
+            return
+        profile = profile_from_organization(row)
+        address = profile.get("address") or {}
+
+        self.full_name.setText(profile.get("full_name", ""))
+        self.inn.setText(profile.get("inn", ""))
+        self.kpp.setText(profile.get("kpp", ""))
+        self.ogrn.setText(profile.get("ogrn", ""))
+        entity = str(profile.get("entity_type", "")).upper()
+        self.entity_type.setCurrentText("ИП" if entity.startswith("ИП") else "ООО")
+        self.phone.setText(profile.get("phone", ""))
+        self.email.setText(profile.get("email", ""))
+        self.city.setText(str(address.get("city", "")))
+        self.street.setText(str(address.get("street", "")))
+        self.house.setText(str(address.get("house", "")))
+        self.director_name.setText(profile.get("director_name", ""))
+        self.director_position.setText(profile.get("director_position", ""))
+
     def _on_save(self) -> None:
         if not self.full_name.text().strip():
             QMessageBox.warning(self, "Профиль", "Укажите наименование организации.")
@@ -192,6 +246,8 @@ class OrganizationProfileDialog(QDialog):
             "director_name": self.director_name.text().strip(),
             "director_position": self.director_position.text().strip(),
             "participant_id": self.participant_id.text().strip(),
+            # ИНН — ключ профиля: у ООО и ИП они разные, и оба помнятся.
+            "organization_inn": self.inn.text().strip(),
             "address": {
                 "postal_code": self.postal_code.text().strip(),
                 "region_code": self.region_code.text().strip(),
@@ -230,6 +286,9 @@ class EtrnDialog(QDialog):
         self.vehicles = list(vehicles or [])
         self.address_of = address_of
         self.output_dir = output_dir or str(OUTPUT_DIR)
+        #: Наши организации из справочника: выбираются, а не вводятся.
+        self.organizations = organizations()
+        self.saved_profiles = all_profiles()
         self.profile = load_profile()
         #: Последний сформированный файл (для тестов и отчёта окна).
         self.last_path = ""
@@ -307,11 +366,22 @@ class EtrnDialog(QDialog):
     def _build_organization_block(self) -> None:
         form = self._group("Своя организация и подписант")
 
+        # Организация ВЫБИРАЕТСЯ из справочника: наши юрлица уже заведены
+        # (ООО и ИП), вводить реквизиты руками второй раз не нужно.
+        self.org_combo = QComboBox()
+        self.org_combo.addItem("— выберите организацию —", "")
+        for row in self.organizations:
+            name = str(row.get("full_name") or row.get("short_name") or "").strip()
+            inn = str(row.get("inn") or "").strip()
+            self.org_combo.addItem(f"{name} (ИНН {inn})", row)
+        self.org_combo.currentIndexChanged.connect(self._on_organization_selected)
+        form.addRow("Наша организация:", self.org_combo)
+
         self.org_label = QLabel(self._organization_summary())
         self.org_label.setWordWrap(True)
-        form.addRow("Организация:", self.org_label)
+        form.addRow("Реквизиты:", self.org_label)
 
-        edit_button = QPushButton("Заполнить реквизиты…")
+        edit_button = QPushButton("Изменить реквизиты…")
         edit_button.clicked.connect(self._on_edit_profile)
         form.addRow("", edit_button)
 
@@ -324,6 +394,8 @@ class EtrnDialog(QDialog):
             str(self.profile.get("director_position", ""))
         )
         form.addRow("Должность *:", self.signer_position)
+
+        self._select_saved_organization()
 
     def _build_parties_block(self) -> None:
         form = self._group("Стороны")
@@ -474,11 +546,52 @@ class EtrnDialog(QDialog):
             self.trailer_capacity.setEnabled(False)
             self.trailer_volume.setEnabled(False)
 
+    def _select_saved_organization(self) -> None:
+        """Выбирает в списке ту организацию, что сохранена в профиле."""
+        inn = str(
+            self.profile.get("organization_inn") or self.profile.get("inn") or ""
+        ).strip()
+        if not inn:
+            return
+        for index in range(self.org_combo.count()):
+            row = self.org_combo.itemData(index)
+            if isinstance(row, dict) and str(row.get("inn") or "").strip() == inn:
+                self.org_combo.setCurrentIndex(index)
+                return
+
+    def _on_organization_selected(self, _index: int = 0) -> None:
+        """
+        Выбор организации из справочника.
+
+        Реквизиты берутся из карточки (она источник истины), сохранённый
+        профиль той же организации дополняет их тем, чего в карточке нет:
+        структурированным адресом, телефоном, идентификатором ЭДО.
+        """
+        row = self.org_combo.currentData()
+        if not isinstance(row, dict):
+            return
+        base = profile_from_organization(row)
+        inn = str(base.get("organization_inn") or "").strip()
+        saved = self.saved_profiles.get(inn) or {}
+        self.profile = merge_profiles(base, saved)
+        self.org_label.setText(self._organization_summary())
+        if not self.signer_fio.text().strip():
+            self.signer_fio.setText(str(self.profile.get("director_name", "")))
+        if not self.signer_position.text().strip():
+            self.signer_position.setText(
+                str(self.profile.get("director_position", ""))
+            )
+
     def _on_edit_profile(self) -> None:
-        dialog = OrganizationProfileDialog(self.profile, parent=self)
+        dialog = OrganizationProfileDialog(
+            self.profile, self.organizations, parent=self
+        )
         if dialog.exec_():
             self.profile = dialog.get_profile()
             save_profile(self.profile)
+            inn = str(self.profile.get("organization_inn") or "").strip()
+            if inn:
+                self.saved_profiles[inn] = dict(self.profile)
             self.org_label.setText(self._organization_summary())
             if not self.signer_fio.text().strip():
                 self.signer_fio.setText(str(self.profile.get("director_name", "")))
