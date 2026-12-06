@@ -202,6 +202,11 @@ def create_all(conn: sqlite3.Connection) -> None:
     """)
 
     # ── vehicles ──
+    # mass, loading_address(_id), unloading_address(_id) — данные машины из
+    # вкладки «Перевозимые авто» (шаг «ядро ЭТрН», 06.12.2026). Раньше они
+    # жили только в форме: в базу не писались и при перезагрузке договора
+    # терялись. Масса нужна титулу ЭТрН, адреса точек — чтобы окно
+    # накладной понимало, откуда и куда едет конкретная машина.
     cursor.execute("""
         CREATE TABLE IF NOT EXISTS vehicles (
             id INTEGER PRIMARY KEY AUTOINCREMENT,
@@ -213,6 +218,11 @@ def create_all(conn: sqlite3.Connection) -> None:
             year INTEGER,
             color TEXT,
             vehicle_type TEXT,
+            mass TEXT,
+            loading_address TEXT,
+            unloading_address TEXT,
+            loading_address_id INTEGER,
+            unloading_address_id INTEGER,
             FOREIGN KEY (carrier_id) REFERENCES carriers(id) ON DELETE SET NULL,
             FOREIGN KEY (contract_id) REFERENCES contracts(id) ON DELETE CASCADE
         )

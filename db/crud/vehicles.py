@@ -1,5 +1,5 @@
-#!/usr/bin/env python3
-# -*- coding: utf-8 -*-
+#!/usr/bin/env python3
+# -*- coding: utf-8 -*-
 """
 Транспорт — таблицы vehicles и driver_vehicles.
 
@@ -110,8 +110,13 @@ def save_vehicles(
     ids = []
     for vehicle in vehicles:
         cursor.execute("""
-            INSERT INTO vehicles (carrier_id, contract_id, vin, brand_model, plate_number, year, color, vehicle_type)
-            VALUES (?, ?, ?, ?, ?, ?, ?, ?)
+            INSERT INTO vehicles (
+                carrier_id, contract_id, vin, brand_model, plate_number,
+                year, color, vehicle_type,
+                mass, loading_address, unloading_address,
+                loading_address_id, unloading_address_id
+            )
+            VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
         """, (
             carrier_id,
             contract_id,
@@ -121,6 +126,13 @@ def save_vehicles(
             vehicle.get("year", 0),
             vehicle.get("color", ""),
             vehicle.get("vehicle_type", "Тягач"),
+            # Данные машины для ЭТрН (06.12.2026): раньше оставались только
+            # в форме и терялись при перезагрузке договора.
+            vehicle.get("mass", ""),
+            vehicle.get("loading_address", ""),
+            vehicle.get("unloading_address", ""),
+            vehicle.get("loading_address_id") or None,
+            vehicle.get("unloading_address_id") or None,
         ))
         ids.append(cursor.lastrowid)
     if own_connection:
@@ -130,7 +142,30 @@ def save_vehicles(
     return ids
 
 
+def load_contract_vehicles(contract_id: int) -> List[Dict[str, Any]]:
+    """
+    Машины договора (включая тягач и полуприцеп) в порядке сохранения.
+
+    Нужны окну «Данные для ЭТрН»: груз титула собирается из этих строк
+    (VIN, марка, масса), а адреса точек показывают, откуда и куда едет
+    каждая машина.
+    """
+    conn = get_connection()
+    try:
+        cursor = conn.cursor()
+        cursor.execute(
+            "SELECT * FROM vehicles WHERE contract_id = ? ORDER BY id",
+            (int(contract_id),),
+        )
+        rows = cursor.fetchall()
+        cols = [desc[0] for desc in cursor.description]
+        return [dict(zip(cols, row)) for row in rows]
+    finally:
+        conn.close()
+
+
 __all__ = [
+    "load_contract_vehicles",
     "load_driver_vehicle",
     "save_driver_vehicle",
     "save_vehicles",

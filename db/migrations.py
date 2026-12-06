@@ -56,6 +56,9 @@ def _needs_migration(cursor: sqlite3.Cursor) -> bool:
         # миграцией тоже делается резервная копия базы.
         ("address_book", "postal_code"),
         ("vehicles", "contract_id"),
+        # Данные машины для ЭТрН (шаг «ядро ЭТрН», 06.12.2026): масса и
+        # адреса точек. Перед этой миграцией тоже делается резервная копия.
+        ("vehicles", "mass"),
         # Наименование салона в точке маршрута (ШАГ FIX-6, часть F):
         # перед этой миграцией тоже делается резервная копия базы.
         ("contract_points", "name"),
@@ -188,6 +191,26 @@ def run(
             "REFERENCES contracts(id) ON DELETE CASCADE"
         )
         logger.info("Добавлена колонка vehicles.contract_id")
+
+    # ── Миграция: vehicles — данные машины для ЭТрН (06.12.2026) ──
+    # Масса и адреса точек были только в форме: сохранялись в данные, но в
+    # базу не попадали, поэтому после перезагрузки договора терялись.
+    # Колонки добавляются к существующей таблице, старые строки не трогаются.
+    for column, sql_type in (
+        ("mass", "TEXT"),
+        ("loading_address", "TEXT"),
+        ("unloading_address", "TEXT"),
+        ("loading_address_id", "INTEGER"),
+        ("unloading_address_id", "INTEGER"),
+    ):
+        if not _column_exists(cursor, "vehicles", column):
+            try:
+                cursor.execute(
+                    f"ALTER TABLE vehicles ADD COLUMN {column} {sql_type}"
+                )
+                logger.info(f"Добавлена колонка vehicles.{column}")
+            except Exception as e:
+                logger.warning(f"Не удалось добавить vehicles.{column}: {e}")
 
     # ── Миграция: address_book.city ──
     if not _column_exists(cursor, "address_book", "city"):

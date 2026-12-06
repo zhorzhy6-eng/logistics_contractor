@@ -1,0 +1,367 @@
+#!/usr/bin/env python3
+# -*- coding: utf-8 -*-
+"""
+Тесты сборки данных Т1 из заявки (services/etrn).
+
+Проверяется переходник «ContractData + машины + справочник → словарь
+ядра»:
+
+  * роли: экспедитор (``@ГОЭксп``, заказчик в титул) и грузоотправитель
+    (заказчика нет);
+  * грузополучатель берётся из записи справочника (ИНН, КПП, телефон);
+  * груз — перевозимые машины, масса и места считаются по ним;
+  * время погрузки разбирается из окна точки;
+  * без функции поиска по справочнику адрес остаётся строкой.
+
+Сеть, Qt и база не нужны: ``address_of`` подменяется словарём.
+"""
+
+from core.data.contract_data import ContractData
+from services.etrn import (
+    address_from,
+    build_title_data,
+    party_from,
+    split_time_window,
+)
+
+OWN_ORG = {
+    "full_name": 'ООО "Тест-Логистик"',
+    "inn": "7701234567",
+    "kpp": "770101001",
+    "ogrn": "1027700000001",
+    "entity_type": "ООО",
+    "phone": "+79001234567",
+    "director_name": "Ахмедов Тимур Артурович",
+    "director_position": "Генеральный директор",
+    "participant_id": "2BM-7701234567-770101001-202601010000000000001",
+    "legal_address": "г Москва, ул Земляной Вал, 9",
+}
+
+SALON_RECORD = {
+    "address": "г Уфа, ул Сельская Богородская, 65",
+    "salon_name": 'ООО "Автосалон"',
+    "salon_inn": "0276971419",
+    "salon_kpp": "027601001",
+    "salon_phone": "+79018300309",
+    "postal_code": "450027",
+    "region_code": "02",
+    "region": "Республика Башкортостан",
+    "city": "Уфа",
+    "street": "ул Сельская Богородская",
+    "house": "65",
+    "timezone": "+05:00",
+}
+
+LOADING_RECORD = {
+    "address": "141870, Московская обл, с. Белый Раст, влд. 112",
+    "postal_code": "141870",
+    "region_code": "50",
+    "area": "Дмитров",
+    "settlement": "с. Белый Раст",
+    "house": "влд. 112",
+    "timezone": "+03:00",
+}
+
+
+def make_contract() -> ContractData:
+    return ContractData(
+        contract={"number": "ТЛ-894", "date": "28.11.2026"},
+        customer={
+            "full_name": 'ООО "Клиент"',
+            "inn": "9717156897",
+            "kpp": "771701001",
+            "phone": "+79007654321",
+            "legal_address": "г Москва, ул Вильгельма Пика, 16",
+        },
+        carrier={
+            "full_name": 'ООО "Перевозчик"',
+            "inn": "6320033101",
+            "kpp": "632001001",
+            "phone": "+79372044463",
+            "legal_address": "г Тольятти, ул Революционная, 18",
+        },
+        driver={
+            "full_name": "Иванов Иван Иванович",
+            "phone": "+79001112233",
+            "license_series": "1234",
+            "license_number": "567890",
+            "license_issue_date": "01.01.2020",
+        },
+        tractor={"brand_model": "VOLVO FH460", "plate_number": "А123ВС77"},
+        trailer={"brand_model": "JUYUN", "plate_number": "АВ123477"},
+        loadings=[{
+            "name": "ТЛЦ Белый Раст",
+            "address": "141870, Московская обл, с. Белый Раст, влд. 112",
+            "date": "29.11.2026",
+            "time_window": "10:00-15:00",
+        }],
+        unloadings=[{
+            "name": "Автосалон Уфа",
+            "address": "г Уфа, ул Сельская Богородская, 65",
+            "date": "01.12.2026",
+            "time_window": "09:00-18:00",
+        }],
+    )
+
+
+VEHICLES = [
+    {"vin": "EC3DLUFD2TC018297", "brand_model": "JETOUR DASHING", "mass": "2500"},
+    {"vin": "EC3DLUFD2TC018298", "brand_model": "JETOUR X70", "mass": "1800"},
+]
+
+EXTRA = {
+    "vehicle": {"type": "Седельный тягач", "capacity": "18", "volume": "99"},
+    "trailer": {"type": "Специальный полуприцеп", "capacity": "18", "volume": "99"},
+    "consignee_name": "",
+}
+
+
+def lookup(address):
+    if "Уфа" in address:
+        return SALON_RECORD
+    if "Белый Раст" in address:
+        return LOADING_RECORD
+    return {}
+
+
+# ─────────────────────────────────────────────────────────────
+# Отдельные переходники
+# ─────────────────────────────────────────────────────────────
+
+def test_party_from_prefers_full_name():
+    party = party_from({"full_name": 'ООО "Полное"', "short_name": "ООО К",
+                        "inn": "7701234567"})
+    assert party["name"] == 'ООО "Полное"'
+
+    party = party_from({"name": "ООО «Из формы»"})
+    assert party["name"] == "ООО «Из формы»"
+
+
+def test_party_from_empty():
+    party = party_from({})
+    assert party["name"] == "" and party["inn"] == ""
+
+
+def test_address_from_merges_record_and_text():
+    address = address_from("г Уфа, ул Сельская, 65", SALON_RECORD)
+
+    assert address["text"] == "г Уфа, ул Сельская, 65"
+    assert address["postal_code"] == "450027"
+    assert address["region_code"] == "02"
+    assert address["street"] == "ул Сельская Богородская"
+    assert address["timezone"] == "+05:00"
+
+
+def test_address_from_without_record_keeps_text():
+    address = address_from("г Москва", None)
+
+    assert address["text"] == "г Москва"
+    assert "postal_code" not in address
+
+
+def test_split_time_window_variants():
+    assert split_time_window("10:00-15:00") == ("10:00", "15:00")
+    assert split_time_window("с 8:00 до 20:00") == ("8:00", "20:00")
+    assert split_time_window("09:00") == ("09:00", "09:00")
+    assert split_time_window("") == ("", "")
+    assert split_time_window("круглосуточно") == ("", "")
+
+
+# ─────────────────────────────────────────────────────────────
+# Сборка целиком
+# ─────────────────────────────────────────────────────────────
+
+def test_expeditor_role_builds_customer_and_flag():
+    data = build_title_data(
+        make_contract(), VEHICLES, own_org=OWN_ORG,
+        role="expeditor", address_of=lookup, extra=EXTRA,
+    )
+
+    assert data["sender"]["is_expeditor"] is True
+    assert data["sender"]["inn"] == "7701234567"
+    assert data["customer"]["name"] == 'ООО "Клиент"'
+    # Основание перевозки — заявка с номером и датой договора.
+    assert data["customer"]["basis"]["number"] == "ТЛ-894"
+    assert data["customer"]["basis"]["date"] == "28.11.2026"
+    assert data["customer"]["basis"]["sender_inn"] == "7701234567"
+
+
+def test_shipper_role_has_no_customer():
+    data = build_title_data(
+        make_contract(), VEHICLES, own_org=OWN_ORG,
+        role="shipper", address_of=lookup, extra=EXTRA,
+    )
+
+    assert data["sender"]["is_expeditor"] is False
+    assert data["customer"] == {}
+
+
+def test_consignee_filled_from_salon_record():
+    data = build_title_data(
+        make_contract(), VEHICLES, own_org=OWN_ORG,
+        role="expeditor", address_of=lookup, extra=EXTRA,
+    )
+    consignee = data["consignee"]
+
+    assert consignee["name"] == 'ООО "Автосалон"'
+    assert consignee["inn"] == "0276971419"
+    assert consignee["kpp"] == "027601001"
+    assert consignee["phone"] == "+79018300309"
+    assert consignee["address"]["postal_code"] == "450027"
+    assert consignee["address"]["region_code"] == "02"
+
+
+def test_cargo_items_and_totals():
+    data = build_title_data(
+        make_contract(), VEHICLES, own_org=OWN_ORG,
+        role="expeditor", address_of=lookup, extra=EXTRA,
+    )
+
+    items = data["cargo"]["items"]
+    assert [item["name"] for item in items] == [
+        "JETOUR DASHING EC3DLUFD2TC018297",
+        "JETOUR X70 EC3DLUFD2TC018298",
+    ]
+    assert all(item["places"] == 1 for item in items)
+    # Места и масса на погрузке считаются по позициям.
+    assert data["loading"]["places"] == 2
+    assert data["loading"]["mass"] == "4300.00"
+
+
+def test_loading_time_from_window():
+    data = build_title_data(
+        make_contract(), VEHICLES, own_org=OWN_ORG,
+        role="expeditor", address_of=lookup, extra=EXTRA,
+    )
+    loading = data["loading"]
+
+    assert loading["datetime"] == "29.11.2026"
+    assert loading["datetime_time"] == "10:00"
+    assert loading["depart_time"] == "15:00"
+    # Пояс берётся из записи справочника (обогащение DaData).
+    assert loading["timezone"] == "+03:00"
+    assert loading["address"]["postal_code"] == "141870"
+
+
+def test_vehicle_params_from_extra():
+    data = build_title_data(
+        make_contract(), VEHICLES, own_org=OWN_ORG,
+        role="expeditor", address_of=lookup, extra=EXTRA,
+    )
+
+    assert data["vehicle"]["plate"] == "А123ВС77"
+    assert data["vehicle"]["brand"] == "VOLVO FH460"
+    assert data["vehicle"]["capacity"] == "18"
+    assert data["vehicle"]["volume"] == "99"
+    assert data["trailer"]["plate"] == "АВ123477"
+
+
+def test_no_trailer_when_empty():
+    contract = make_contract()
+    contract.trailer = {}
+    data = build_title_data(
+        contract, VEHICLES, own_org=OWN_ORG,
+        role="expeditor", address_of=lookup, extra=EXTRA,
+    )
+    assert data["trailer"] == {}
+
+
+def test_signer_from_own_organization():
+    data = build_title_data(
+        make_contract(), VEHICLES, own_org=OWN_ORG,
+        role="expeditor", address_of=lookup, extra=EXTRA,
+    )
+
+    assert data["signer"]["fio"] == "Ахмедов Тимур Артурович"
+    assert data["signer"]["position"] == "Генеральный директор"
+
+
+def test_extra_overrides_signer():
+    extra = dict(EXTRA, signer_fio="Петров Пётр Петрович",
+                 signer_position="Директор")
+    data = build_title_data(
+        make_contract(), VEHICLES, own_org=OWN_ORG,
+        role="expeditor", address_of=lookup, extra=extra,
+    )
+    assert data["signer"]["fio"] == "Петров Пётр Петрович"
+
+
+def test_without_lookup_address_stays_text():
+    data = build_title_data(
+        make_contract(), VEHICLES, own_org=OWN_ORG,
+        role="expeditor", address_of=None, extra=EXTRA,
+    )
+
+    assert data["consignee"]["address"]["text"].startswith("г Уфа")
+    assert "postal_code" not in data["consignee"]["address"]
+    assert data["loading"]["address"]["text"].startswith("141870")
+
+
+def test_vehicle_without_vin_uses_brand_only():
+    vehicles = [{"brand_model": "LADA VESTA", "mass": "1700"}]
+    data = build_title_data(
+        make_contract(), vehicles, own_org=OWN_ORG,
+        role="expeditor", address_of=lookup, extra=EXTRA,
+    )
+    assert data["cargo"]["items"][0]["name"] == "LADA VESTA"
+
+
+def test_empty_vehicle_rows_are_skipped():
+    data = build_title_data(
+        make_contract(), [{"vin": "", "brand_model": "", "mass": ""}],
+        own_org=OWN_ORG, role="expeditor", address_of=lookup, extra=EXTRA,
+    )
+    assert data["cargo"]["items"] == []
+    assert data["loading"]["places"] == 0
+
+
+def test_document_number_falls_back_to_contract():
+    data = build_title_data(
+        make_contract(), VEHICLES, own_org=OWN_ORG,
+        role="expeditor", address_of=lookup, extra=EXTRA,
+    )
+    assert data["document"]["number"] == "ТЛ-894"
+    assert data["document"]["order_number"] == "ТЛ-894"
+
+    data = build_title_data(
+        make_contract(), VEHICLES, own_org=OWN_ORG,
+        role="expeditor", number="9528/2", address_of=lookup, extra=EXTRA,
+    )
+    assert data["document"]["number"] == "9528/2"
+
+
+# ─────────────────────────────────────────────────────────────
+# Сквозная проверка: заявка → словарь → XML → схема
+# ─────────────────────────────────────────────────────────────
+
+def test_full_pipeline_produces_valid_xml():
+    """Собранный из заявки титул проходит XSD — весь путь целиком."""
+    from datetime import datetime
+
+    from core.etrn import build_xml, validate_bytes
+
+    data = build_title_data(
+        make_contract(), VEHICLES, own_org=OWN_ORG,
+        role="expeditor", address_of=lookup, extra=EXTRA,
+    )
+    payload = build_xml(
+        data,
+        moment=datetime(2026, 11, 30, 22, 3, 10),
+        version_program="Тест",
+    )
+
+    errors = validate_bytes(payload)
+    assert errors == [], "файл не прошёл схему:\n" + "\\n".join(errors)
+
+
+def test_lookup_errors_do_not_break_build():
+    def broken(address):
+        raise RuntimeError("база недоступна")
+
+    data = build_title_data(
+        make_contract(), VEHICLES, own_org=OWN_ORG,
+        role="expeditor", address_of=broken, extra=EXTRA,
+    )
+    # Адрес остался строкой, сборка не упала.
+    assert data["consignee"]["address"]["text"]
+    assert "postal_code" not in data["consignee"]["address"]

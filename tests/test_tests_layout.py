@@ -161,7 +161,11 @@ REQUIRED_GROUPS = {
 #: 06.12.2026, шаг «ядро ЭТрН»: unit 95 → 97 — `tests/unit/etrn/
 #: test_etrn_format.py` (нормализаторы формата: даты, суммы, ФИО, пояс) и
 #: `test_etrn_t1.py` (сборка титула грузоотправителя и валидация по XSD).
-EXPECTED_FILES = {"unit": 97, "integration": 33, "ui": 84}
+#: 06.12.2026, шаг «данные ЭТрН»: unit 97 → 98 (`services/test_etrn_build.py`
+#: — переходник «заявка + справочник → словарь Т1» и сквозная проверка по
+#: XSD), integration 33 → 34 (`test_db_vehicles.py` — масса и точки машины
+#: в базе и миграция vehicles).
+EXPECTED_FILES = {"unit": 98, "integration": 34, "ui": 84}
 
 #: Файлы, которым положено остаться в корне tests/.
 ROOT_KEEP = {"conftest.py", "test_tests_layout.py"}
