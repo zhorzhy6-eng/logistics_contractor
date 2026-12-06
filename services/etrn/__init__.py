@@ -254,6 +254,11 @@ def build_title_data(
         # обязателен. Значение из окна главнее карточки.
         if _text(extra.get("customer_phone")):
             customer["phone"] = _text(extra.get("customer_phone"))
+        # Заказчик перевозки — наша же организация (частый случай): телефон
+        # уже есть в профиле, требовать его второй раз незачем.
+        if (not _text(customer.get("phone"))
+                and _text(customer.get("inn")) == _text(sender.get("inn"))):
+            customer["phone"] = _text(sender.get("phone"))
         customer["basis"] = {
             "doc_name": "заявка",
             "number": _text(extra.get("order_number")) or _text(header.get("number")),

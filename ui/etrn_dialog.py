@@ -494,7 +494,7 @@ class EtrnDialog(QDialog):
         # его часто нет (DaData телефоны не отдаёт). Правится прямо здесь:
         # кнопка «💾» запоминает номер в профиле, не дожидаясь генерации.
         self.org_phone = QLineEdit(str(self.profile.get("phone", "")))
-        self.org_phone.setPlaceholderText("+7 900 000-00-00 — сохранится в профиль")
+        self.org_phone.setPlaceholderText("")
         phone_row = QHBoxLayout()
         phone_row.setContentsMargins(0, 0, 0, 0)
         phone_row.addWidget(self.org_phone)
@@ -565,8 +565,19 @@ class EtrnDialog(QDialog):
         # Телефон заказчика обязателен в Т1, а в карточке его часто нет
         # (DaData телефоны не отдаёт). Правится здесь и запоминается —
         # иначе оператор не понимает, где исправить ошибку проверки.
-        self.customer_phone = QLineEdit(str(customer.get("phone", "")))
-        self.customer_phone.setPlaceholderText("+7 900 000-00-00")
+        # Если заказчик перевозки — наша же организация, телефон берём из
+        # профиля: он там уже есть, второй раз вводить нечего.
+        own_inn = str(
+            self.profile.get("organization_inn") or self.profile.get("inn") or ""
+        ).strip()
+        customer_inn = str(customer.get("inn") or "").strip()
+        customer_phone = str(customer.get("phone") or "").strip()
+        if not customer_phone and own_inn and customer_inn == own_inn:
+            customer_phone = str(self.profile.get("phone") or "").strip()
+        self.customer_phone = QLineEdit(customer_phone)
+        # Подсказки-примеры в этих полях не ставим: «+7 900 000-00-00»
+        # выглядел как введённый номер, хотя полем он не является.
+        self.customer_phone.setPlaceholderText("")
         customer_row = QHBoxLayout()
         customer_row.setContentsMargins(0, 0, 0, 0)
         customer_row.addWidget(self.customer_phone)
@@ -589,7 +600,7 @@ class EtrnDialog(QDialog):
 
         # Телефон перевозчика — та же история, что у заказчика.
         self.carrier_phone = QLineEdit(str(carrier.get("phone", "")))
-        self.carrier_phone.setPlaceholderText("+7 900 000-00-00")
+        self.carrier_phone.setPlaceholderText("")
         carrier_row = QHBoxLayout()
         carrier_row.setContentsMargins(0, 0, 0, 0)
         carrier_row.addWidget(self.carrier_phone)

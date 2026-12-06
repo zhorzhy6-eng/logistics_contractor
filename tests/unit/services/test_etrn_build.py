@@ -320,6 +320,23 @@ def test_customer_phone_from_window_overrides_card():
     assert data["customer"]["phone"] == "+79005553322"
 
 
+def test_customer_phone_taken_from_own_org_when_same():
+    """Заказчик перевозки — наша организация: телефон берём из профиля."""
+    contract = make_contract()
+    contract.customer = {
+        "full_name": OWN_ORG["full_name"],
+        "inn": OWN_ORG["inn"],
+        "kpp": OWN_ORG["kpp"],
+    }
+
+    data = build_title_data(
+        contract, VEHICLES, own_org=OWN_ORG,
+        role="expeditor", address_of=lookup, extra=EXTRA,
+    )
+
+    assert data["customer"]["phone"] == OWN_ORG["phone"]
+
+
 def test_carrier_phone_from_window_overrides_card():
     extra = dict(EXTRA)
     extra["carrier_phone"] = "+79004443311"

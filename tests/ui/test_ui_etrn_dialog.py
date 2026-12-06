@@ -803,6 +803,46 @@ def test_party_phones_prefilled(dialog):
     assert dialog.carrier_phone.text() == "+79372044463"
 
 
+def test_party_phone_has_no_fake_placeholder(dialog):
+    """
+    В поле телефона нет подсказки-примера.
+
+    Серый «+7 900 000-00-00» выглядел как введённый номер, и оператор
+    считал, что телефон уже есть (баг 07.12.2026).
+    """
+    assert dialog.customer_phone.placeholderText() == ""
+    assert dialog.carrier_phone.placeholderText() == ""
+
+
+def test_customer_phone_taken_from_profile_for_own_org(monkeypatch, qt_app, tmp_path):
+    """Заказчик перевозки — наша организация: телефон берётся из профиля."""
+    from ui import etrn_dialog as module
+
+    monkeypatch.setattr(module, "load_profile", lambda: dict(PROFILE))
+    monkeypatch.setattr(module, "all_profiles", lambda: {"9709112631": dict(PROFILE)})
+    monkeypatch.setattr(module, "organizations", lambda: [OOO_ROW])
+    monkeypatch.setattr(module, "get_terminals", lambda: [])
+    monkeypatch.setattr(module, "save_terminal", lambda data: 1)
+    monkeypatch.setattr(module, "get_vehicle_sizes", lambda vins: {})
+    monkeypatch.setattr(module, "save_vehicle_sizes", lambda vehicles: 0)
+    monkeypatch.setattr(module, "get_vehicle_tech", lambda plates: {})
+    monkeypatch.setattr(module, "save_vehicle_tech", lambda items: 0)
+    monkeypatch.setattr(module, "get_spec", lambda kind, model: {})
+    monkeypatch.setattr(module, "save_spec", lambda *a, **k: True)
+    contract = make_contract()
+    contract.customer = {
+        "full_name": PROFILE["full_name"], "inn": PROFILE["inn"], "phone": "",
+    }
+
+    window = module.EtrnDialog(
+        contract, VEHICLES, address_of=lookup, output_dir=str(tmp_path),
+    )
+    try:
+        assert window.customer_phone.text() == PROFILE["phone"]
+    finally:
+        window.deleteLater()
+
+
 def test_party_phones_reach_title(dialog):
     dialog.customer_phone.setText("+7 900 111-22-33")
 
