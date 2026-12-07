@@ -362,7 +362,9 @@ class DadataClient:
     # Поиск организации по названию
     # ---------------------------------------------------------
     def suggest_parties(self, query: str, count: int = 5,
-                        active_only: bool = True) -> List[Dict[str, Any]]:
+                        active_only: bool = True,
+                        locations: Optional[List[Dict[str, str]]] = None
+                        ) -> List[Dict[str, Any]]:
         """
         Ищет организации по НАЗВАНИЮ (не по ИНН).
 
@@ -375,6 +377,9 @@ class DadataClient:
         :param query: название словами;
         :param count: сколько подсказок запросить (1..10);
         :param active_only: True — только действующие организации;
+        :param locations: фильтр по адресу, например ``[{"city": "Владимир"}]``.
+            Без него подсказка отдаёт первые популярные совпадения по названию
+            и нужный город может не попасть в пять штук;
         :return: список разобранных карточек (см. ``_parse_suggestion``);
                  пустой список, если ничего не найдено
         :raises ValueError: если название не передано
@@ -397,6 +402,11 @@ class DadataClient:
             # Действующие: ликвидированные и обанкротившиеся в справочник
             # перевозчиков не нужны, они только путают выдачу.
             payload["status"] = ["ACTIVE"]
+        if locations:
+            payload["locations"] = [
+                {key: value for key, value in item.items() if value}
+                for item in locations if item
+            ]
 
         suggestions = self._request_suggestions(SUGGEST_PARTY_URL, payload)
         found: List[Dict[str, Any]] = []

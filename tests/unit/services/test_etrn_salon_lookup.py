@@ -172,7 +172,9 @@ def test_find_salon_calls_client():
     found = find_salon("АВТО-5", "Йошкар-Ола", client=client)
 
     assert found["inn"] == "1215104114"
-    assert client.calls == [("АВТО-5", 5)]
+    # Два запроса: «АВТО-5 Йошкар-Ола» и «АВТО-5». DaData не фильтрует
+    # подсказки организаций по городу — отбираем сами (07.12.2026).
+    assert client.calls == [("АВТО-5 Йошкар-Ола", 5), ("АВТО-5", 5)]
 
 
 def test_find_salon_without_name_makes_no_request():

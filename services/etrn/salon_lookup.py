@@ -158,6 +158,43 @@ def pick_salon(
     }
 
 
+def _search_candidates(
+    client: Any,
+    name: str,
+    city: str,
+    count: int,
+) -> List[Dict[str, Any]]:
+    """
+    Собирает кандидатов DaData по названию и по названию с городом.
+
+    DaData-подсказка организаций НЕ фильтрует по городу: параметр
+    `locations` игнорируется, и без города в пятёрку попадают фирмы из
+    других регионов (проверено на «Прайм»/Владимир 07.12.2026). Поэтому
+    делаем два запроса: «Прайм Владимир» и «Прайм», затем отбираем по
+    городу сами. Ошибки сети не пробрасываются: подсказка не должна
+    ронять окно.
+    """
+    queries = [f"{name} {city}".strip(), name] if city else [name]
+    seen: set = set()
+    result: List[Dict[str, Any]] = []
+    for query in queries:
+        try:
+            batch = client.suggest_parties(query, count=count)
+        except Exception as exc:  # noqa: BLE001 — сеть и ключ
+            logger.warning("DaData: поиск по названию не удался (%s)",
+                           type(exc).__name__)
+            continue
+        for candidate in batch or []:
+            if not isinstance(candidate, dict):
+                continue
+            key = str(candidate.get("inn") or "").strip()
+            if not key or key in seen:
+                continue
+            seen.add(key)
+            result.append(candidate)
+    return result
+
+
 def find_salon(
     name: str,
     city: str = "",
@@ -178,11 +215,7 @@ def find_salon(
         from infrastructure.api.dadata import DadataClient
 
         client = DadataClient()
-    try:
-        candidates = client.suggest_parties(text, count=count)
-    except Exception as exc:  # noqa: BLE001 — сеть и ключ
-        logger.warning("DaData: поиск салона не удался (%s)", type(exc).__name__)
-        return None
+    candidates = _search_candidates(client, text, str(city or "").strip(), count)
     found = pick_salon(candidates, text, city)
     logger.info(
         "DaData: салон %s (кандидатов %s)",
@@ -216,11 +249,7 @@ def salon_candidates(
         from infrastructure.api.dadata import DadataClient
 
         client = DadataClient()
-    try:
-        raw = client.suggest_parties(text, count=count)
-    except Exception as exc:  # noqa: BLE001 — сеть и ключ
-        logger.warning("DaData: кандидаты не получены (%s)", type(exc).__name__)
-        return []
+    raw = _search_candidates(client, text, str(city or "").strip(), count)
     result: List[Dict[str, Any]] = []
     for candidate in raw or []:
         if not isinstance(candidate, dict):
