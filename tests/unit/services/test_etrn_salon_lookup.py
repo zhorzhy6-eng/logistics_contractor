@@ -247,3 +247,55 @@ def test_candidates_sorted_by_city_match():
 
 def test_candidates_empty_name():
     assert salon_candidates("", "Уфа", client=FakePartiesClient([])) == []
+
+
+# ─────────────────────────────────────────────────────────────
+# Поиск по адресу: улица точки выгрузки
+# ─────────────────────────────────────────────────────────────
+
+def test_find_salon_uses_street_in_query():
+    """Улица идёт первой в запросе — так находится салон по адресу."""
+    client = FakeClient([dict(AVTO_5)])
+
+    find_salon("ООО АВТО-5", "Йошкар-Ола", "ул Молодежная", client=client)
+
+    assert client.calls[0] == ("ООО АВТО-5 Йошкар-Ола ул Молодежная", 5)
+
+
+def test_find_salon_street_gives_exact_match():
+    """
+    По адресу находится тот же салон, что и в накладной.
+
+    Проверено на настоящем DaData: «Капитан Ижевск Молодежная» →
+    ООО «КАПИТАН», ИНН 1840104102, адрес «ул Молодежная, зд 115».
+    """
+    capitan = {
+        "full_name": 'ООО "КАПИТАН"', "inn": "1840104102", "kpp": "184101001",
+        "legal_address": "г Ижевск, ул Молодежная, зд 115", "status": "ACTIVE",
+    }
+    other = {
+        "full_name": 'ООО "КАПИТАН"', "inn": "1840103525", "kpp": "184101001",
+        "legal_address": "г Ижевск, ул Дзержинского, д 47", "status": "ACTIVE",
+    }
+    client = FakeClient([other, capitan])
+
+    found = find_salon("ООО Капитан", "Ижевск", "ул Молодежная", client=client)
+
+    assert found["inn"] == "1840104102"
+
+
+def test_candidates_mark_street_match():
+    capitan = {
+        "full_name": 'ООО "КАПИТАН"', "inn": "1840104102",
+        "legal_address": "г Ижевск, ул Молодежная, зд 115",
+    }
+    other = {
+        "full_name": 'ООО "КАПИТАН"', "inn": "1840103525",
+        "legal_address": "г Ижевск, ул Дзержинского, д 47",
+    }
+    client = FakeClient([other, capitan])
+
+    found = salon_candidates("ООО Капитан", "Ижевск", "ул Молодежная", client=client)
+
+    assert found[0]["street_matches"] is True
+    assert found[1]["street_matches"] is False

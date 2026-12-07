@@ -1168,7 +1168,7 @@ def test_find_salon_inn_fills_requisites(dialog, quiet, monkeypatch):
     from services.etrn import salon_lookup
 
     monkeypatch.setattr(
-        salon_lookup, "find_salon", lambda name, city="": dict(SALON_FOUND)
+        salon_lookup, "find_salon", lambda name, city="", street="", **kwargs: dict(SALON_FOUND)
     )
     dialog.consignee_name.setText('ООО "АВТО-5"')
     dialog.consignee_inn.setText("")
@@ -1183,7 +1183,8 @@ def test_find_salon_inn_fills_requisites(dialog, quiet, monkeypatch):
 def test_find_salon_inn_not_found_warns(dialog, quiet, monkeypatch):
     from services.etrn import salon_lookup
 
-    monkeypatch.setattr(salon_lookup, "find_salon", lambda name, city="": None)
+    monkeypatch.setattr(salon_lookup, "find_salon",
+                        lambda name, city="", street="", **kwargs: None)
     dialog.consignee_name.setText("Неизвестный салон")
     dialog.consignee_inn.setText("")
 
@@ -1208,7 +1209,7 @@ def test_salon_inn_autofilled_on_show(dialog, quiet, monkeypatch):
     from services.etrn import salon_lookup
 
     monkeypatch.setattr(
-        salon_lookup, "find_salon", lambda name, city="": dict(SALON_FOUND)
+        salon_lookup, "find_salon", lambda name, city="", street="", **kwargs: dict(SALON_FOUND)
     )
     dialog.consignee_inn.setText("")
     dialog.consignee_kpp.setText("")
@@ -1246,7 +1247,8 @@ def test_salon_inn_autofill_silent_when_not_found(dialog, quiet, monkeypatch):
 
     from services.etrn import salon_lookup
 
-    monkeypatch.setattr(salon_lookup, "find_salon", lambda name, city="": None)
+    monkeypatch.setattr(salon_lookup, "find_salon",
+                        lambda name, city="", street="", **kwargs: None)
     dialog.consignee_inn.setText("")
 
     dialog.show()
@@ -1268,10 +1270,10 @@ def test_salon_inn_pick_from_candidates(dialog, quiet, monkeypatch):
     from services.etrn import salon_lookup
 
     monkeypatch.setattr(salon_lookup, "find_salon",
-                        lambda name, city="": None)
+                        lambda name, city="", street="", **kwargs: None)
     monkeypatch.setattr(
         salon_lookup, "salon_candidates",
-        lambda name, city="", **kwargs: [
+        lambda name, city="", street="", **kwargs: [
             {"name": 'ООО "КАПИТАН"', "inn": "9722031815", "kpp": "781401001",
              "city": "Санкт-Петербург", "city_matches": False},
         ],
@@ -1293,10 +1295,10 @@ def test_salon_inn_cancelled_keeps_empty(dialog, quiet, monkeypatch):
     from services.etrn import salon_lookup
 
     monkeypatch.setattr(salon_lookup, "find_salon",
-                        lambda name, city="": None)
+                        lambda name, city="", street="", **kwargs: None)
     monkeypatch.setattr(
         salon_lookup, "salon_candidates",
-        lambda name, city="", **kwargs: [
+        lambda name, city="", street="", **kwargs: [
             {"name": 'ООО "КАПИТАН"', "inn": "9722031815", "kpp": "",
              "city": "", "city_matches": False},
         ],

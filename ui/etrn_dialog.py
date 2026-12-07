@@ -947,6 +947,37 @@ class EtrnDialog(QDialog):
         self.consignee_kpp.setText(str(record.get("salon_kpp", "")))
         self.consignee_phone.setText(str(record.get("salon_phone", "")))
 
+    def _point_geo(self, row: Dict[str, Any]) -> tuple:
+        """
+        Город и улица места выгрузки для поиска салона.
+
+        Сначала справочник адресов (бесплатно и надёжно), затем разбор
+        адреса подсказками DaData — адрес в заявке часто записан словами.
+        Именно улица даёт точное совпадение: «Капитан Ижевск Молодежная»
+        → ООО «КАПИТАН» по той же улице (проверено 07.12.2026).
+        """
+        point = row.get("point") or {}
+        record = self._point_record(point, "unloading")
+        city = str(record.get("city") or "").strip()
+        street = str(record.get("street") or "").strip()
+        if city and street:
+            return city, street
+        address = str(point.get("address") or record.get("address") or "").strip()
+        if not address:
+            return city, street
+        try:
+            from infrastructure.api.dadata import DadataClient
+
+            parsed = DadataClient().suggest_addresses(address, count=1)
+        except Exception as exc:  # noqa: BLE001 — поиск не должен падать
+            logger.warning("DaData: адрес не разобран (%s)", type(exc).__name__)
+            return city, street
+        if parsed:
+            first = parsed[0]
+            city = city or str(first.get("city") or "").strip()
+            street = street or str(first.get("street") or "").strip()
+        return city, street
+
     def _on_find_salon_inn(self) -> None:
         """
         Ищет ИНН салона в DaData по названию и подставляет реквизиты.
@@ -964,19 +995,18 @@ class EtrnDialog(QDialog):
                 "Сначала заполните наименование грузополучателя.",
             )
             return
-        record = self._point_record(row.get("point") or {}, "unloading")
-        city = str(record.get("city") or "").strip()
+        city, street = self._point_geo(row)
 
         self.setCursor(Qt.WaitCursor)
         try:
-            found = find_salon(name, city)
+            found = find_salon(name, city, street)
         finally:
             self.unsetCursor()
 
         if not found:
             # Точного совпадения нет: показываем кандидатов, чтобы оператор
             # выбрал сам. Молча подставлять чужой ИНН нельзя.
-            found = self._pick_salon_candidate(name, city)
+            found = self._pick_salon_candidate(name, city, street)
             if not found:
                 return
         row["inn"].setText(found["inn"])
@@ -989,8 +1019,8 @@ class EtrnDialog(QDialog):
             "салон в справочник.",
         )
 
-    def _pick_salon_candidate(self, name: str, city: str
-                              ) -> Optional[Dict[str, Any]]:
+    def _pick_salon_candidate(self, name: str, city: str,
+                              street: str = "") -> Optional[Dict[str, Any]]:
         """
         Показывает кандидатов DaData и возвращает выбранного.
 
@@ -1003,7 +1033,7 @@ class EtrnDialog(QDialog):
 
         self.setCursor(Qt.WaitCursor)
         try:
-            candidates = salon_candidates(name, city)
+            candidates = salon_candidates(name, city, street)
         finally:
             self.unsetCursor()
         if not candidates:
@@ -1882,10 +1912,9 @@ class EtrnDialog(QDialog):
             return
         from services.etrn.salon_lookup import find_salon
 
-        record = self._point_record(row.get("point") or {}, "unloading")
-        city = str(record.get("city") or "").strip()
+        city, street = self._point_geo(row)
         try:
-            found = find_salon(name, city)
+            found = find_salon(name, city, street)
         except Exception as exc:  # noqa: BLE001 — окно не должно падать
             logger.warning("DaData при открытии: %s", type(exc).__name__)
             return

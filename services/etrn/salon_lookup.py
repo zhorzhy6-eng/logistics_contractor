@@ -96,6 +96,24 @@ def _city_matches(candidate: Dict[str, Any], city: str) -> bool:
     return city_key in haystack
 
 
+#: Типы улиц, которые не помогают сравнению адресов.
+_STREET_TYPES = {
+    "ул", "улица", "пр", "пр-т", "проспект", "пр-д", "проезд", "пер",
+    "переулок", "ш", "шоссе", "б-р", "бульвар", "наб", "набережная",
+    "пл", "площадь", "туп", "тупик", "ст", "станция", "мкр", "микрорайон",
+}
+
+
+def _street_matches(candidate: Dict[str, Any], street: str) -> bool:
+    """Совпадает ли улица кандидата с улицей точки выгрузки."""
+    street_key = normalize_company_name(street)
+    if not street_key:
+        return True
+    haystack = normalize_company_name(candidate.get("legal_address"))
+    words = [word for word in street_key.split() if word not in _STREET_TYPES]
+    return bool(words) and all(word in haystack for word in words)
+
+
 def pick_salon(
     candidates: List[Dict[str, Any]],
     name: str,
@@ -162,7 +180,8 @@ def _search_candidates(
     client: Any,
     name: str,
     city: str,
-    count: int,
+    street: str = "",
+    count: int = 5,
 ) -> List[Dict[str, Any]]:
     """
     Собирает кандидатов DaData по названию и по названию с городом.
@@ -174,7 +193,19 @@ def _search_candidates(
     городу сами. Ошибки сети не пробрасываются: подсказка не должна
     ронять окно.
     """
-    queries = [f"{name} {city}".strip(), name] if city else [name]
+    # Порядок важен: «название город улица» даёт точное совпадение
+    # (проверено: «Капитан Ижевск Молодежная» → ООО «КАПИТАН» той же улицы),
+    # дальше — шире.
+    queries: List[str] = []
+    if name:
+        if city and street:
+            queries.append(f"{name} {city} {street}".strip())
+        if city:
+            queries.append(f"{name} {city}".strip())
+        if street and not city:
+            queries.append(f"{name} {street}".strip())
+        queries.append(name)
+    queries = [query for query in dict.fromkeys(queries) if query]
     seen: set = set()
     result: List[Dict[str, Any]] = []
     for query in queries:
@@ -198,6 +229,7 @@ def _search_candidates(
 def find_salon(
     name: str,
     city: str = "",
+    street: str = "",
     *,
     client: Any = None,
     count: int = 5,
@@ -215,8 +247,14 @@ def find_salon(
         from infrastructure.api.dadata import DadataClient
 
         client = DadataClient()
-    candidates = _search_candidates(client, text, str(city or "").strip(), count)
-    found = pick_salon(candidates, text, city)
+    candidates = _search_candidates(
+        client, text, str(city or "").strip(), str(street or "").strip(), count,
+    )
+    strict = [
+        candidate for candidate in candidates
+        if _street_matches(candidate, street)
+    ] if street else []
+    found = pick_salon(strict or candidates, text, city)
     logger.info(
         "DaData: салон %s (кандидатов %s)",
         "найден" if found else "не найден",
@@ -228,6 +266,7 @@ def find_salon(
 def salon_candidates(
     name: str,
     city: str = "",
+    street: str = "",
     *,
     client: Any = None,
     count: int = 5,
@@ -249,7 +288,9 @@ def salon_candidates(
         from infrastructure.api.dadata import DadataClient
 
         client = DadataClient()
-    raw = _search_candidates(client, text, str(city or "").strip(), count)
+    raw = _search_candidates(
+        client, text, str(city or "").strip(), str(street or "").strip(), count,
+    )
     result: List[Dict[str, Any]] = []
     for candidate in raw or []:
         if not isinstance(candidate, dict):
@@ -271,8 +312,10 @@ def salon_candidates(
             "city": _address_city(address),
             "address": address,
             "city_matches": _city_matches(candidate, city) if city else False,
+            "street_matches": _street_matches(candidate, street) if street else False,
         })
-    result.sort(key=lambda item: not item["city_matches"])
+    result.sort(key=lambda item: (not item["city_matches"],
+                                  not item["street_matches"]))
     return result
 
 
