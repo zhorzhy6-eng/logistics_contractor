@@ -2029,3 +2029,60 @@ def test_unloadings_from_vehicles_do_not_duplicate(monkeypatch, qt_app,
         assert len(window._all_unloadings()) == 1
     finally:
         window.deleteLater()
+
+
+# ─────────────────────────────────────────────────────────────
+# Номер ЭТрН у каждой накладной свой
+# ─────────────────────────────────────────────────────────────
+
+def test_document_number_increment():
+    """
+    Номер растёт: 07122026-42 → 07122026-43, 07122026-44.
+
+    На несколько салонов оформляются разные накладные — одинаковый номер
+    в Контуре не примут.
+    """
+    from ui.etrn_dialog import EtrnDialog
+
+    assert EtrnDialog.next_document_number("07122026-42", 0) == "07122026-42"
+    assert EtrnDialog.next_document_number("07122026-42", 1) == "07122026-43"
+    assert EtrnDialog.next_document_number("07122026-42", 2) == "07122026-44"
+    assert EtrnDialog.next_document_number("42", 1) == "43"
+    assert EtrnDialog.next_document_number("ТЛ-894", 1) == "ТЛ-895"
+    assert EtrnDialog.next_document_number("ТЛ", 1) == "ТЛ/2"
+    assert EtrnDialog.next_document_number("", 1) == ""
+
+
+def test_generate_all_uses_distinct_numbers(monkeypatch, qt_app, tmp_path, quiet):
+    """
+    Файлы по салонам получают РАЗНЫЕ номера накладной.
+
+    Номер берётся из поля «Номер ЭТрН» и увеличивается для каждого салона.
+    """
+    from xml.etree import ElementTree as ET
+
+    folder = tmp_path / "рейс"
+    folder.mkdir()
+    window = _make_window(
+        monkeypatch, qt_app, tmp_path,
+        contract=_two_unloadings(), folder=str(folder),
+    )
+    try:
+        window.number_edit.setText("07122026-42")
+
+        window._on_generate_all()
+
+        files = [item for item in quiet if item[0] == "files"]
+        assert files, "итоговое окно не показано"
+        from ui.etrn_dialog import long_path
+
+        numbers = []
+        for path in files[0][1]:
+            root = ET.parse(long_path(path)).getroot()
+            info = root.find(".//СодИнфГО")
+            numbers.append(info.get("НомерТрН"))
+        assert sorted(numbers) == ["07122026-42", "07122026-43"]
+        # Поле номера готово к следующей генерации.
+        assert window.number_edit.text() == "07122026-44"
+    finally:
+        window.deleteLater()

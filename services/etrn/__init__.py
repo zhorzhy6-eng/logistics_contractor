@@ -406,7 +406,9 @@ def build_title_data(
 
     return {
         "document": {
-            "number": _text(number) or _text(header.get("number")),
+            # Номер накладной: при нескольких салонах у каждого свой.
+            "number": (_text(extra.get("document_number")) or _text(number)
+                       or _text(header.get("number"))),
             "date": _text(extra.get("document_date")) or _text(header.get("date")),
             "order_number": _text(extra.get("order_number")) or _text(header.get("number")),
             "order_date": _text(extra.get("order_date")) or _text(header.get("date")),

@@ -33,6 +33,7 @@ from __future__ import annotations
 
 import logging
 import os
+import re
 from typing import Any, Callable, Dict, List, Optional
 
 from PyQt5.QtWidgets import (
@@ -487,6 +488,10 @@ class EtrnDialog(QDialog):
 
         header = self.contract.contract or {}
         self.number_edit = QLineEdit(str(header.get("number", "")))
+        self.number_edit.setToolTip(
+            "При формировании по всем салонам номер увеличивается: "
+            "07122026-42, 07122026-43, … — у каждой накладной свой"
+        )
         form.addRow("Номер ЭТрН *:", self.number_edit)
 
         self.date_edit = QLineEdit(str(header.get("date", "")))
@@ -2036,7 +2041,8 @@ class EtrnDialog(QDialog):
             self._cargo_vehicles(),
             own_org=self.profile,
             role=role,
-            number=self.number_edit.text().strip(),
+            number=(extra.get("document_number") or "").strip()
+            or self.number_edit.text().strip(),
             address_of=self.address_of,
             extra=extra,
         )
@@ -2323,6 +2329,26 @@ class EtrnDialog(QDialog):
             self._show_file_ready(path)
         return path
 
+    @staticmethod
+    def next_document_number(number: str, offset: int) -> str:
+        """
+        Номер накладной для N-го салона.
+
+        Если номер оканчивается на «-42» (обычная практика нумерации
+        заявок), номер растёт: 07122026-42, 07122026-43, … Иначе к номеру
+        добавляется «/2», «/3» — чтобы файлы не путались.
+        """
+        text = str(number or "").strip()
+        if not text:
+            return ""
+        if offset <= 0:
+            return text
+        match = re.search(r"^(.*?)(\d+)$", text)
+        if match:
+            prefix, digits = match.group(1), match.group(2)
+            return f"{prefix}{int(digits) + offset:0{len(digits)}d}"
+        return f"{text}/{offset + 1}"
+
     def _on_generate_all(self) -> None:
         """
         Формирует по файлу на КАЖДЫЙ блок грузополучателя.
@@ -2342,10 +2368,16 @@ class EtrnDialog(QDialog):
         self.setCursor(Qt.WaitCursor)
         created: List[str] = []
         try:
+            base_number = self.number_edit.text().strip()
             for number, row in enumerate(rows, start=1):
                 values = self._row_values(row)
                 override = {
                     "unloading_index": number,
+                    # У каждой накладной свой номер: «07122026-42»,
+                    # «07122026-43», «07122026-44»…
+                    "document_number": self.next_document_number(
+                        base_number, number - 1,
+                    ),
                     "consignee_name": values["name"],
                     "consignee_inn": values["inn"],
                     "consignee_kpp": values["kpp"],
@@ -2365,6 +2397,9 @@ class EtrnDialog(QDialog):
             return
         # Прежние копии этого рейса удаляем, оставляя все новые файлы.
         self._remove_previous_files(created[0], keep=created)
+        self.number_edit.setText(
+            self.next_document_number(self.number_edit.text().strip(), len(rows))
+        )
         self._show_files_created(created)
 
     def _show_files_created(self, paths: List[str]) -> None:

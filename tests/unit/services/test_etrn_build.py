@@ -442,6 +442,19 @@ def test_manual_unloading_points_extend_route():
     assert data["consignee"]["inn"] == "0276971419"
 
 
+def test_document_number_from_window_overrides():
+    """Номер накладной из окна главнее номера заявки (по салонам — разные)."""
+    extra = dict(EXTRA)
+    extra["document_number"] = "07122026-43"
+
+    data = build_title_data(
+        make_contract(), VEHICLES, own_org=OWN_ORG,
+        role="expeditor", address_of=lookup, extra=extra,
+    )
+
+    assert data["document"]["number"] == "07122026-43"
+
+
 def test_customer_phone_taken_from_own_org_when_same():
     """Заказчик перевозки — наша организация: телефон берём из профиля."""
     contract = make_contract()
