@@ -125,6 +125,42 @@ def test_prepare_creates_data_folders(main_module, data_root):
         assert (data_root / name).is_dir(), name
 
 
+def test_prepare_creates_documents_folder_in_program_root(
+    main_module, data_root, no_old_data, monkeypatch, tmp_path
+):
+    """
+    Папка готовых документов создаётся в КОРНЕ ПРОГРАММЫ, не в папке данных.
+
+    Требование оператора 07.12.2026: договоры и файлы ЭТрН должны быть
+    видны рядом с программой. Заодно папка появляется при первом запуске,
+    ещё до первого договора, — кнопке «Папка договоров» есть что открыть.
+    """
+    program = tmp_path / "program"
+    monkeypatch.setattr(data_paths, "app_root", lambda: program)
+
+    main_module._prepare_user_data()
+
+    assert (program / "output").is_dir()
+    assert not (data_root / "output").exists()
+
+
+def test_prepare_logs_documents_location(
+    main_module, data_root, no_old_data, monkeypatch, tmp_path, caplog
+):
+    """В журнал попадает путь папки документов: иначе не разобрать, куда."""
+    import logging
+
+    program = tmp_path / "program"
+    monkeypatch.setattr(data_paths, "app_root", lambda: program)
+
+    with caplog.at_level(logging.INFO, logger="main"):
+        main_module._prepare_user_data()
+
+    messages = [record.getMessage() for record in caplog.records
+                if record.name == "main"]
+    assert any(str(program / "output") in message for message in messages), messages
+
+
 def test_prepare_copies_settings_from_example(main_module, data_root, no_old_data):
     """Первый запуск: settings.json появляется из образца."""
     assert not data_paths.config_path().exists()

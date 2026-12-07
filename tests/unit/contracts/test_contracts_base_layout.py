@@ -397,16 +397,16 @@ def test_split_payment_works_through_the_class():
     assert split["balance_percent"] == "70"
 
 
-def test_default_output_dir_points_at_data_root():
+def test_default_output_dir_points_at_program_root():
     """
-    Папка договоров — `<папка данных>/output`, а не `core/contracts/output`.
+    Папка договоров — `<корень программы>/output`, а не `core/contracts/output`.
 
     После переезда файл стал на папку глубже, и `parents[2]` дал бы
     `core/contracts`. Проверять это обязательно: ошибка тихая — договоры
-    просто падают не туда. С перехода на `%APPDATA%` (шаг «данные в
-    %APPDATA%») путь берётся из core/data_paths.py: в .exe это
-    `%APPDATA%\\LogisticsContractor\\output`, в тестах —
-    `tests/_tmp/_appdata/output`.
+    просто падают не туда. С 07.12.2026 путь берётся из core/data_paths.py
+    и ведёт в корень программы (в разработке — корень проекта, в сборке —
+    папка с `.exe`), а не в `%APPDATA%`: договоры и ЭТрН должны быть видны
+    оператору.
     """
     from core import data_paths
     from core.contracts.base import BaseContractGenerator

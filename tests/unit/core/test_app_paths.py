@@ -273,17 +273,21 @@ def test_templates_dir_exists(not_frozen):
     assert contract_paths.TEMPLATES_DIR == PROJECT_ROOT / "templates"
 
 
-def test_output_dir_is_in_data_folder(not_frozen):
+def test_output_dir_is_in_program_folder(not_frozen):
     """
-    Готовые договоры пишутся в папку данных (`<данные>/output`).
+    Готовые договоры и ЭТрН пишутся в корень программы: `<программа>/output`.
 
-    НЕ рядом с программой: папку установки при обновлении заменяют, и
-    договоры из неё пропадали. Путь — из core/data_paths.py.
+    С 07.12.2026 это осознанное исключение из правила «данные в %APPDATA%»:
+    оператор должен видеть папку с договорами и XML ЭТрН рядом с
+    программой (требование оператора). База, настройки и журналы остаются
+    в папке данных (см. тесты ниже).
     """
     from core import data_paths
     from core.contracts import paths as contract_paths
 
+    assert data_paths.output_dir() == PROJECT_ROOT / "output"
     assert contract_paths.OUTPUT_DIR == data_paths.output_dir()
+    assert contract_paths.OUTPUT_DIR.name == "output"
 
 
 def test_settings_path_is_in_data_folder(not_frozen, monkeypatch):

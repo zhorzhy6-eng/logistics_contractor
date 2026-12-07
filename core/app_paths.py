@@ -95,9 +95,11 @@ def app_root() -> Path:
     * .exe — папка с `LogisticsContractor.exe`;
     * исходники — корень проекта.
 
-    Здесь живут `config/settings.json`, база `contracts.db`, `output/` и
-    `logs/`: это изменяемые файлы, и в папке сборки (`_MEIPASS`) им не
-    место — её заменяют при обновлении.
+    Здесь живут `output/` — готовые договоры и файлы ЭТрН (с 07.12.2026,
+    см. `core/data_paths.py::output_dir`) — и правовая база. База
+    `contracts.db`, настройки `config/settings.json` и журналы `logs/` лежат
+    отдельно, в папке данных (`core/data_paths.py`): папку сборки
+    (`_MEIPASS`) при обновлении заменяют, а документы оператору нужны.
     """
     if is_frozen():
         executable = str(getattr(sys, "executable", "") or "")

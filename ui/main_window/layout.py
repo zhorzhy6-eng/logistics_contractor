@@ -146,6 +146,7 @@ class LayoutMixin:
 
         Создаёт: `self.btn_recognize`, `self.btn_import_documents`,
         `self.btn_cancel`, `self.btn_save_db`, `self.btn_open_db`,
+        `self.btn_journal`, `self.btn_output_folder`, `self.btn_etrn`,
         `self.btn_settings`.
 
         Вспомогательные действия — приглушённые кнопки с рамкой. Главная
@@ -200,6 +201,17 @@ class LayoutMixin:
         )
         self.btn_journal.clicked.connect(self._on_open_contracts_journal)
         top_bar.addWidget(self.btn_journal)
+
+        # Папка договоров и ЭТрН (07.12.2026): готовые документы и XML
+        # лежат в корне программы (`core/data_paths.py::output_dir`), но
+        # оператор об этом не знал — искал их «где-то». Кнопка открывает
+        # папку одним нажатием, без журнала и без создания договора.
+        self.btn_output_folder = theme.secondary_button(
+            "📂 Папка договоров",
+            tooltip="Открыть папку с готовыми договорами и файлами ЭТрН",
+        )
+        self.btn_output_folder.clicked.connect(self._on_open_output_folder)
+        top_bar.addWidget(self.btn_output_folder)
 
         # ЭТрН (шаг «окно ЭТрН», 06.12.2026): данные титула грузоотправителя
         # и файл XML для кабинета оператора ИС ЭПД. Кнопка рядом с журналом:
@@ -511,6 +523,49 @@ class LayoutMixin:
         dialog.setAttribute(Qt.WA_DeleteOnClose, False)
         self._journal_dialog = dialog
         dialog.show()
+
+    # --------------------------------------------------------
+    # ПАПКА ДОГОВОРОВ И ЭТРН
+    # --------------------------------------------------------
+    def _on_open_output_folder(self):
+        """
+        Открывает папку готовых договоров и файлов ЭТрН (07.12.2026).
+
+        Папка лежит в корне программы (`core/data_paths.py::output_dir`), а
+        не в папке данных `%APPDATA%`: до этого оператор не знал, куда
+        сохраняются договоры. Пустую папку создаём сами — ждать первого
+        договора незачем, а сообщение «папка не найдена» только путало бы.
+
+        Ошибки не поднимаются наружу: нет прав рядом с программой или
+        проводник не открылся — оператор получает сообщение с путём.
+        """
+        from PyQt5.QtWidgets import QMessageBox
+
+        from core import data_paths
+
+        self._log_ui_action("нажата кнопка «Папка договоров»")
+        try:
+            folder = str(data_paths.ensure_output_dir())
+        except OSError as error:
+            # Путь пишется в сообщении, чтобы было видно, куда не пускает.
+            logger.error(
+                "Папка договоров: не создана (%s)", type(error).__name__
+            )
+            QMessageBox.warning(
+                self,
+                "Папка договоров",
+                f"Не удалось открыть папку документов:\n"
+                f"{data_paths.output_dir()}\n\nПричина: {error}",
+            )
+            return
+
+        if self._open_folder(folder):
+            self.statusBar().showMessage(f"Папка договоров: {folder}", 5000)
+            return
+
+        QMessageBox.warning(
+            self, "Папка договоров", f"Не удалось открыть папку:\n{folder}"
+        )
 
     # --------------------------------------------------------
     # ЭТРН (титул грузоотправителя)

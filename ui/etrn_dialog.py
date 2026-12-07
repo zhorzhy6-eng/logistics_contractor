@@ -44,7 +44,8 @@ from PyQt5.QtWidgets import (
 from PyQt5.QtCore import Qt, QTimer
 from PyQt5.QtGui import QBrush, QColor
 
-from core.contracts.paths import OUTPUT_DIR, contract_output_path
+from core import data_paths
+from core.contracts.paths import contract_output_path
 from db.crud.terminals import get_terminals, save_terminal
 from db.crud.vehicle_sizes import get_vehicle_sizes, save_vehicle_sizes
 from db.crud.vehicle_tech import (
@@ -378,7 +379,10 @@ class EtrnDialog(QDialog):
         self.contract = contract
         self.vehicles = list(vehicles or [])
         self.address_of = address_of
-        self.output_dir = output_dir or str(OUTPUT_DIR)
+        #: Папка договоров — в корне программы (core/data_paths.py). Путь
+        #: считается в момент открытия окна, а не берётся константой
+        #: модуля: константу посчитали бы при импорте, до выбора режима.
+        self.output_dir = output_dir or str(data_paths.output_dir())
         #: Точная папка файла: папка созданного договора, если окно открыли
         #: сразу после него. Тогда XML лежит рядом с договором, а не в
         #: подпапке, пересчитанной по данным.

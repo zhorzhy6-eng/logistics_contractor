@@ -120,12 +120,13 @@ class BaseContractGenerator(ABC):
     @classmethod
     def default_output_dir(cls) -> str:
         """
-        Папка для готовых договоров: `<папка данных>/output`.
+        Папка для готовых договоров: `<корень программы>/output`.
 
-        Путь берётся из core/data_paths.py: в .exe это
-        `%APPDATA%\\LogisticsContractor\\output`, в разработке —
-        `tests/_tmp/_appdata/output`. Договоры — данные пользователя, и в
-        папке установки им не место: её заменяют при обновлении.
+        Путь берётся из core/data_paths.py: в разработке это
+        `<корень проекта>/output`, в .exe — папка с `LogisticsContractor.exe`.
+        С 07.12.2026 по требованию оператора договоры и файлы ЭТрН лежат
+        рядом с программой: раньше они уходили в папку данных
+        (`%APPDATA%\\LogisticsContractor`), и оператор не понимал, куда.
 
         История: раньше корень считался от местоположения этого файла
         (core/contracts/base/generator.py → parents[3]). После разбиения

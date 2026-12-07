@@ -68,7 +68,7 @@ core/                    # ЯДРО: доменная логика, без Qt
     base/                # BaseContractGenerator, PostprocessStep, TableBuilder
                          # (старый путь base_generator.py — алиас, см. § 6.1)
     base_validator.py    # BaseValidator
-    paths.py             # папка output/ по дате
+    paths.py             # папка рейса: output/<водитель_маршрут_дата>/
     perevozka/ expediciya/   # публичные типы; клиентские — в приватной части
   prompts/               # промпты распознавания по ключу типа
   agent/                 # Максимилиан: цикл, инструменты, промпт, память
@@ -117,7 +117,9 @@ tools/                   # make_*_template.py, make_golden.py, update_legal.py,
 tests/                   # pytest + tests/test_*_layout.py (раскладка пакетов)
 docs/                    # ARCHITECTURE.md, STATE.md, PRIVATE_MIGRATION.md,
                          # LEGAL_BASE.md, README_Maximilian.md, STRESS_AGENT*.md
-logs/, output/, backup/  # рабочие папки (в git не хранятся)
+output/                  # готовые договоры и XML ЭТрН (в git не хранится;
+                         # путь — core/data_paths.py::output_dir)
+logs/, backup/           # рабочие папки (в git не хранятся)
 resources/certs/         # русский корневой сертификат (НУЦ Минцифры)
 ```
 
@@ -162,7 +164,8 @@ resources/certs/         # русский корневой сертификат 
 Вкладки формы → `ContractData` (`core/data/contract_data.py`) →
 `core/validation/validator.py` → `GeneratorFactory` →
 `core/contracts/<тип>/generator.py` (`BaseContractGenerator` + шаги
-постобработки) → DOCX/XLSX по шаблону → `output/<дата>/` → запись в SQLite.
+постобработки) → DOCX/XLSX по шаблону →
+`<корень программы>/output/<папка рейса>/` → запись в SQLite.
 
 **Таблица машин: 12 строк бланка и сколько угодно машин.**
 Все DOCX-бланки содержат таблицу машин фиксированного размера (шапка +

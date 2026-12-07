@@ -11,7 +11,10 @@
 
   * ``loading_plan_time`` — плановое окно погрузки из полей договора,
     запасной путь — окно первой погрузки;
-  * ``unloading_plan_date`` — дата первой выгрузки, у которой она есть;
+  * ``unloading_plan_date`` — плановая дата завершения выгрузки из полей
+    договора (дефект 07.12.2026: движок смотрел только на даты точек, и в
+    целях оставалось заводское «сегодня + 3»), запасной путь — дата
+    первой выгрузки, у которой она есть;
   * ``unloading_plan_time`` — окно времени первой выгрузки;
   * ``split_time_window`` — «08:00-20:00», «с 8:00 до 20:00» и «09:00».
 
@@ -114,6 +117,42 @@ def test_loading_time_partial_contract():
 # 3. Выгрузка: дата и время
 # ─────────────────────────────────────────────────────────────
 
+def test_unloading_date_from_contract_plan_field():
+    """
+    Главный путь — «Плановая дата завершения выгрузки» из договора.
+
+    Дефект 07.12.2026: в Формике и Логистиксе после зеркала стояло
+    заводское «сегодня + 3» (дата точки выгрузки не совпадала с плановой
+    датой договора). Дату в цели печатает бланк, поэтому брать её надо из
+    того же поля, что и бланк Экспедиторства.
+    """
+    src = source(
+        contract={"unloading_plan_date": "2026-12-11"},
+        unloadings=[
+            {"address": "Склад А", "date": "2026-12-10", "time_window": ""},
+        ],
+    )
+
+    assert unloading_plan_date(src) == "2026-12-11"
+
+
+def test_unloading_date_from_contract_plan_field_without_points():
+    """Точки выгрузки не заполнены, а плановая дата договора есть — берём её."""
+    src = source(contract={"unloading_plan_date": "2026-12-11"})
+
+    assert unloading_plan_date(src) == "2026-12-11"
+
+
+def test_unloading_date_falls_back_to_point_when_plan_empty():
+    """Плановое поле пустое (старые записи) — дата первой выгрузки."""
+    src = source(
+        contract={"unloading_plan_date": ""},
+        unloadings=[{"address": "Склад А", "date": "2026-12-10"}],
+    )
+
+    assert unloading_plan_date(src) == "2026-12-10"
+
+
 def test_unloading_date_is_first_filled_point():
     """Дата выгрузки — первая выгрузка, у которой она заполнена."""
     src = source(unloadings=[
@@ -125,7 +164,7 @@ def test_unloading_date_is_first_filled_point():
 
 
 def test_unloading_date_empty_without_points():
-    """Выгрузок нет — пустая дата (в цель уйдёт заводская, как и раньше)."""
+    """Ни плановой даты, ни точек — пустая дата (заводскую не выдумываем)."""
     assert unloading_plan_date(source()) == ""
 
 

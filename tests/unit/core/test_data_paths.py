@@ -5,8 +5,8 @@
 
 Зачем шаг
 ---------
-Данные (`contracts.db`, `config/settings.json`, `logs/`, `output/`) больше не
-лежат рядом с программой: при обновлении папку программы заменяют, и данные
+Данные (`contracts.db`, `config/settings.json`, `logs/`) больше не лежат
+рядом с программой: при обновлении папку программы заменяют, и данные
 пропадали. Теперь они в `%APPDATA%\\LogisticsContractor`, а этот файл
 сторожит три вещи:
 
@@ -18,6 +18,10 @@
 3. **Миграция не теряет и не затирает.** Старая база копируется (включая
    данные из журнала WAL), существующие данные не перезаписываются, а
    старые файлы не удаляются.
+
+Отдельно проверяется **папка готовых документов** (`output/`): с 07.12.2026
+по требованию оператора она лежит в корне ПРОГРАММЫ, а не в папке данных
+(раздел 3а). Поэтому `LOGISTICS_DATA_ROOT` на неё не влияет.
 
 Все тесты работают во временных папках: настоящие `%APPDATA%` и
 `config/settings.json` оператора не трогаются.
@@ -84,6 +88,21 @@ def data_root_in_tmp(monkeypatch, tmp_path):
     """
     root = tmp_path / "appdata" / data_paths.APP_NAME
     monkeypatch.setenv(data_paths.ENV_DATA_ROOT, str(root))
+    return root
+
+
+@pytest.fixture
+def program_root_in_tmp(monkeypatch, tmp_path):
+    """
+    Корень ПРОГРАММЫ во временной папке теста.
+
+    Нужен для папки документов: она живёт в корне программы
+    (`<корень программы>/output`), а не в папке данных. Подменяется
+    `data_paths.app_root` — именно его зовёт `output_dir()` в момент
+    вызова, поэтому подмена действует и на уже импортированный модуль.
+    """
+    root = tmp_path / "program"
+    monkeypatch.setattr(data_paths, "app_root", lambda: root)
     return root
 
 
@@ -204,22 +223,63 @@ def test_logs_dir(data_root_in_tmp):
     assert data_paths.logs_dir() == data_root_in_tmp / "logs"
 
 
-def test_output_dir(data_root_in_tmp):
-    """Готовые договоры: `<папка данных>/output`."""
-    assert data_paths.output_dir() == data_root_in_tmp / "output"
-
-
-def test_all_paths_share_one_root(data_root_in_tmp):
-    """Все пути — в ОДНОЙ папке данных: второго места для данных нет."""
+def test_data_paths_share_one_root(data_root_in_tmp):
+    """База, настройки и журналы — в ОДНОЙ папке данных: второго места нет."""
     paths = (
         data_paths.db_path(),
         data_paths.config_path(),
         data_paths.logs_dir(),
-        data_paths.output_dir(),
     )
 
     for path in paths:
         assert path.is_relative_to(data_root_in_tmp)
+
+
+# ─────────────────────────────────────────────────────────────
+# 3а. Папка готовых документов: корень программы, не папка данных
+# ─────────────────────────────────────────────────────────────
+
+def test_output_dir_is_in_program_root(program_root_in_tmp):
+    """Готовые договоры и ЭТрН: `<корень программы>/output`."""
+    assert data_paths.output_dir() == program_root_in_tmp / "output"
+    assert data_paths.output_dir().name == data_paths.OUTPUT_DIRNAME
+
+
+def test_output_dir_ignores_data_root(data_root_in_tmp, program_root_in_tmp):
+    """
+    `LOGISTICS_DATA_ROOT` не уводит документы в папку данных.
+
+    Именно этого не хватало: `Запуск программы.bat` задаёт папку данных
+    (`%APPDATA%\\LogisticsContractor`), и договоры вместе с XML ЭТрН
+    оказывались там, где оператор их не видел.
+    """
+    assert data_paths.output_dir() == program_root_in_tmp / "output"
+    assert not data_paths.output_dir().is_relative_to(data_root_in_tmp)
+
+
+def test_output_dir_next_to_exe_when_frozen(frozen, no_env, monkeypatch, tmp_path):
+    """Сборка: документы — в папке с `.exe`, а не в `%APPDATA%`."""
+    monkeypatch.setenv("APPDATA", str(tmp_path / "Roaming"))
+
+    assert data_paths.output_dir() == frozen / "output"
+    assert data_paths.output_dir() != data_paths.data_root() / "output"
+
+
+def test_ensure_output_dir_creates_folder(program_root_in_tmp):
+    """Папку документов создаёт `ensure_output_dir()` (кнопка, старт)."""
+    folder = data_paths.ensure_output_dir()
+
+    assert folder == data_paths.output_dir()
+    assert folder.is_dir()
+    # Повторный вызов ничего не ломает и не падает.
+    assert data_paths.ensure_output_dir() == folder
+
+
+def test_documents_describe_points_at_output(program_root_in_tmp):
+    """Строка журнала показывает папку документов — для разбора «куда ушло»."""
+    text = data_paths.documents_describe()
+
+    assert str(program_root_in_tmp / "output") in text
 
 
 # ─────────────────────────────────────────────────────────────

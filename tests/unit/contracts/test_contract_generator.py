@@ -2319,7 +2319,7 @@ def test_template_selection(generator, templates_dir):
 
 
 def test_default_output_dir(generator):
-    """Папка договоров — в папке данных пользователя (core/data_paths.py)."""
+    """Папка договоров — в корне программы `<программа>/output` (core/data_paths.py)."""
     from core import data_paths
 
     assert generator.default_output_dir() == str(data_paths.output_dir())
