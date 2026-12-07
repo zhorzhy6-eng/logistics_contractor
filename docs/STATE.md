@@ -4,9 +4,9 @@
 > История шагов 27.09–18.10.2026 — в STATE_ARCHIVE.md.
 
 **Обновлено:** 2026-12-07
-**HEAD:** `38c9057` «FIX-07.12: договоры и ЭТрН в корне программы, кнопка «Папка договоров», дата выгрузки в зеркале + STATE.md» — предыдущий коммит. Актуальный HEAD показывает `git rev-parse HEAD`.
-**CI:** по слоям 07.12.2026 после ETRN-46: раскладка — 506 passed; unit — 3251 passed / 6 skipped; integration — 1409 passed; UI — 2192 passed, 2 failed (оба — известная проба выхода `test_qt_shutdown_agent_pool`, падает 0xC0000005 и на HEAD, см. «Грабли (актуальные)»). `ruff check .` — 0.
-**Тесты:** **слои 7358 passed, 6 skipped, 2 failed** (раскладка 506, unit 3251, integration 1409, UI 2192 из 2194 — два известных падения пробы выхода) — прогон 07.12.2026 по слоям (unit+integration одним процессом, UI — `tools/run_tests_in_parts.py`, 6 частей). Новые тесты шага ETRN-46: **+20** (unit 11, integration 6, UI 3).
+**HEAD:** `d981f19` «ETRN-47: ночной прогон (1000 договоров, 5004 ЭТрН), сверка с эталоном Контура, проверки телефона водителя и ОГРН + STATE.md» — предыдущий коммит. Актуальный HEAD показывает `git rev-parse HEAD`.
+**CI:** по слоям 08.12.2026 после ETRN-48: unit — 3254 passed / 6 skipped; integration — 1409 passed; UI — 2197 passed (раскладка внутри слоя UI); ruff — 0.
+**Тесты:** **слои 6860 passed, 6 skipped** (unit 3254, integration 1409, UI 2197) — полный прогон 08.12.2026 после ночного прогона; известные падения пробы выхода в этот запуск не попали (unit+integration одним процессом, UI — `tools/run_tests_in_parts.py`, 6 частей). Новые тесты шага ETRN-46: **+20** (unit 11, integration 6, UI 3).
 **Upstream:** `## main...origin/main`.
 **Сборка:** **не пересобиралась** — по правилу «сборка одна, после всех улучшений» exe/установщик пересобираются по команде оператора. В установленной копии кнопки «📂 Папка договоров» и нового пути `output` не будет до пересборки. Прежняя сборка 05.12.2026 03:08–03:09: exe `dist\LogisticsContractor\LogisticsContractor.exe` — 15 558 618 байт, SHA256 `BAD78529…8B6AC4`; установщик `installer\LogisticsContractor_Setup_v1.5.0.exe` — 132 648 519 байт, SHA256 `F6E1EC54…0A077E`, ProductVersion 1.5.0, `--selftest` — «всё в порядке».
 
