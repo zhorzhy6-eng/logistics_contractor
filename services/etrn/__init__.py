@@ -171,6 +171,9 @@ def _vehicles_for_point(
     point: Dict[str, Any],
     index: int,
     total_points: int = 1,
+    *,
+    loading_index: int = 0,
+    total_loadings: int = 1,
 ) -> List[Dict[str, Any]]:
     """
     Машины выбранной выгрузки.
@@ -182,7 +185,9 @@ def _vehicles_for_point(
     """
     if not point or not vehicles:
         return vehicles
-    if total_points <= 1:
+    multiple_unloadings = total_points > 1
+    multiple_loadings = total_loadings > 1
+    if not multiple_unloadings and not multiple_loadings:
         return vehicles
     point_id = _text(point.get("address_id"))
     selected: List[Dict[str, Any]] = []
@@ -192,13 +197,21 @@ def _vehicles_for_point(
         except (TypeError, ValueError):
             vehicle_index = 0
         vehicle_id = _text(vehicle.get("unloading_address_id"))
-        if vehicle_index and vehicle_index != index + 1:
-            continue
-        if vehicle_id and point_id and vehicle_id != point_id:
-            continue
-        if not vehicle_index and not vehicle_id:
-            # Выгрузка не указана — в мультисалонной накладной не участвует.
-            continue
+        try:
+            vehicle_loading = int(vehicle.get("loading_index") or 0)
+        except (TypeError, ValueError):
+            vehicle_loading = 0
+        if multiple_unloadings:
+            if vehicle_index and vehicle_index != index + 1:
+                continue
+            if vehicle_id and point_id and vehicle_id != point_id:
+                continue
+            if not vehicle_index and not vehicle_id:
+                # Выгрузка не указана — в накладной не участвует.
+                continue
+        if multiple_loadings:
+            if vehicle_loading != loading_index + 1:
+                continue
         selected.append(vehicle)
     return selected
 
@@ -379,19 +392,31 @@ def build_title_data(
     if not _text(trailer_source.get("plate_number")):
         trailer = {}
 
-    items = _cargo_items(
-        _vehicles_for_point(vehicles, unloading_point, unloading_index,
-                            total_points=len(unloadings))
-    )
-
     loading_index = _point_index(extra.get("loading_index"), loadings)
     loading_point = loadings[loading_index] if loadings else {}
+
+    items = _cargo_items(
+        _vehicles_for_point(
+            vehicles, unloading_point, unloading_index,
+            total_points=len(unloadings),
+            loading_index=loading_index, total_loadings=len(loadings),
+        )
+    )
     loading_address = _text(loading_point.get("address"))
     loading_record = _lookup(address_of, loading_address)
     window_from, window_to = split_time_window(
         _text(extra.get("loading_window")) or _text(loading_point.get("time_window"))
     )
-    loading_date = _text(extra.get("loading_date")) or _text(loading_point.get("date"))
+    # Дата подачи: поле окна → дата точки → плановая дата из договора →
+    # дата договора. В Т1 дата и время подачи обязательны, а в заявке их
+    # часто указывают в «Плановых датах», а не в строке точки (жалоба
+    # 07.12.2026: «заполнил всё, а ошибка про дату»).
+    loading_date = (
+        _text(extra.get("loading_date"))
+        or _text(loading_point.get("date"))
+        or _text(header.get("loading_plan_date"))
+        or _text(header.get("date"))
+    )
     loading = {
         "datetime": loading_date,
         "datetime_time": _text(extra.get("loading_time")) or window_from,

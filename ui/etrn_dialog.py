@@ -109,10 +109,10 @@ DEFAULT_TRAILER_VOLUME = "110"
 CARGO_COLUMNS = (
     "VIN", "Марка / модель", "Масса, кг",
     "Длина, м", "Ширина, м", "Высота, м", "Объём, м³",
-    # Куда едет машина: при нескольких салонах у каждой накладной свой
-    # груз, и распределение задаётся здесь (иначе машина попадала во все
-    # накладные сразу — дефект 07.12.2026).
-    "Выгрузка",
+    # Откуда и куда едет машина: накладная — это пара «погрузка +
+    # выгрузка», груз распределяется здесь (дефект 07.12.2026: машина
+    # попадала во все накладные сразу).
+    "Погрузка", "Выгрузка",
 )
 
 #: Номер колонки таблицы груза по полю.
@@ -124,7 +124,8 @@ CARGO_FIELD_COLUMNS = {
     "width": 4,
     "height": 5,
     "volume": 6,
-    "unloading": 7,
+    "loading": 7,
+    "unloading": 8,
 }
 
 #: Поле формы → колонка справочника моделей.
@@ -1481,11 +1482,12 @@ class EtrnDialog(QDialog):
                     or spec.get(_SPEC_FIELDS[field]) or ""
                 )
             for field, column in CARGO_FIELD_COLUMNS.items():
-                if field == "unloading":
+                if field in ("loading", "unloading"):
                     continue
                 self.cargo_table.setItem(
                     row, column, QTableWidgetItem(values.get(field, ""))
                 )
+            self._set_cargo_loading_combo(row, vehicle)
             self._set_cargo_unloading_combo(row, vehicle)
         form.addRow(self.cargo_table)
 
@@ -1506,6 +1508,64 @@ class EtrnDialog(QDialog):
         )
         self.btn_suggest_specs.clicked.connect(self._on_suggest_specs)
         form.addRow("", self.btn_suggest_specs)
+
+    def _set_cargo_loading_combo(self, row: int, vehicle: Dict[str, Any]) -> None:
+        """
+        Выбор места погрузки для машины (колонка «Погрузка»).
+
+        В Т1 одно место погрузки, поэтому при 2–5 складах формируются
+        отдельные накладные на каждую пару «погрузка + выгрузка».
+        """
+        combo = QComboBox()
+        combo.addItem("— не указано", 0)
+        points = list(self.contract.loadings or [])
+        for number, point in enumerate(points, start=1):
+            address = str(point.get("address") or "").strip()
+            short = address if len(address) <= 40 else address[:37] + "…"
+            combo.addItem(f"{number}. {short}" if short else f"{number}.", number)
+        if len(points) == 1:
+            combo.addItem("1. единственное место", 1)
+        try:
+            current = int(vehicle.get("loading_index") or 0)
+        except (TypeError, ValueError):
+            current = 0
+        index = combo.findData(current)
+        if index < 0 and len(points) == 1 and current == 0:
+            index = 1                      # единственное место — по умолчанию
+        combo.setCurrentIndex(index if index >= 0 else 0)
+        combo.currentIndexChanged.connect(self._on_cargo_loading_changed)
+        self.cargo_table.setCellWidget(row, CARGO_FIELD_COLUMNS["loading"], combo)
+
+    def _on_cargo_loading_changed(self, _index: int) -> None:
+        """Выбор места погрузки в таблице груза: запоминаем в машине."""
+        for row in range(self.cargo_table.rowCount()):
+            combo = self.cargo_table.cellWidget(
+                row, CARGO_FIELD_COLUMNS["loading"],
+            )
+            if combo is None or combo is not self.sender():
+                continue
+            try:
+                value = int(combo.currentData() or 0)
+            except (TypeError, ValueError):
+                value = 0
+            if 0 <= row < len(self.vehicles):
+                self.vehicles[row]["loading_index"] = value
+            return
+
+    def _refresh_cargo_loading_combos(self) -> None:
+        """Перестраивает списки «Погрузка» в таблице груза."""
+        if not hasattr(self, "cargo_table"):
+            return
+        for row in range(self.cargo_table.rowCount()):
+            combo = self.cargo_table.cellWidget(
+                row, CARGO_FIELD_COLUMNS["loading"],
+            )
+            if not isinstance(combo, QComboBox):
+                continue
+            current = combo.currentData()
+            vehicle = self.vehicles[row] if row < len(self.vehicles) else {}
+            desired = current or int(vehicle.get("loading_index") or 0)
+            self._set_cargo_loading_combo(row, dict(vehicle, loading_index=desired))
 
     def _set_cargo_unloading_combo(self, row: int, vehicle: Dict[str, Any]) -> None:
         """
@@ -1638,17 +1698,29 @@ class EtrnDialog(QDialog):
         self.loading_address_label.setWordWrap(True)
         form.addRow("Адрес погрузки:", self.loading_address_label)
 
-        self.loading_date = QLineEdit(str(loading.get("date", "")))
+        # Дата подачи: строка точки → плановая дата из «Договора» → дата
+        # договора. Оператор заполняет плановые даты, а не строку точки.
+        header = self.contract.contract or {}
+        default_date = (
+            str(loading.get("date") or "").strip()
+            or str(header.get("loading_plan_date") or "").strip()
+            or str(header.get("date") or "").strip()
+        )
+        self.loading_date = QLineEdit(default_date)
         form.addRow("Дата погрузки *:", self.loading_date)
 
-        self.loading_time = QLineEdit("")
+        window_start = ""
+        window_text = str(loading.get("time_window") or "").strip()
+        if window_text:
+            window_start = window_text.split("-")[0].strip()
+        self.loading_time = QLineEdit(window_start)
         self.loading_time.setPlaceholderText("ЧЧ:ММ (по умолчанию — начало окна)")
         form.addRow("Время прибытия *:", self.loading_time)
 
         self.loading_depart_time = QLineEdit("")
         form.addRow("Время убытия:", self.loading_depart_time)
 
-        self.loading_timezone = QLineEdit(str(record.get("timezone", "")))
+        self.loading_timezone = QLineEdit(str(record.get("timezone") or ""))
         self.loading_timezone.setPlaceholderText("+03:00")
         form.addRow("Часовой пояс:", self.loading_timezone)
 
@@ -2039,6 +2111,14 @@ class EtrnDialog(QDialog):
                     copy["unloading_index"] = int(combo.currentData() or 0)
                 except (TypeError, ValueError):
                     copy["unloading_index"] = 0
+            loading_combo = self.cargo_table.cellWidget(
+                row, CARGO_FIELD_COLUMNS["loading"],
+            )
+            if isinstance(loading_combo, QComboBox):
+                try:
+                    copy["loading_index"] = int(loading_combo.currentData() or 0)
+                except (TypeError, ValueError):
+                    copy["loading_index"] = 0
             vehicles.append(copy)
         return vehicles
 
@@ -2459,22 +2539,36 @@ class EtrnDialog(QDialog):
         Иначе машина попадает во все накладные сразу — их сумма больше
         числа машин (дефект 07.12.2026: 12 машин в первой накладной).
         """
-        unassigned = []
+        multiple_unloadings = len(self.unloading_rows) > 1
+        multiple_loadings = len(self.contract.loadings or []) > 1
+        no_unloading = []
+        no_loading = []
         for number, vehicle in enumerate(self._cargo_vehicles(), start=1):
-            if not vehicle.get("unloading_index"):
-                vin = str(vehicle.get("vin") or "").strip()
-                unassigned.append(vin or f"строка {number}")
-        if not unassigned:
+            vin = str(vehicle.get("vin") or "").strip() or f"строка {number}"
+            if multiple_unloadings and not vehicle.get("unloading_index"):
+                no_unloading.append(vin)
+            if multiple_loadings and not vehicle.get("loading_index"):
+                no_loading.append(vin)
+        if not no_unloading and not no_loading:
             return True
-        preview = ", ".join(unassigned[:5])
-        more = f" и ещё {len(unassigned) - 5}" if len(unassigned) > 5 else ""
-        QMessageBox.warning(
-            self, "Не распределён груз",
-            f"У {len(unassigned)} машин не указано место выгрузки: "
-            f"{preview}{more}.\n\n"
-            "В таблице «Груз» есть колонка «Выгрузка» — выберите салон для "
-            "каждой машины. Иначе машина попадёт во все накладные сразу.",
-        )
+        parts = ["В таблице «Груз» есть колонки «Погрузка» и «Выгрузка» — "
+                 "выберите их для каждой машины."]
+        if no_unloading:
+            preview = ", ".join(no_unloading[:5])
+            more = f" и ещё {len(no_unloading) - 5}" if len(no_unloading) > 5 else ""
+            parts.append(
+                f"Не указано место выгрузки у {len(no_unloading)} машин: "
+                f"{preview}{more}."
+            )
+        if no_loading:
+            preview = ", ".join(no_loading[:5])
+            more = f" и ещё {len(no_loading) - 5}" if len(no_loading) > 5 else ""
+            parts.append(
+                f"Не указано место погрузки у {len(no_loading)} машин: "
+                f"{preview}{more}."
+            )
+        parts.append("Иначе машина попадёт во все накладные сразу.")
+        QMessageBox.warning(self, "Не распределён груз", "\n\n".join(parts))
         return False
 
     @staticmethod
@@ -2497,34 +2591,66 @@ class EtrnDialog(QDialog):
             return f"{prefix}{int(digits) + offset:0{len(digits)}d}"
         return f"{text}/{offset + 1}"
 
+    def _cargo_pairs(self) -> List[tuple]:
+        """
+        Уникальные пары (погрузка, выгрузка) по машинам.
+
+        Одна накладная Т1 = одно место погрузки + один грузополучатель.
+        Если складов 2–5 и салонов несколько, файлов столько, сколько пар.
+        """
+        pairs: List[tuple] = []
+        for vehicle in self._cargo_vehicles():
+            key = (
+                int(vehicle.get("loading_index") or 0),
+                int(vehicle.get("unloading_index") or 0),
+            )
+            if key not in pairs:
+                pairs.append(key)
+        pairs.sort()
+        return pairs
+
     def _on_generate_all(self) -> None:
         """
-        Формирует по файлу на КАЖДЫЙ блок грузополучателя.
+        Формирует файл на КАЖДУЮ пару «погрузка + выгрузка».
 
-        В Т1 грузополучатель один, поэтому перевозка в четыре салона — это
-        четыре накладные. Каждая берёт реквизиты своего блока и машины,
-        привязанные к этой выгрузке (если привязки нет — все машины).
+        В Т1 по одному месту погрузки и выгрузки, поэтому перевозка
+        с двух складов в четыре салона — это столько накладных, сколько
+        пар; каждая берёт машины своей пары и реквизиты своего салона.
         """
         rows = getattr(self, "unloading_rows", []) or []
-        if len(rows) < 2:
+        if len(rows) < 2 and len(self.contract.loadings or []) < 2:
             QMessageBox.information(
-                self, "По всем салонам",
-                "В заявке один грузополучатель — достаточно «Сформировать XML».",
+                self, "По всем",
+                "Одно место погрузки и один грузополучатель — достаточно "
+                "«Сформировать XML».",
             )
             return
         if not self._check_cargo_distribution():
             return
 
+        pairs = self._cargo_pairs()
+        if not pairs:
+            QMessageBox.warning(
+                self, "По всем", "Нет ни одной машины с указанными местами.",
+            )
+            return
+
         self.setCursor(Qt.WaitCursor)
         created: List[str] = []
+        base_number = self.number_edit.text().strip()
         try:
-            base_number = self.number_edit.text().strip()
-            for number, row in enumerate(rows, start=1):
-                values = self._row_values(row)
+            for number, (loading_number, unloading_number) in enumerate(pairs, 1):
+                row = rows[unloading_number - 1] if 0 < unloading_number <= len(rows) else None
+                values = self._row_values(row) if row else {
+                    "name": self.consignee_name.text().strip(),
+                    "inn": self.consignee_inn.text().strip(),
+                    "kpp": self.consignee_kpp.text().strip(),
+                    "phone": self.consignee_phone.text().strip(),
+                }
                 override = {
-                    "unloading_index": number,
-                    # У каждой накладной свой номер: «07122026-42»,
-                    # «07122026-43», «07122026-44»…
+                    "loading_index": loading_number,
+                    "unloading_index": unloading_number,
+                    # У каждой накладной свой номер.
                     "document_number": self.next_document_number(
                         base_number, number - 1,
                     ),
@@ -2541,14 +2667,14 @@ class EtrnDialog(QDialog):
 
         if not created:
             QMessageBox.warning(
-                self, "По всем салонам",
+                self, "По всем",
                 "Не удалось сформировать ни одного файла: проверьте данные.",
             )
             return
         # Прежние копии этого рейса удаляем, оставляя все новые файлы.
         self._remove_previous_files(created[0], keep=created)
         self.number_edit.setText(
-            self.next_document_number(self.number_edit.text().strip(), len(rows))
+            self.next_document_number(base_number, len(pairs))
         )
         self._show_files_created(created)
 

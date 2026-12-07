@@ -503,8 +503,8 @@ def test_suggest_specs_marks_draft(dialog, quiet, monkeypatch):
 def test_cargo_table_has_dimension_columns(dialog):
     from ui.etrn_dialog import CARGO_COLUMNS
 
-    assert len(CARGO_COLUMNS) == 8
-    assert CARGO_COLUMNS[-1] == "Выгрузка"
+    assert len(CARGO_COLUMNS) == 9
+    assert CARGO_COLUMNS[-2:] == ("Погрузка", "Выгрузка")
     headers = [dialog.cargo_table.horizontalHeaderItem(i).text()
                for i in range(dialog.cargo_table.columnCount())]
     assert "Длина, м" in headers and "Объём, м³" in headers
@@ -2233,5 +2233,92 @@ def test_generate_all_blocked_without_distribution(monkeypatch, qt_app, tmp_path
         window._on_generate_all()
 
         assert quiet, "должно быть предупреждение о нераспределённом грузе"
+    finally:
+        window.deleteLater()
+
+
+# ─────────────────────────────────────────────────────────────
+# Погрузка: дата из «Плановых дат», время из окна
+# ─────────────────────────────────────────────────────────────
+
+def test_loading_date_prefilled_from_plan(monkeypatch, qt_app, tmp_path):
+    """
+    Пустая строка точки — дата берётся из плановой даты договора.
+
+    Оператор заполняет «Плановые даты», а проверка ругалась на пустую
+    дату подачи (жалоба 07.12.2026).
+    """
+    contract = make_contract()
+    contract.contract = dict(
+        contract.contract, loading_plan_date="2026-12-08",
+    )
+    contract.loadings = [{"address": "Склад", "date": "", "time_window": "09:00-12:00"}]
+
+    window = _make_window(monkeypatch, qt_app, tmp_path, contract=contract)
+    try:
+        assert window.loading_date.text() == "2026-12-08"
+        assert window.loading_time.text() == "09:00"
+    finally:
+        window.deleteLater()
+
+
+def test_loading_timezone_has_no_none(monkeypatch, qt_app, tmp_path):
+    """Часовой пояс без значения — пустое поле, а не слово «None»."""
+    contract = make_contract()
+    contract.loadings = [{"address": "Склад", "date": "08.12.2026"}]
+
+    window = _make_window(monkeypatch, qt_app, tmp_path, contract=contract)
+    try:
+        assert window.loading_timezone.text() == ""
+    finally:
+        window.deleteLater()
+
+
+def test_generate_all_by_pairs(monkeypatch, qt_app, tmp_path, quiet):
+    """
+    Две погрузки и два салона — четыре накладные, по паре на файл.
+
+    Каждая машина попадает ровно в одну накладную.
+    """
+    from ui.etrn_dialog import CARGO_FIELD_COLUMNS, long_path
+    import xml.etree.ElementTree as ET
+
+    contract = make_contract()
+    contract.loadings = [
+        {"address": "Склад 1", "date": "08.12.2026"},
+        {"address": "Склад 2", "date": "08.12.2026"},
+    ]
+    contract.unloadings = [
+        {"address": "Уфа, салон 1", "name": "Салон 1"},
+        {"address": "Уфа, салон 2", "name": "Салон 2"},
+    ]
+    vehicles = [
+        {"vin": "VIN11", "brand_model": "Модель", "mass": "1800",
+         "loading_index": 1, "unloading_index": 1},
+        {"vin": "VIN12", "brand_model": "Модель", "mass": "1800",
+         "loading_index": 1, "unloading_index": 2},
+        {"vin": "VIN21", "brand_model": "Модель", "mass": "1800",
+         "loading_index": 2, "unloading_index": 1},
+        {"vin": "VIN22", "brand_model": "Модель", "mass": "1800",
+         "loading_index": 2, "unloading_index": 2},
+    ]
+    folder = tmp_path / "рейс"
+    folder.mkdir()
+    window = _make_window(
+        monkeypatch, qt_app, tmp_path, contract=contract, vehicles=vehicles,
+        folder=str(folder),
+    )
+    try:
+        window._on_generate_all()
+
+        files = [item for item in quiet if item[0] == "files"]
+        assert files, "итоговое окно не показано"
+        paths = files[0][1]
+        assert len(paths) == 4
+        total = 0
+        for path in paths:
+            root = ET.parse(long_path(path)).getroot()
+            total += len(root.findall(".//СвГруз/ОпГруз"))
+        assert total == 4, "машина попала в две накладные или потерялась"
     finally:
         window.deleteLater()

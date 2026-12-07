@@ -655,3 +655,73 @@ def test_four_salons_split_cargo_without_duplicates():
 
     assert len(seen) == 12
     assert len(set(seen)) == 12, "машина попала в две накладные"
+
+
+def test_loading_date_from_plan_when_point_empty():
+    """
+    Дата подачи берётся из «Плановых дат» договора, если в точке пусто.
+
+    Оператор заполняет плановые даты, а строка точки остаётся пустой —
+    проверка ругалась «не заполнены дата и время подачи» (07.12.2026).
+    """
+    contract = make_contract()
+    contract.loadings = [{"address": "Склад", "time_window": "10:00-14:00"}]
+    contract.contract = dict(contract.contract, loading_plan_date="2026-12-08")
+
+    data = build_title_data(
+        contract, VEHICLES, own_org=OWN_ORG,
+        role="expeditor", address_of=lookup, extra=EXTRA,
+    )
+
+    assert data["loading"]["datetime"] == "2026-12-08"
+    assert data["loading"]["arrive"] == "2026-12-08"
+
+
+def test_loading_date_falls_back_to_contract_date():
+    contract = make_contract()
+    contract.loadings = [{"address": "Склад"}]
+    contract.contract = {"number": "ТЛ-1", "date": "2026-12-01"}
+
+    data = build_title_data(
+        contract, VEHICLES, own_org=OWN_ORG,
+        role="expeditor", address_of=lookup, extra=EXTRA,
+    )
+
+    assert data["loading"]["datetime"] == "2026-12-01"
+
+
+def test_cargo_filtered_by_loading_and_unloading_pair():
+    """
+    Две погрузки и два салона: пара (1,1) не берёт машины других пар.
+
+    Одна накладная Т1 = одно место погрузки + один грузополучатель.
+    """
+    contract = make_contract()
+    contract.loadings = [
+        {"address": "Склад 1", "date": "08.12.2026"},
+        {"address": "Склад 2", "date": "08.12.2026"},
+    ]
+    contract.unloadings = [
+        {"address": "Салон 1"}, {"address": "Салон 2"},
+    ]
+    vehicles = [
+        {"vin": "VIN11", "brand_model": "Модель", "mass": "1800",
+         "loading_index": 1, "unloading_index": 1},
+        {"vin": "VIN12", "brand_model": "Модель", "mass": "1800",
+         "loading_index": 1, "unloading_index": 2},
+        {"vin": "VIN21", "brand_model": "Модель", "mass": "1800",
+         "loading_index": 2, "unloading_index": 1},
+        {"vin": "VIN22", "brand_model": "Модель", "mass": "1800",
+         "loading_index": 2, "unloading_index": 2},
+    ]
+    extra = dict(EXTRA)
+    extra["loading_index"] = 1
+    extra["unloading_index"] = 1
+
+    data = build_title_data(
+        contract, vehicles, own_org=OWN_ORG,
+        role="expeditor", address_of=lookup, extra=extra,
+    )
+
+    assert len(data["cargo"]["items"]) == 1
+    assert "VIN11" in data["cargo"]["items"][0]["name"]
