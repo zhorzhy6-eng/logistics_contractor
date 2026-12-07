@@ -2086,3 +2086,113 @@ def test_generate_all_uses_distinct_numbers(monkeypatch, qt_app, tmp_path, quiet
         assert window.number_edit.text() == "07122026-44"
     finally:
         window.deleteLater()
+
+
+# ─────────────────────────────────────────────────────────────
+# Несколько салонов: «Сформировать XML» переспрашивает
+# ─────────────────────────────────────────────────────────────
+
+class _ChoiceBox:
+    """QMessageBox, у которого можно выбрать нажатую кнопку."""
+
+    Information = 1
+    Question = 2
+    ActionRole = 3
+    Cancel = 4
+
+    choice_index = 0
+    last_text = ""
+
+    def __init__(self, parent=None):
+        self.button_objects = []
+
+    def setWindowTitle(self, title):
+        pass
+
+    def setIcon(self, icon):
+        pass
+
+    def setText(self, text):
+        type(self).last_text = text
+
+    def setInformativeText(self, text):
+        pass
+
+    def addButton(self, label, role=None):
+        # Настоящий QMessageBox возвращает объект кнопки: код сравнивает
+        # clickedButton() с ним по идентичности.
+        button = object()
+        self.button_objects.append(button)
+        type(self).last_buttons = self.button_objects
+        return button
+
+    def exec_(self):
+        return 0
+
+    def clickedButton(self):
+        buttons = getattr(type(self), "last_buttons", [])
+        index = type(self).choice_index
+        if 0 <= index < len(buttons):
+            return buttons[index]
+        return None
+
+
+def test_generate_with_several_salons_offers_all(monkeypatch, qt_app, tmp_path, quiet):
+    """
+    «Сформировать XML» при нескольких салонах спрашивает, как формировать,
+    и по выбору «Сформировать по всем» делает файл на каждый салон.
+    """
+    from ui import etrn_dialog as module
+
+    folder = tmp_path / "рейс"
+    folder.mkdir()
+    window = _make_window(
+        monkeypatch, qt_app, tmp_path,
+        contract=_two_unloadings(), folder=str(folder),
+    )
+    created = []
+    monkeypatch.setattr(
+        window, "_on_generate_all", lambda: created.append(True),
+    )
+    _ChoiceBox.choice_index = 0
+    _ChoiceBox.last_text = ""
+    monkeypatch.setattr(module, "QMessageBox", _ChoiceBox)
+    try:
+        window._on_generate()
+
+        assert created, "должна запуститься генерация по всем салонам"
+        assert "2" in _ChoiceBox.last_text
+    finally:
+        window.deleteLater()
+
+
+def test_generate_with_several_salons_cancel(monkeypatch, qt_app, tmp_path, quiet):
+    """Отказ в диалоге — файлы не формируются."""
+    from ui import etrn_dialog as module
+
+    window = _make_window(monkeypatch, qt_app, tmp_path, contract=_two_unloadings())
+    created = []
+    monkeypatch.setattr(window, "_on_generate_all", lambda: created.append(True))
+    monkeypatch.setattr(window, "_generate_one", lambda *a, **k: created.append("one"))
+    _ChoiceBox.choice_index = 2
+    _ChoiceBox.last_text = ""
+    monkeypatch.setattr(module, "QMessageBox", _ChoiceBox)
+    try:
+        window._on_generate()
+
+        assert not created
+    finally:
+        window.deleteLater()
+
+
+def test_file_summary_counts_cargo(monkeypatch, qt_app, tmp_path):
+    """Сводка в окне «Файл готов»: салон, число машин и масса."""
+    window = _make_window(monkeypatch, qt_app, tmp_path)
+    try:
+        window.consignee_name.setText('ООО "Ринг С"')
+        summary = window._file_summary()
+
+        assert "Ринг С" in summary
+        assert "Машин:" in summary
+    finally:
+        window.deleteLater()

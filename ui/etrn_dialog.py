@@ -2227,7 +2227,32 @@ class EtrnDialog(QDialog):
         )
 
     def _on_generate(self) -> None:
-        """Кнопка «Сформировать XML»: один файл по выбранным точкам."""
+        """
+        Кнопка «Сформировать XML»: один файл.
+
+        Если в окне несколько салонов, одного файла недостаточно: в Т1
+        грузополучатель один. Спрашиваем, иначе оператор получает одну
+        накладную вместо трёх (жалоба 07.12.2026).
+        """
+        rows = getattr(self, "unloading_rows", []) or []
+        if len(rows) > 1:
+            box = QMessageBox(self)
+            box.setWindowTitle("Несколько салонов")
+            box.setIcon(QMessageBox.Question)
+            box.setText(
+                f"В накладной {len(rows)} мест выгрузки.\n\n"
+                "В одной ЭТрН грузополучатель один, поэтому обычно нужен "
+                "файл на каждый салон."
+            )
+            all_button = box.addButton("Сформировать по всем", QMessageBox.ActionRole)
+            one_button = box.addButton("Только первый", QMessageBox.ActionRole)
+            box.addButton(QMessageBox.Cancel)
+            box.exec_()
+            if box.clickedButton() is all_button:
+                self._on_generate_all()
+                return
+            if box.clickedButton() is not one_button:
+                return
         self._generate_one()
 
     def _generate_one(self, show_ready: bool = True,
@@ -2490,19 +2515,46 @@ class EtrnDialog(QDialog):
         путь руками в длинном сообщении неудобно.
         """
         folder = os.path.dirname(path)
+        rows = getattr(self, "unloading_rows", []) or []
+        summary = self._file_summary()
         box = QMessageBox(self)
         box.setWindowTitle("Файл готов")
         box.setIcon(QMessageBox.Information)
         box.setText(
             f"Файл сформирован:\n{os.path.basename(path)}\n\n"
+            f"{summary}\n\n"
             f"Папка: {folder}\n\n"
             "Загрузите его в кабинет Контур.ЭТрН вручную."
         )
+        if len(rows) > 1:
+            box.setInformativeText(
+                f"Внимание: в окне {len(rows)} мест выгрузки, "
+                "а этот файл — только по одному грузополучателю."
+            )
         open_button = box.addButton("Открыть папку", QMessageBox.ActionRole)
         box.addButton(QMessageBox.Ok)
         box.exec_()
         if box.clickedButton() is open_button:
             self._open_folder(folder)
+
+    def _file_summary(self) -> str:
+        """Что попало в файл: грузополучатель, машин, масса."""
+        count = 0
+        total_mass = 0.0
+        for number in range(self.cargo_table.rowCount()):
+            item = self.cargo_table.item(number, CARGO_FIELD_COLUMNS["mass"])
+            if item is None or not item.text().strip():
+                continue
+            count += 1
+            try:
+                total_mass += float(item.text().replace(",", ".").strip())
+            except ValueError:
+                pass
+        salon = self.consignee_name.text().strip() or "—"
+        line = f"Грузополучатель: {salon}\nМашин: {count}"
+        if total_mass:
+            line += f", масса: {total_mass:.0f} кг"
+        return line
 
     def _open_folder(self, folder: str) -> None:
         """Открывает папку в проводнике (Windows) или через QDesktopServices."""
