@@ -448,6 +448,18 @@ class EtrnDialog(QDialog):
         self.btn_generate.clicked.connect(self._on_generate)
         buttons.addWidget(self.btn_generate)
 
+        # В Т1 один грузополучатель, поэтому на несколько салонов нужно
+        # несколько накладных. Кнопка видна, только когда выгрузок больше
+        # одной — иначе она только путает.
+        self.btn_generate_all = QPushButton("🗂 По всем выгрузкам")
+        self.btn_generate_all.setToolTip(
+            "Сформировать отдельный XML для каждого места выгрузки "
+            "(в накладной один грузополучатель)"
+        )
+        self.btn_generate_all.clicked.connect(self._on_generate_all)
+        self.btn_generate_all.setVisible(len(self.contract.unloadings or []) > 1)
+        buttons.addWidget(self.btn_generate_all)
+
         close = QPushButton("Закрыть")
         close.clicked.connect(self.reject)
         buttons.addWidget(close)
@@ -654,8 +666,21 @@ class EtrnDialog(QDialog):
         carrier_widget.setLayout(carrier_row)
         form.addRow("Телефон перевозчика *:", carrier_widget)
 
-        unloading = (self.contract.unloadings or [{}])[0]
+        # В Т1 грузополучатель ОДИН: на каждый салон оформляется отдельная
+        # накладная. Когда выгрузок в заявке несколько, выбираем нужную;
+        # кнопка «По всем выгрузкам» формирует файл на каждую.
+        unloading = self._unloading_point()
         record = self._point_record(unloading, "unloading")
+        self.unloading_combo = QComboBox()
+        self._fill_points_combo(
+            self.unloading_combo, self.contract.unloadings, "Выгрузка"
+        )
+        self.unloading_combo.currentIndexChanged.connect(
+            self._on_unloading_point_changed
+        )
+        self.unloading_combo.setVisible(len(self.contract.unloadings or []) > 1)
+        form.addRow("Место выгрузки:", self.unloading_combo)
+
         self.consignee_name = QLineEdit(
             str(record.get("salon_name", "") or unloading.get("name", ""))
         )
@@ -709,9 +734,70 @@ class EtrnDialog(QDialog):
     # ─────────────────────────────────────────────────────────
 
     def _unloading_record(self) -> Dict[str, Any]:
-        """Запись справочника точки выгрузки (для салона и города)."""
-        unloading = (self.contract.unloadings or [{}])[0]
-        return self._point_record(unloading, "unloading")
+        """Запись справочника выбранной точки выгрузки (салон и город)."""
+        return self._point_record(self._unloading_point(), "unloading")
+
+    # ─────────────────────────────────────────────────────────
+    # Точки маршрута: выбор места погрузки и выгрузки
+    # ─────────────────────────────────────────────────────────
+
+    @staticmethod
+    def _fill_points_combo(combo: QComboBox, points: List[Dict[str, Any]],
+                           prefix: str) -> None:
+        """Заполняет список точек: «Выгрузка 1 — адрес», data = номер с 1."""
+        combo.clear()
+        for number, point in enumerate(points or [], 1):
+            address = str((point or {}).get("address") or "").strip()
+            short = address if len(address) <= 60 else address[:57] + "…"
+            label = f"{prefix} {number} — {short}" if short else f"{prefix} {number}"
+            combo.addItem(label, number)
+        if combo.count() == 0:
+            combo.addItem("—", 0)
+
+    def _point_by_combo(self, combo: QComboBox,
+                        points: List[Dict[str, Any]]) -> Dict[str, Any]:
+        """Точка заявки, выбранная в списке (по умолчанию — первая)."""
+        if not points:
+            return {}
+        data = combo.currentData()
+        try:
+            number = int(data)
+        except (TypeError, ValueError):
+            number = 1
+        if 1 <= number <= len(points):
+            return points[number - 1]
+        return points[0]
+
+    def _loading_point(self) -> Dict[str, Any]:
+        return self._point_by_combo(
+            getattr(self, "loading_combo", QComboBox()), self.contract.loadings,
+        )
+
+    def _unloading_point(self) -> Dict[str, Any]:
+        return self._point_by_combo(
+            getattr(self, "unloading_combo", QComboBox()), self.contract.unloadings,
+        )
+
+    def _on_loading_point_changed(self, _index: int) -> None:
+        """Смена места погрузки: адрес, дата, время и терминал — из точки."""
+        loading = self._loading_point()
+        record = self._point_record(loading, "loading")
+        self.loading_address_label.setText(str(loading.get("address", "—")))
+        if loading.get("date"):
+            self.loading_date.setText(str(loading.get("date")))
+        if record.get("timezone"):
+            self.loading_timezone.setText(str(record.get("timezone")))
+
+    def _on_unloading_point_changed(self, _index: int) -> None:
+        """Смена места выгрузки: грузополучатель из записи справочника."""
+        unloading = self._unloading_point()
+        record = self._point_record(unloading, "unloading")
+        self.consignee_name.setText(
+            str(record.get("salon_name", "") or unloading.get("name", ""))
+        )
+        self.consignee_inn.setText(str(record.get("salon_inn", "")))
+        self.consignee_kpp.setText(str(record.get("salon_kpp", "")))
+        self.consignee_phone.setText(str(record.get("salon_phone", "")))
 
     def _on_find_salon_inn(self) -> None:
         """
@@ -1218,7 +1304,15 @@ class EtrnDialog(QDialog):
 
     def _build_loading_block(self) -> None:
         form = self._group("Погрузка")
-        loading = (self.contract.loadings or [{}])[0]
+        self.loading_combo = QComboBox()
+        self._fill_points_combo(self.loading_combo, self.contract.loadings, "Погрузка")
+        self.loading_combo.currentIndexChanged.connect(self._on_loading_point_changed)
+        # Выбор нужен только когда мест погрузки несколько; в Т1 блок
+        # `СвПогруз` один, поэтому выбирается основное место.
+        self.loading_combo.setVisible(len(self.contract.loadings or []) > 1)
+        form.addRow("Место погрузки:", self.loading_combo)
+
+        loading = self._loading_point()
         record = self._point_record(loading, "loading")
 
         self.loading_address_label = QLabel(str(loading.get("address", "—")))
@@ -1632,6 +1726,9 @@ class EtrnDialog(QDialog):
             # Телефоны сторон: в Т1 они обязательны, а в карточках их
             # часто нет — введённое в окне главнее карточки.
             "customer_phone": self.customer_phone.text().strip(),
+            # Точки маршрута: в Т1 по одному месту погрузки и выгрузки.
+            "loading_index": int(self.loading_combo.currentData() or 0),
+            "unloading_index": int(self.unloading_combo.currentData() or 0),
             "carrier_phone": self.carrier_phone.text().strip(),
             "consignee_name": self.consignee_name.text().strip(),
             "consignee_inn": self.consignee_inn.text().strip(),
@@ -1864,6 +1961,15 @@ class EtrnDialog(QDialog):
         )
 
     def _on_generate(self) -> None:
+        """Кнопка «Сформировать XML»: один файл по выбранным точкам."""
+        self._generate_one()
+
+    def _generate_one(self, show_ready: bool = True) -> Optional[str]:
+        """
+        Собирает и записывает один XML.
+
+        :return: путь файла или None, если данные неполные / запись не удалась
+        """
         data = self.collect_data()
         problems = validate(data)
         if problems:
@@ -1872,7 +1978,7 @@ class EtrnDialog(QDialog):
                 "Файл не сформирован:\n\n" + "\n".join(problems)
                 + "\n\n" + self._problems_hint(problems),
             )
-            return
+            return None
 
         # ИдФайл собираем здесь же: имя файла на диске обязано с ним
         # совпадать (правило Schematron внутри схемы).
@@ -1885,7 +1991,7 @@ class EtrnDialog(QDialog):
             payload = build_xml(data, id_file=id_file)
         except EtrnDataError as exc:
             QMessageBox.warning(self, "Данные неполные", str(exc))
-            return
+            return None
 
         errors = validate_bytes(payload)
         if errors:
@@ -1893,7 +1999,7 @@ class EtrnDialog(QDialog):
                 self, "Ошибка формата",
                 "Файл не прошёл проверку по схеме:\n\n" + "\n".join(errors[:10]),
             )
-            return
+            return None
 
         if self.folder:
             # Окно открыли сразу после договора — файл должен лежать рядом
@@ -1905,7 +2011,7 @@ class EtrnDialog(QDialog):
             )
 
         write_path = long_path(path)
-        if os.path.exists(write_path):
+        if os.path.exists(write_path) and show_ready:
             reply = QMessageBox.question(
                 self, "Файл уже есть",
                 f"Файл с таким именем уже существует:\n{os.path.basename(path)}\n\n"
@@ -1913,7 +2019,7 @@ class EtrnDialog(QDialog):
                 QMessageBox.Yes | QMessageBox.No, QMessageBox.No,
             )
             if reply != QMessageBox.Yes:
-                return
+                return None
 
         try:
             with open(write_path, "wb") as handle:
@@ -1924,13 +2030,13 @@ class EtrnDialog(QDialog):
                 f"Файл не записан: {type(exc).__name__}.\n"
                 "Проверьте, не открыт ли он в другой программе.",
             )
-            return
+            return None
 
         self.last_path = path
-        # Один рейс — один файл: прежние XML-накладные этого рейса убираем.
-        # Имя файла содержит случайный GUID участника, поэтому повторное
-        # «Сформировать XML» плодило копии в папке (баг 07.12.2026).
-        self._remove_previous_files(path)
+        # Один рейс — один файл: прежние XML-накладные этого рейса убираем
+        # ПОСЛЕ записи всех нужных файлов (см. `_on_generate_all`).
+        if show_ready:
+            self._remove_previous_files(path)
         # Габариты и массу запоминаем по VIN: в следующем рейсе та же машина
         # подставится уже заполненной. Ошибка памяти файл не отменяет.
         try:
@@ -1950,7 +2056,65 @@ class EtrnDialog(QDialog):
             except Exception as exc:  # noqa: BLE001
                 logger.warning("Профиль не сохранён: %s", type(exc).__name__)
         logger.info("Сформирован XML ЭТрН (%s байт)", len(payload))
-        self._show_file_ready(path)
+        if show_ready:
+            self._show_file_ready(path)
+        return path
+
+    def _on_generate_all(self) -> None:
+        """
+        Формирует по файлу на КАЖДОЕ место выгрузки.
+
+        В Т1 грузополучатель один, поэтому перевозка в четыре салона — это
+        четыре накладные. Груз каждой берётся из машин, привязанных к своей
+        выгрузке (если привязки нет — все машины).
+        """
+        points = self.contract.unloadings or []
+        if len(points) < 2:
+            QMessageBox.information(
+                self, "По всем выгрузкам",
+                "В заявке одно место выгрузки — достаточно «Сформировать XML».",
+            )
+            return
+
+        self.setCursor(Qt.WaitCursor)
+        created: List[str] = []
+        try:
+            for number in range(1, len(points) + 1):
+                self.unloading_combo.setCurrentIndex(number - 1)
+                path = self._generate_one(show_ready=False)
+                if path:
+                    created.append(path)
+        finally:
+            self.unsetCursor()
+
+        if not created:
+            QMessageBox.warning(
+                self, "По всем выгрузкам",
+                "Не удалось сформировать ни одного файла: проверьте данные.",
+            )
+            return
+        # Прежние копии этого рейса удаляем, оставляя все новые файлы.
+        self._remove_previous_files(created[0], keep=created)
+        self.unloading_combo.setCurrentIndex(0)
+        self._show_files_created(created)
+
+    def _show_files_created(self, paths: List[str]) -> None:
+        """Итоговое окно для нескольких файлов: список и «Открыть папку»."""
+        folder = os.path.dirname(paths[0])
+        box = QMessageBox(self)
+        box.setWindowTitle("Файлы готовы")
+        box.setIcon(QMessageBox.Information)
+        box.setText(
+            f"Сформировано файлов: {len(paths)}\n\n"
+            + "\n".join(os.path.basename(path) for path in paths)
+            + f"\n\nПапка: {folder}\n\n"
+            "Загрузите каждый в кабинет Контур.ЭТрН вручную."
+        )
+        open_button = box.addButton("Открыть папку", QMessageBox.ActionRole)
+        box.addButton(QMessageBox.Ok)
+        box.exec_()
+        if box.clickedButton() is open_button:
+            self._open_folder(folder)
 
     @staticmethod
     def _problems_hint(problems: List[str]) -> str:
@@ -1978,19 +2142,22 @@ class EtrnDialog(QDialog):
             return ""
         return "Где исправить:\n" + "\n".join(f"• {hint}" for hint in hints)
 
-    def _remove_previous_files(self, keep_path: str) -> None:
+    def _remove_previous_files(self, keep_path: str,
+                               keep: Optional[List[str]] = None) -> None:
         """
-        Удаляет прежние XML-накладные этого рейса, кроме только что записанной.
+        Удаляет прежние XML-накладные этого рейса, кроме новых файлов.
 
         Имя файла — ``ON_TRNACLGROT_…_<GUID>.xml``, GUID генерируется заново,
         поэтому после нескольких формирований в папке оказывались три-четыре
-        файла и было непонятно, какой грузить в Контур. Теперь остаётся один
-        актуальный.
+        файла и было непонятно, какой грузить в Контур. Теперь остаются один
+        актуальный (или все файлы «по всем выгрузкам»).
         """
         folder = os.path.dirname(keep_path)
         if not folder or not os.path.isdir(folder):
             return
-        keep = os.path.abspath(keep_path)
+        keep_paths = {
+            os.path.abspath(path) for path in (keep or [])
+        } or {os.path.abspath(keep_path)}
         try:
             names = os.listdir(folder)
         except OSError as exc:
@@ -2002,7 +2169,7 @@ class EtrnDialog(QDialog):
             if not name.lower().endswith(".xml"):
                 continue
             candidate = os.path.abspath(os.path.join(folder, name))
-            if candidate == keep:
+            if candidate in keep_paths:
                 continue
             try:
                 os.remove(long_path(candidate))

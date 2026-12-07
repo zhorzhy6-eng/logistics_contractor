@@ -335,6 +335,89 @@ def test_customer_inn_and_name_from_window_override_card():
     assert data["customer"]["name"] == "ООО Новый заказчик"
 
 
+def test_second_unloading_point_becomes_consignee():
+    """
+    Выбранная выгрузка (в Т1 он один) становится грузополучателем.
+
+    Перевозка в несколько салонов — это несколько накладных, по одной на
+    каждого грузополучателя.
+    """
+    contract = make_contract()
+    contract.unloadings = [
+        {"address": "Первый адрес выгрузки", "name": "Салон 1"},
+        {"address": "Второй адрес выгрузки", "name": "Салон 2"},
+    ]
+    extra = dict(EXTRA)
+    extra["unloading_index"] = 2
+
+    data = build_title_data(
+        contract, VEHICLES, own_org=OWN_ORG,
+        role="expeditor", address_of=lookup, extra=extra,
+    )
+
+    assert "Второй адрес выгрузки" in str(data["consignee"]["address"])
+
+
+def test_cargo_filtered_by_unloading_point():
+    """В накладную выгрузки попадают только машины этой выгрузки."""
+    contract = make_contract()
+    contract.unloadings = [
+        {"address": "Первый адрес выгрузки", "address_id": 11},
+        {"address": "Второй адрес выгрузки", "address_id": 22},
+    ]
+    vehicles = [
+        dict(VEHICLES[0], unloading_index=1, unloading_address_id=11),
+        dict(VEHICLES[1], unloading_index=2, unloading_address_id=22),
+        {"vin": "EC3DLUFD2TC018299", "brand_model": "JETOUR X70",
+         "mass": "1900", "unloading_index": 1, "unloading_address_id": 11},
+    ]
+    extra = dict(EXTRA)
+    extra["unloading_index"] = 2
+
+    data = build_title_data(
+        contract, vehicles, own_org=OWN_ORG,
+        role="expeditor", address_of=lookup, extra=extra,
+    )
+
+    assert len(data["cargo"]["items"]) == 1
+
+
+def test_cargo_without_links_stays_everywhere():
+    """Машины без привязки к выгрузке входят в каждую накладную."""
+    contract = make_contract()
+    contract.unloadings = [
+        {"address": "Первый адрес выгрузки"},
+        {"address": "Второй адрес выгрузки"},
+    ]
+    extra = dict(EXTRA)
+    extra["unloading_index"] = 2
+
+    data = build_title_data(
+        contract, VEHICLES, own_org=OWN_ORG,
+        role="expeditor", address_of=lookup, extra=extra,
+    )
+
+    assert len(data["cargo"]["items"]) == len(VEHICLES)
+
+
+def test_second_loading_point_used():
+    """Выбранное место погрузки попадает в блок погрузки."""
+    contract = make_contract()
+    contract.loadings = [
+        {"address": "Первая погрузка", "date": "01.12.2026"},
+        {"address": "Вторая погрузка", "date": "02.12.2026"},
+    ]
+    extra = dict(EXTRA)
+    extra["loading_index"] = 2
+
+    data = build_title_data(
+        contract, VEHICLES, own_org=OWN_ORG,
+        role="expeditor", address_of=lookup, extra=extra,
+    )
+
+    assert data["loading"]["datetime"] == "02.12.2026"
+
+
 def test_customer_phone_taken_from_own_org_when_same():
     """Заказчик перевозки — наша организация: телефон берём из профиля."""
     contract = make_contract()

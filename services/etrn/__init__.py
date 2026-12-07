@@ -148,6 +148,53 @@ def _lookup(
         return {}
 
 
+def _point_index(value: Any, points: List[Dict[str, Any]]) -> int:
+    """
+    Индекс выбранной точки (0-based) по значению из окна.
+
+    В интерфейсе точки нумеруются с 1, ноль означает «первая». Выход за
+    границы не ломает сборку: берётся первая точка.
+    """
+    if not points:
+        return 0
+    try:
+        index = int(str(value).strip() or "0")
+    except (TypeError, ValueError):
+        return 0
+    if 1 <= index <= len(points):
+        return index - 1
+    return 0
+
+
+def _vehicles_for_point(
+    vehicles: List[Dict[str, Any]],
+    point: Dict[str, Any],
+    index: int,
+) -> List[Dict[str, Any]]:
+    """
+    Машины выбранной выгрузки.
+
+    У машины может быть указана своя точка выгрузки (``unloading_index``
+    с 1 или ``unloading_address_id``). Тогда в накладную этой выгрузки
+    попадают только её машины; машины без указания считаются «во всех».
+    Если фильтр не оставил ни одной машины — возвращаем все: пустой груз
+    не собрать, а оператор ждёт файл.
+    """
+    if not point or not vehicles:
+        return vehicles
+    point_id = _text(point.get("address_id"))
+    selected: List[Dict[str, Any]] = []
+    for vehicle in vehicles:
+        vehicle_index = vehicle.get("unloading_index") or 0
+        vehicle_id = _text(vehicle.get("unloading_address_id"))
+        if vehicle_index and index and int(vehicle_index) != index + 1:
+            continue
+        if vehicle_id and point_id and vehicle_id != point_id:
+            continue
+        selected.append(vehicle)
+    return selected or vehicles
+
+
 def _cargo_items(vehicles: List[Dict[str, Any]]) -> List[Dict[str, Any]]:
     """
     Перевозимые автомобили → позиции груза.
@@ -277,8 +324,11 @@ def build_title_data(
         carrier["phone"] = _text(extra.get("carrier_phone"))
     carrier["id"] = _text(extra.get("carrier_id"))
 
-    # Грузополучатель — салон из первой точки выгрузки.
-    unloading_point = unloadings[0] if unloadings else {}
+    # Грузополучатель — салон из выбранной точки выгрузки. В Т1 он один:
+    # на несколько салонов оформляются отдельные накладные (см. окно ЭТрН,
+    # кнопка «По всем выгрузкам»).
+    unloading_index = _point_index(extra.get("unloading_index"), unloadings)
+    unloading_point = unloadings[unloading_index] if unloadings else {}
     unloading_address = _text(unloading_point.get("address"))
     unloading_record = _lookup(address_of, unloading_address)
     consignee = {
@@ -308,9 +358,12 @@ def build_title_data(
     if not _text(trailer_source.get("plate_number")):
         trailer = {}
 
-    items = _cargo_items(vehicles)
+    items = _cargo_items(
+        _vehicles_for_point(vehicles, unloading_point, unloading_index)
+    )
 
-    loading_point = loadings[0] if loadings else {}
+    loading_index = _point_index(extra.get("loading_index"), loadings)
+    loading_point = loadings[loading_index] if loadings else {}
     loading_address = _text(loading_point.get("address"))
     loading_record = _lookup(address_of, loading_address)
     window_from, window_to = split_time_window(

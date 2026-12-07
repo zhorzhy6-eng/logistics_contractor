@@ -193,6 +193,10 @@ def quiet(monkeypatch):
         module.EtrnDialog, "_show_file_ready",
         lambda self, path: shown.append(("file", path)),
     )
+    monkeypatch.setattr(
+        module.EtrnDialog, "_show_files_created",
+        lambda self, paths: shown.append(("files", list(paths))),
+    )
     return shown
 
 
@@ -594,7 +598,7 @@ def test_dimensions_in_generated_xml(dialog, quiet):
 # Папка файла: рядом с договором и кнопка «Открыть папку»
 # ─────────────────────────────────────────────────────────────
 
-def _make_window(monkeypatch, qt_app, tmp_path, **kwargs):
+def _make_window(monkeypatch, qt_app, tmp_path, contract=None, **kwargs):
     from ui import etrn_dialog as module
 
     monkeypatch.setattr(module, "load_profile", lambda: dict(PROFILE))
@@ -609,7 +613,7 @@ def _make_window(monkeypatch, qt_app, tmp_path, **kwargs):
     monkeypatch.setattr(module, "get_spec", lambda kind, model: {})
     monkeypatch.setattr(module, "save_spec", lambda *a, **k: True)
     return module.EtrnDialog(
-        make_contract(), VEHICLES, address_of=lookup,
+        contract or make_contract(), VEHICLES, address_of=lookup,
         output_dir=str(tmp_path), **kwargs,
     )
 
@@ -1743,3 +1747,75 @@ def test_profile_requires_name_and_inn(qt_app, quiet):
         assert quiet                     # предупреждение, окно не закрылось
     finally:
         dialog.deleteLater()
+
+
+# ─────────────────────────────────────────────────────────────
+# Несколько мест погрузки/выгрузки (Т1: по одному на накладную)
+# ─────────────────────────────────────────────────────────────
+
+def _two_unloadings():
+    """Заявка с двумя местами выгрузки (два разных салона)."""
+    contract = make_contract()
+    # Адреса с «Уфа»: справочник-заглушка `lookup` возвращает для них
+    # запись салона с ИНН и телефоном, и обе накладные проходят проверку.
+    contract.unloadings = [
+        {"address": "Уфа, первый адрес выгрузки", "name": "Салон 1"},
+        {"address": "Уфа, второй адрес выгрузки", "name": "Салон 2"},
+    ]
+    return contract
+
+
+def test_unloading_combo_visible_for_two_points(monkeypatch, qt_app, tmp_path):
+    window = _make_window(monkeypatch, qt_app, tmp_path, contract=_two_unloadings())
+    try:
+        assert window.unloading_combo.count() == 2
+        assert window.unloading_combo.isVisibleTo(window)
+        assert window.btn_generate_all.isVisibleTo(window)
+    finally:
+        window.deleteLater()
+
+
+def test_unloading_combo_hidden_for_single_point(monkeypatch, qt_app, tmp_path):
+    window = _make_window(monkeypatch, qt_app, tmp_path)
+    try:
+        assert window.unloading_combo.count() == 1
+        assert not window.unloading_combo.isVisibleTo(window)
+        assert not window.btn_generate_all.isVisibleTo(window)
+    finally:
+        window.deleteLater()
+
+
+def test_switch_unloading_updates_consignee(monkeypatch, qt_app, tmp_path):
+    window = _make_window(monkeypatch, qt_app, tmp_path, contract=_two_unloadings())
+    try:
+        window.unloading_combo.setCurrentIndex(1)
+        assert "Автосалон" in window.consignee_name.text()
+        assert window.collect_extra()["unloading_index"] == 2
+    finally:
+        window.deleteLater()
+
+
+def test_generate_all_writes_file_per_unloading(monkeypatch, qt_app, tmp_path, quiet):
+    folder = tmp_path / "рейс"
+    folder.mkdir()
+    window = _make_window(
+        monkeypatch, qt_app, tmp_path,
+        contract=_two_unloadings(), folder=str(folder),
+    )
+    try:
+        window._on_generate_all()
+
+        files = [item for item in quiet if item[0] == "files"]
+        assert files, "итоговое окно не показано"
+        paths = files[0][1]
+        assert len(paths) == 2
+        from ui.etrn_dialog import long_path
+
+        assert all(os.path.exists(long_path(path)) for path in paths)
+        remaining = [
+            name for name in os.listdir(folder)
+            if name.upper().startswith("ON_TRNACLGROT")
+        ]
+        assert len(remaining) == 2
+    finally:
+        window.deleteLater()
