@@ -15,6 +15,7 @@ from services.etrn.salon_lookup import (
     find_salon,
     normalize_company_name,
     pick_salon,
+    salon_candidates,
 )
 
 AVTO_5 = {
@@ -191,3 +192,56 @@ def test_find_salon_not_found_returns_none():
     client = FakeClient([])
 
     assert find_salon("Неизвестный салон", client=client) is None
+
+
+# ─────────────────────────────────────────────────────────────
+# Кандидаты для выбора оператором
+# ─────────────────────────────────────────────────────────────
+
+class FakePartiesClient:
+    """DaData-подсказка в том виде, в каком она реально приходит."""
+
+    def __init__(self, candidates):
+        self.candidates = candidates
+        self.calls = []
+
+    def suggest_parties(self, text, count=5):
+        self.calls.append((text, count))
+        return self.candidates
+
+
+def test_candidates_parse_flat_format():
+    """
+    DaData отдаёт ПЛОСКИЕ поля, а не вложенный data.
+
+    На этом формате список кандидатов был пуст, и окно писало «не нашёл»
+    даже когда организации есть (баг 07.12.2026).
+    """
+    client = FakePartiesClient([dict(AVTO_5)])
+
+    found = salon_candidates("ООО АВТО-5", "Йошкар-Ола", client=client)
+
+    assert len(found) == 1
+    assert found[0]["inn"] == "1215104114"
+    assert found[0]["city"] == "Йошкар-Ола"
+    assert found[0]["city_matches"] is True
+
+
+def test_candidates_mark_other_city():
+    client = FakePartiesClient([dict(AVTO_5_OTHER_CITY)])
+
+    found = salon_candidates("ООО АВТО-5", "Йошкар-Ола", client=client)
+
+    assert found[0]["city_matches"] is False
+
+
+def test_candidates_sorted_by_city_match():
+    client = FakePartiesClient([dict(AVTO_5_OTHER_CITY), dict(AVTO_5)])
+
+    found = salon_candidates("ООО АВТО-5", "Йошкар-Ола", client=client)
+
+    assert found[0]["inn"] == "1215104114"
+
+
+def test_candidates_empty_name():
+    assert salon_candidates("", "Уфа", client=FakePartiesClient([])) == []

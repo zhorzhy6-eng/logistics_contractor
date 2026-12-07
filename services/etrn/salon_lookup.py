@@ -74,6 +74,19 @@ def normalize_company_name(value: Any) -> str:
     return text
 
 
+#: Город в юридическом адресе: «г Ижевск», «г. Москва», «город Казань».
+_CITY_IN_ADDRESS = re.compile(
+    r"(?:^|[,\s])(?:г\.?|город)\s*([А-ЯЁа-яё][А-ЯЁа-яё\-\s]*?)(?:,|$)",
+    re.UNICODE,
+)
+
+
+def _address_city(address: str) -> str:
+    """Город из юридического адреса: «г Ижевск, ул ...» → «Ижевск»."""
+    match = _CITY_IN_ADDRESS.search(str(address or ""))
+    return match.group(1).strip() if match else ""
+
+
 def _city_matches(candidate: Dict[str, Any], city: str) -> bool:
     """Совпадает ли город кандидата с городом точки выгрузки."""
     city_key = normalize_company_name(city)
@@ -179,4 +192,61 @@ def find_salon(
     return found
 
 
-__all__ = ["find_salon", "normalize_company_name", "pick_salon"]
+def salon_candidates(
+    name: str,
+    city: str = "",
+    *,
+    client: Any = None,
+    count: int = 5,
+) -> List[Dict[str, Any]]:
+    """
+    Кандидаты DaData для выбора оператором: ИНН, КПП, название, город.
+
+    Зачем отдельно от `find_salon`: точного совпадения может не быть, но
+    среди кандидатов бывает нужный салон (или переименованный). Тогда
+    оператор выбирает сам, а программа не подставляет чужой ИНН молча.
+    Сначала идут совпавшие по городу.
+
+    :return: список словарей; пустой — если API не ответил или ничего нет
+    """
+    text = str(name or "").strip()
+    if not text:
+        return []
+    if client is None:
+        from infrastructure.api.dadata import DadataClient
+
+        client = DadataClient()
+    try:
+        raw = client.suggest_parties(text, count=count)
+    except Exception as exc:  # noqa: BLE001 — сеть и ключ
+        logger.warning("DaData: кандидаты не получены (%s)", type(exc).__name__)
+        return []
+    result: List[Dict[str, Any]] = []
+    for candidate in raw or []:
+        if not isinstance(candidate, dict):
+            continue
+        # DaData возвращает плоские поля (short_name, inn, legal_address);
+        # вложенный вариант оставлен на случай смены формата API.
+        data = candidate.get("data")
+        if not isinstance(data, dict):
+            data = candidate
+        inn = str(data.get("inn") or "").strip()
+        if not inn:
+            continue
+        address = str(data.get("legal_address") or "").strip()
+        result.append({
+            "name": (str(data.get("short_name") or data.get("full_name")
+                          or candidate.get("value") or "").strip()),
+            "inn": inn,
+            "kpp": str(data.get("kpp") or "").strip(),
+            "city": _address_city(address),
+            "address": address,
+            "city_matches": _city_matches(candidate, city) if city else False,
+        })
+    result.sort(key=lambda item: not item["city_matches"])
+    return result
+
+
+__all__ = [
+    "find_salon", "normalize_company_name", "pick_salon", "salon_candidates",
+]

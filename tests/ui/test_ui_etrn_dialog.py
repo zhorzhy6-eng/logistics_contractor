@@ -1256,6 +1256,62 @@ def test_salon_inn_autofill_silent_when_not_found(dialog, quiet, monkeypatch):
     assert not quiet, "при открытии диалогов быть не должно"
 
 
+def test_salon_inn_pick_from_candidates(dialog, quiet, monkeypatch):
+    """
+    Точного совпадения нет — окно предлагает кандидатов и ставит ИНН.
+
+    DaData по «Капитан» в Ижевске не находит ничего, а без города нашёл бы
+    московскую фирму: подставлять её молча нельзя (жалоба 07.12.2026).
+    """
+    from PyQt5.QtWidgets import QInputDialog
+
+    from services.etrn import salon_lookup
+
+    monkeypatch.setattr(salon_lookup, "find_salon",
+                        lambda name, city="": None)
+    monkeypatch.setattr(
+        salon_lookup, "salon_candidates",
+        lambda name, city="", **kwargs: [
+            {"name": 'ООО "КАПИТАН"', "inn": "9722031815", "kpp": "781401001",
+             "city": "Санкт-Петербург", "city_matches": False},
+        ],
+    )
+    monkeypatch.setattr(
+        QInputDialog, "getItem",
+        staticmethod(lambda *args, **kwargs: (args[3][0], True)),
+    )
+    dialog.consignee_inn.setText("")
+
+    dialog._on_find_salon_inn()
+
+    assert dialog.consignee_inn.text() == "9722031815"
+
+
+def test_salon_inn_cancelled_keeps_empty(dialog, quiet, monkeypatch):
+    from PyQt5.QtWidgets import QInputDialog
+
+    from services.etrn import salon_lookup
+
+    monkeypatch.setattr(salon_lookup, "find_salon",
+                        lambda name, city="": None)
+    monkeypatch.setattr(
+        salon_lookup, "salon_candidates",
+        lambda name, city="", **kwargs: [
+            {"name": 'ООО "КАПИТАН"', "inn": "9722031815", "kpp": "",
+             "city": "", "city_matches": False},
+        ],
+    )
+    monkeypatch.setattr(
+        QInputDialog, "getItem",
+        staticmethod(lambda *args, **kwargs: ("", False)),
+    )
+    dialog.consignee_inn.setText("")
+
+    dialog._on_find_salon_inn()
+
+    assert dialog.consignee_inn.text() == ""
+
+
 def test_save_salon_writes_to_directory(dialog, quiet, monkeypatch):
     from db.crud import addresses as addresses_module
 

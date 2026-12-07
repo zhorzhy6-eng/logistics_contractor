@@ -724,7 +724,7 @@ class EtrnDialog(QDialog):
         ))
         box_form.addRow("Наименование *:", name)
 
-        inn = QLineEdit(str(record.get("salon_inn", "")))
+        inn = QLineEdit(str(record.get("salon_inn") or ""))
         inn_row = QHBoxLayout()
         inn_row.setContentsMargins(0, 0, 0, 0)
         inn_row.addWidget(inn)
@@ -736,10 +736,10 @@ class EtrnDialog(QDialog):
         inn_widget.setLayout(inn_row)
         box_form.addRow("ИНН *:", inn_widget)
 
-        kpp = QLineEdit(str(record.get("salon_kpp", "")))
+        kpp = QLineEdit(str(record.get("salon_kpp") or ""))
         box_form.addRow("КПП:", kpp)
 
-        phone = QLineEdit(str(record.get("salon_phone", "")))
+        phone = QLineEdit(str(record.get("salon_phone") or ""))
         phone_row = QHBoxLayout()
         phone_row.setContentsMargins(0, 0, 0, 0)
         phone_row.addWidget(phone)
@@ -974,12 +974,11 @@ class EtrnDialog(QDialog):
             self.unsetCursor()
 
         if not found:
-            QMessageBox.information(
-                self, "ИНН салона",
-                "DaData не нашёл однозначного совпадения. "
-                "Проверьте название или введите ИНН вручную.",
-            )
-            return
+            # Точного совпадения нет: показываем кандидатов, чтобы оператор
+            # выбрал сам. Молча подставлять чужой ИНН нельзя.
+            found = self._pick_salon_candidate(name, city)
+            if not found:
+                return
         row["inn"].setText(found["inn"])
         if found.get("kpp") and not row["kpp"].text().strip():
             row["kpp"].setText(found["kpp"])
@@ -989,6 +988,47 @@ class EtrnDialog(QDialog):
             f"Найден ИНН {found['inn']}. Проверьте название и сохраните "
             "салон в справочник.",
         )
+
+    def _pick_salon_candidate(self, name: str, city: str
+                              ) -> Optional[Dict[str, Any]]:
+        """
+        Показывает кандидатов DaData и возвращает выбранного.
+
+        Город указывается в строке списка: «ООО "Капитан" — Ижевск» или
+        «ООО "Капитан" — Москва», чтобы оператор не взял чужую фирму.
+        """
+        from PyQt5.QtWidgets import QInputDialog
+
+        from services.etrn.salon_lookup import salon_candidates
+
+        self.setCursor(Qt.WaitCursor)
+        try:
+            candidates = salon_candidates(name, city)
+        finally:
+            self.unsetCursor()
+        if not candidates:
+            QMessageBox.information(
+                self, "ИНН салона",
+                "DaData не нашёл ни одной организации с таким названием. "
+                "Проверьте написание или введите ИНН вручную.",
+            )
+            return None
+        labels = []
+        for item in candidates:
+            parts = [f'{item["inn"]} — {item["name"]}']
+            if item.get("city"):
+                parts.append(item["city"])
+            if not item.get("city_matches") and city:
+                parts.append("другой город")
+            labels.append(" — ".join(parts))
+        choice, ok = QInputDialog.getItem(
+            self, "ИНН салона",
+            f"Точного совпадения нет. Кандидаты по названию «{name}»:",
+            labels, 0, False,
+        )
+        if not ok or not choice:
+            return None
+        return candidates[labels.index(choice)]
 
     def _on_find_salon_phone(self) -> None:
         """
