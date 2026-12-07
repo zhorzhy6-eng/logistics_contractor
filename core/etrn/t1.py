@@ -196,6 +196,14 @@ def _party_problems(party: Dict[str, Any], label: str) -> List[str]:
             problems.append(f"{label}: код региона должен быть двузначным (77, 02, 50…)")
     if not text(party.get("phone")):
         problems.append(f"{label}: не заполнен телефон (в Т1 он обязателен)")
+    ogrn = digits(party.get("ogrn"))
+    if ogrn:
+        expected = 15 if len(inn) == 12 else 13
+        if len(ogrn) != expected:
+            problems.append(
+                f"{label}: ОГРН{'ИП' if expected == 15 else ''} должен быть "
+                f"{expected} цифр (сейчас {len(ogrn)})"
+            )
     return problems
 
 
@@ -251,7 +259,12 @@ def validate(data: Dict[str, Any]) -> List[str]:
                 f"(сейчас {len(inn)})"
             )
 
-    problems.extend(_fio_problems(data.get("driver") or {}, "водитель"))
+    driver = data.get("driver") or {}
+    problems.extend(_fio_problems(driver, "водитель"))
+    # Схема СвВодит: сначала Тлф (обязателен), затем ФИО. Без телефона
+    # ФИО оказывается не на своём месте и файл не проходит XSD.
+    if not text(driver.get("phone")):
+        problems.append("водитель: не заполнен телефон (в Т1 он обязателен)")
 
     vehicle = data.get("vehicle") or {}
     if not text(vehicle.get("plate")):
