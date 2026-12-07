@@ -382,8 +382,13 @@ def test_cargo_filtered_by_unloading_point():
     assert len(data["cargo"]["items"]) == 1
 
 
-def test_cargo_without_links_stays_everywhere():
-    """Машины без привязки к выгрузке входят в каждую накладную."""
+def test_cargo_without_links_not_included_when_several_points():
+    """
+    Машина без указанной выгрузки не входит НИ В ОДНУ накладную.
+
+    Иначе при четырёх салонах она попадает во все четыре: в первой
+    накладной оказались все 12 машин (дефект 07.12.2026).
+    """
     contract = make_contract()
     contract.unloadings = [
         {"address": "Первый адрес выгрузки"},
@@ -397,7 +402,7 @@ def test_cargo_without_links_stays_everywhere():
         role="expeditor", address_of=lookup, extra=extra,
     )
 
-    assert len(data["cargo"]["items"]) == len(VEHICLES)
+    assert data["cargo"]["items"] == []
 
 
 def test_second_loading_point_used():
@@ -611,3 +616,42 @@ def test_lookup_errors_do_not_break_build():
     # Адрес остался строкой, сборка не упала.
     assert data["consignee"]["address"]["text"]
     assert "postal_code" not in data["consignee"]["address"]
+
+
+def test_four_salons_split_cargo_without_duplicates():
+    """
+    Четыре салона, 12 машин: каждая машина ровно в одной накладной.
+
+    Проверка на реальном дефекте 07.12.2026: в первой накладной было
+    12 машин, в остальных — по 2–3, суммарно 19 вместо 12.
+    """
+    contract = make_contract()
+    contract.unloadings = [
+        {"address": f"Адрес выгрузки {number}", "name": f"Салон {number}"}
+        for number in range(1, 5)
+    ]
+    distribution = (5, 2, 2, 3)
+    vehicles = []
+    for number, count in enumerate(distribution, start=1):
+        for item in range(count):
+            vehicles.append({
+                "vin": f"VIN{number}{item}",
+                "brand_model": "Тестовая модель",
+                "mass": "1800",
+                "unloading_index": number,
+            })
+
+    seen = []
+    for number in range(1, 5):
+        extra = dict(EXTRA)
+        extra["unloading_index"] = number
+        data = build_title_data(
+            contract, vehicles, own_org=OWN_ORG,
+            role="expeditor", address_of=lookup, extra=extra,
+        )
+        items = data["cargo"]["items"]
+        assert len(items) == distribution[number - 1]
+        seen.extend(item["name"] for item in items)
+
+    assert len(seen) == 12
+    assert len(set(seen)) == 12, "машина попала в две накладные"

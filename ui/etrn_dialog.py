@@ -108,6 +108,10 @@ DEFAULT_TRAILER_VOLUME = "110"
 CARGO_COLUMNS = (
     "VIN", "Марка / модель", "Масса, кг",
     "Длина, м", "Ширина, м", "Высота, м", "Объём, м³",
+    # Куда едет машина: при нескольких салонах у каждой накладной свой
+    # груз, и распределение задаётся здесь (иначе машина попадала во все
+    # накладные сразу — дефект 07.12.2026).
+    "Выгрузка",
 )
 
 #: Номер колонки таблицы груза по полю.
@@ -119,6 +123,7 @@ CARGO_FIELD_COLUMNS = {
     "width": 4,
     "height": 5,
     "volume": 6,
+    "unloading": 7,
 }
 
 #: Поле формы → колонка справочника моделей.
@@ -910,8 +915,18 @@ class EtrnDialog(QDialog):
             "address_id": current.get("address_id"),
         }
         self.manual_unloadings.append(point)
-        self._add_unloading_row(point, len(self.unloading_rows) + 1)
+        row = self._add_unloading_row(point, len(self.unloading_rows) + 1)
+        # Реквизиты, уже введённые в окне, копируем в новый блок: чаще всего
+        # салон тот же по форме, а ИНН оператор поправит. Пустые поля
+        # остаются пустыми.
+        if len(self.unloading_rows) > 1:
+            previous = self.unloading_rows[-2]
+            for field in ("inn", "kpp", "phone"):
+                if not row[field].text().strip():
+                    row[field].setText(previous[field].text().strip())
         self.btn_generate_all.setEnabled(len(self.unloading_rows) > 1)
+        # Новый салон должен появиться в колонке «Выгрузка» таблицы груза.
+        self._refresh_cargo_unloading_combos()
 
     def _row_by_button(self, button) -> Dict[str, Any]:
         """Блок грузополучателя, которому принадлежит нажатая кнопка."""
@@ -1462,9 +1477,12 @@ class EtrnDialog(QDialog):
                     or spec.get(_SPEC_FIELDS[field]) or ""
                 )
             for field, column in CARGO_FIELD_COLUMNS.items():
+                if field == "unloading":
+                    continue
                 self.cargo_table.setItem(
                     row, column, QTableWidgetItem(values.get(field, ""))
                 )
+            self._set_cargo_unloading_combo(row, vehicle)
         form.addRow(self.cargo_table)
 
         self.btn_save_models = QPushButton(
@@ -1484,6 +1502,74 @@ class EtrnDialog(QDialog):
         )
         self.btn_suggest_specs.clicked.connect(self._on_suggest_specs)
         form.addRow("", self.btn_suggest_specs)
+
+    def _set_cargo_unloading_combo(self, row: int, vehicle: Dict[str, Any]) -> None:
+        """
+        Выбор места выгрузки для машины (колонка «Выгрузка»).
+
+        Список — все места выгрузки окна: точки заявки, выгрузки машин и
+        добавленные вручную. Значение хранится в самой машине
+        (`unloading_index`, 1 — первый салон).
+        """
+        combo = QComboBox()
+        combo.addItem("— не указано", 0)
+        for number, point in enumerate(self._all_unloadings(), start=1):
+            address = str(point.get("address") or "").strip()
+            name = str(point.get("salon_name") or point.get("name") or "").strip()
+            label = f"{number}. {name}" if name else f"{number}."
+            if address:
+                short = address if len(address) <= 45 else address[:42] + "…"
+                label += f" — {short}"
+            combo.addItem(label, number)
+        try:
+            current = int(vehicle.get("unloading_index") or 0)
+        except (TypeError, ValueError):
+            current = 0
+        index = combo.findData(current)
+        combo.setCurrentIndex(index if index >= 0 else 0)
+        combo.currentIndexChanged.connect(self._on_cargo_unloading_changed)
+        self.cargo_table.setCellWidget(row, CARGO_FIELD_COLUMNS["unloading"], combo)
+
+    def _refresh_cargo_unloading_combos(self) -> None:
+        """
+        Обновляет списки «Выгрузка» в таблице груза после добавления салона.
+
+        Без этого новая выгрузка не появляется в списке машин, и назначить
+        её невозможно (машина остаётся «не указано»).
+        """
+        if not hasattr(self, "cargo_table"):
+            return
+        for row in range(self.cargo_table.rowCount()):
+            combo = self.cargo_table.cellWidget(
+                row, CARGO_FIELD_COLUMNS["unloading"],
+            )
+            if not isinstance(combo, QComboBox):
+                continue
+            current = combo.currentData()
+            vehicle = self.vehicles[row] if row < len(self.vehicles) else {}
+            # Если выбранного в списке нет (значение 0 = «не указано»),
+            # берём то, что уже записано в машине: новый салон только
+            # добавился, а намерение оператора терять нельзя.
+            desired = current or int(vehicle.get("unloading_index") or 0)
+            self._set_cargo_unloading_combo(
+                row, dict(vehicle, unloading_index=desired),
+            )
+
+    def _on_cargo_unloading_changed(self, _index: int) -> None:
+        """Выбор салона в таблице груза: запоминаем в машине."""
+        for row in range(self.cargo_table.rowCount()):
+            combo = self.cargo_table.cellWidget(
+                row, CARGO_FIELD_COLUMNS["unloading"],
+            )
+            if combo is None or combo is not self.sender():
+                continue
+            try:
+                value = int(combo.currentData() or 0)
+            except (TypeError, ValueError):
+                value = 0
+            if 0 <= row < len(self.vehicles):
+                self.vehicles[row]["unloading_index"] = value
+            return
 
     def _model_spec(self, kind: str, model: Any) -> Dict[str, str]:
         """Запись справочника моделей или пустой словарь (окно не падает)."""
@@ -1941,6 +2027,14 @@ class EtrnDialog(QDialog):
                 item = self.cargo_table.item(row, column)
                 if item is not None:
                     copy[field] = item.text().strip()
+            combo = self.cargo_table.cellWidget(
+                row, CARGO_FIELD_COLUMNS["unloading"],
+            )
+            if isinstance(combo, QComboBox):
+                try:
+                    copy["unloading_index"] = int(combo.currentData() or 0)
+                except (TypeError, ValueError):
+                    copy["unloading_index"] = 0
             vehicles.append(copy)
         return vehicles
 
@@ -2354,6 +2448,31 @@ class EtrnDialog(QDialog):
             self._show_file_ready(path)
         return path
 
+    def _check_cargo_distribution(self) -> bool:
+        """
+        Проверяет, что у каждой машины указана выгрузка.
+
+        Иначе машина попадает во все накладные сразу — их сумма больше
+        числа машин (дефект 07.12.2026: 12 машин в первой накладной).
+        """
+        unassigned = []
+        for number, vehicle in enumerate(self._cargo_vehicles(), start=1):
+            if not vehicle.get("unloading_index"):
+                vin = str(vehicle.get("vin") or "").strip()
+                unassigned.append(vin or f"строка {number}")
+        if not unassigned:
+            return True
+        preview = ", ".join(unassigned[:5])
+        more = f" и ещё {len(unassigned) - 5}" if len(unassigned) > 5 else ""
+        QMessageBox.warning(
+            self, "Не распределён груз",
+            f"У {len(unassigned)} машин не указано место выгрузки: "
+            f"{preview}{more}.\n\n"
+            "В таблице «Груз» есть колонка «Выгрузка» — выберите салон для "
+            "каждой машины. Иначе машина попадёт во все накладные сразу.",
+        )
+        return False
+
     @staticmethod
     def next_document_number(number: str, offset: int) -> str:
         """
@@ -2388,6 +2507,8 @@ class EtrnDialog(QDialog):
                 self, "По всем салонам",
                 "В заявке один грузополучатель — достаточно «Сформировать XML».",
             )
+            return
+        if not self._check_cargo_distribution():
             return
 
         self.setCursor(Qt.WaitCursor)

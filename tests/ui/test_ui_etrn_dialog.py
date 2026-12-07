@@ -503,7 +503,8 @@ def test_suggest_specs_marks_draft(dialog, quiet, monkeypatch):
 def test_cargo_table_has_dimension_columns(dialog):
     from ui.etrn_dialog import CARGO_COLUMNS
 
-    assert len(CARGO_COLUMNS) == 7
+    assert len(CARGO_COLUMNS) == 8
+    assert CARGO_COLUMNS[-1] == "Выгрузка"
     headers = [dialog.cargo_table.horizontalHeaderItem(i).text()
                for i in range(dialog.cargo_table.columnCount())]
     assert "Длина, м" in headers and "Объём, м³" in headers
@@ -1826,6 +1827,15 @@ def _two_unloadings():
     return contract
 
 
+def _two_vehicles_for_two_salons():
+    """Две машины, каждой назначен свой салон (колонка «Выгрузка»)."""
+    return [
+        dict(VEHICLES[0], unloading_index=1),
+        {"vin": "EC3DLUFD2TC018298", "brand_model": "JETOUR X70",
+         "mass": "1800", "unloading_index": 2},
+    ]
+
+
 def test_unloading_blocks_visible_for_two_points(monkeypatch, qt_app, tmp_path):
     """Два места выгрузки — два блока полей сразу, без выпадающего списка."""
     window = _make_window(monkeypatch, qt_app, tmp_path, contract=_two_unloadings())
@@ -1869,7 +1879,8 @@ def test_generate_all_writes_file_per_unloading(monkeypatch, qt_app, tmp_path, q
     folder.mkdir()
     window = _make_window(
         monkeypatch, qt_app, tmp_path,
-        contract=_two_unloadings(), folder=str(folder),
+        contract=_two_unloadings(),
+        vehicles=_two_vehicles_for_two_salons(), folder=str(folder),
     )
     try:
         window._on_generate_all()
@@ -1945,12 +1956,23 @@ def test_generate_all_with_manual_salon(monkeypatch, qt_app, tmp_path, quiet):
         QInputDialog, "getText",
         staticmethod(lambda *args, **kwargs: ("Салон 2", True)),
     )
-    window = _make_window(monkeypatch, qt_app, tmp_path, folder=str(folder))
+    window = _make_window(
+        monkeypatch, qt_app, tmp_path, folder=str(folder),
+        vehicles=_two_vehicles_for_two_salons(),
+    )
     try:
         window.consignee_inn.setText("7701234567")
         window.consignee_phone.setText("+79001234567")
         window.consignee_kpp.setText("")
         window._on_add_unloading()
+        # Оператор назначает второй машине добавленный салон: в таблице
+        # «Груз» есть колонка «Выгрузка».
+        from ui.etrn_dialog import CARGO_FIELD_COLUMNS
+
+        second = window.cargo_table.cellWidget(
+            1, CARGO_FIELD_COLUMNS["unloading"],
+        )
+        second.setCurrentIndex(second.findData(2))
 
         window._on_generate_all()
 
@@ -2065,7 +2087,8 @@ def test_generate_all_uses_distinct_numbers(monkeypatch, qt_app, tmp_path, quiet
     folder.mkdir()
     window = _make_window(
         monkeypatch, qt_app, tmp_path,
-        contract=_two_unloadings(), folder=str(folder),
+        contract=_two_unloadings(),
+        vehicles=_two_vehicles_for_two_salons(), folder=str(folder),
     )
     try:
         window.number_edit.setText("07122026-42")
@@ -2148,7 +2171,8 @@ def test_generate_with_several_salons_offers_all(monkeypatch, qt_app, tmp_path, 
     folder.mkdir()
     window = _make_window(
         monkeypatch, qt_app, tmp_path,
-        contract=_two_unloadings(), folder=str(folder),
+        contract=_two_unloadings(),
+        vehicles=_two_vehicles_for_two_salons(), folder=str(folder),
     )
     created = []
     monkeypatch.setattr(
@@ -2194,5 +2218,20 @@ def test_file_summary_counts_cargo(monkeypatch, qt_app, tmp_path):
 
         assert "Ринг С" in summary
         assert "Машин:" in summary
+    finally:
+        window.deleteLater()
+
+
+def test_generate_all_blocked_without_distribution(monkeypatch, qt_app, tmp_path,
+                                                   quiet):
+    """Без указания выгрузки у машин «по всем салонам» не формируется."""
+    window = _make_window(
+        monkeypatch, qt_app, tmp_path, contract=_two_unloadings(),
+    )
+    try:
+        # Машины без выгрузки: по умолчанию в колонке «не указано».
+        window._on_generate_all()
+
+        assert quiet, "должно быть предупреждение о нераспределённом грузе"
     finally:
         window.deleteLater()

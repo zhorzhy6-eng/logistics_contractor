@@ -170,29 +170,37 @@ def _vehicles_for_point(
     vehicles: List[Dict[str, Any]],
     point: Dict[str, Any],
     index: int,
+    total_points: int = 1,
 ) -> List[Dict[str, Any]]:
     """
     Машины выбранной выгрузки.
 
-    У машины может быть указана своя точка выгрузки (``unloading_index``
-    с 1 или ``unloading_address_id``). Тогда в накладную этой выгрузки
-    попадают только её машины; машины без указания считаются «во всех».
-    Если фильтр не оставил ни одной машины — возвращаем все: пустой груз
-    не собрать, а оператор ждёт файл.
+    В накладную попадают ТОЛЬКО машины этой выгрузки. Машина без указания
+    выгрузки при нескольких салонах не идёт никуда: иначе она оказывается
+    во всех накладных сразу (дефект 07.12.2026: 12 машин в первой накладной
+    и по 2–3 в остальных). Когда салон один, все машины идут в него.
     """
     if not point or not vehicles:
+        return vehicles
+    if total_points <= 1:
         return vehicles
     point_id = _text(point.get("address_id"))
     selected: List[Dict[str, Any]] = []
     for vehicle in vehicles:
-        vehicle_index = vehicle.get("unloading_index") or 0
+        try:
+            vehicle_index = int(vehicle.get("unloading_index") or 0)
+        except (TypeError, ValueError):
+            vehicle_index = 0
         vehicle_id = _text(vehicle.get("unloading_address_id"))
-        if vehicle_index and index and int(vehicle_index) != index + 1:
+        if vehicle_index and vehicle_index != index + 1:
             continue
         if vehicle_id and point_id and vehicle_id != point_id:
             continue
+        if not vehicle_index and not vehicle_id:
+            # Выгрузка не указана — в мультисалонной накладной не участвует.
+            continue
         selected.append(vehicle)
-    return selected or vehicles
+    return selected
 
 
 def _cargo_items(vehicles: List[Dict[str, Any]]) -> List[Dict[str, Any]]:
@@ -372,7 +380,8 @@ def build_title_data(
         trailer = {}
 
     items = _cargo_items(
-        _vehicles_for_point(vehicles, unloading_point, unloading_index)
+        _vehicles_for_point(vehicles, unloading_point, unloading_index,
+                            total_points=len(unloadings))
     )
 
     loading_index = _point_index(extra.get("loading_index"), loadings)
