@@ -374,6 +374,9 @@ class EtrnDialog(QDialog):
         #: сразу после него. Тогда XML лежит рядом с договором, а не в
         #: подпапке, пересчитанной по данным.
         self.folder = folder or ""
+        #: Салоны, добавленные вручную: заявка может знать одну выгрузку,
+        #: а везти нужно в два-четыре салона (каждый со своим ИНН).
+        self.manual_unloadings: List[Dict[str, Any]] = []
         #: Справочник организаций — нужен только при добавлении своей
         #: организации (читается по кнопке, а не при открытии окна).
         self.organizations: List[Dict[str, Any]] = []
@@ -393,6 +396,15 @@ class EtrnDialog(QDialog):
 
         self._build_ui()
         self._fill_from_data()
+        # Диагностика: если заявка не отдала выгрузки, в логе видно, что
+        # окно работало без точек, — иначе причину «одна накладная вместо
+        # двух» искать негде (07.12.2026).
+        logger.info(
+            "Окно ЭТрН: погрузок %s, выгрузок %s, машин %s",
+            len(self.contract.loadings or []),
+            len(self._all_unloadings()),
+            len(self.vehicles or []),
+        )
 
     @staticmethod
     def _ensure_builtin_specs() -> None:
@@ -673,13 +685,27 @@ class EtrnDialog(QDialog):
         record = self._point_record(unloading, "unloading")
         self.unloading_combo = QComboBox()
         self._fill_points_combo(
-            self.unloading_combo, self.contract.unloadings, "Выгрузка"
+            self.unloading_combo, self._all_unloadings(), "Выгрузка"
         )
         self.unloading_combo.currentIndexChanged.connect(
             self._on_unloading_point_changed
         )
-        self.unloading_combo.setVisible(len(self.contract.unloadings or []) > 1)
-        form.addRow("Место выгрузки:", self.unloading_combo)
+        add_row = QHBoxLayout()
+        add_row.setContentsMargins(0, 0, 0, 0)
+        add_row.addWidget(self.unloading_combo)
+        self.btn_add_unloading = QPushButton("➕")
+        self.btn_add_unloading.setFixedWidth(34)
+        self.btn_add_unloading.setToolTip(
+            "Добавить ещё один салон (в Т1 на каждый салон — отдельный файл)"
+        )
+        self.btn_add_unloading.clicked.connect(self._on_add_unloading)
+        add_row.addWidget(self.btn_add_unloading)
+        add_widget = QWidget()
+        add_widget.setLayout(add_row)
+        form.addRow("Место выгрузки:", add_widget)
+        single = len(self._all_unloadings()) <= 1
+        self.unloading_combo.setVisible(not single)
+        self.btn_add_unloading.setVisible(True)
 
         self.consignee_name = QLineEdit(
             str(record.get("salon_name", "") or unloading.get("name", ""))
@@ -768,6 +794,12 @@ class EtrnDialog(QDialog):
             return points[number - 1]
         return points[0]
 
+    def _all_unloadings(self) -> List[Dict[str, Any]]:
+        """Все места выгрузки: точки заявки плюс добавленные вручную."""
+        points = [dict(point) for point in (self.contract.unloadings or [])]
+        points.extend(self.manual_unloadings)
+        return points
+
     def _loading_point(self) -> Dict[str, Any]:
         return self._point_by_combo(
             getattr(self, "loading_combo", QComboBox()), self.contract.loadings,
@@ -775,8 +807,49 @@ class EtrnDialog(QDialog):
 
     def _unloading_point(self) -> Dict[str, Any]:
         return self._point_by_combo(
-            getattr(self, "unloading_combo", QComboBox()), self.contract.unloadings,
+            getattr(self, "unloading_combo", QComboBox()), self._all_unloadings(),
         )
+
+    def _on_add_unloading(self) -> None:
+        """
+        Кнопка «➕»: добавить ещё один салон вручную.
+
+        В Т1 на каждый салон нужна отдельная накладная (у них разные ИНН),
+        а в заявке часто указана одна выгрузка. Добавленный салон получает
+        текущие ИНН, КПП и телефон из полей — их оператор уже ввёл или нашёл.
+        """
+        from PyQt5.QtWidgets import QInputDialog
+
+        name, ok = QInputDialog.getText(
+            self, "Ещё один салон",
+            "Наименование грузополучателя (салона):",
+            text=self.consignee_name.text().strip(),
+        )
+        if not ok or not name.strip():
+            return
+        current = self._unloading_point()
+        point = {
+            "name": name.strip(),
+            "address": str(current.get("address") or ""),
+            "address_id": current.get("address_id"),
+            "salon_name": name.strip(),
+            "salon_inn": self.consignee_inn.text().strip(),
+            "salon_kpp": self.consignee_kpp.text().strip(),
+            "salon_phone": self.consignee_phone.text().strip(),
+        }
+        self.manual_unloadings.append(point)
+        self._refill_unloading_combo(select_last=True)
+
+    def _refill_unloading_combo(self, select_last: bool = False) -> None:
+        """Перестраивает список мест выгрузки после добавления салона."""
+        points = self._all_unloadings()
+        self.unloading_combo.blockSignals(True)
+        self._fill_points_combo(self.unloading_combo, points, "Выгрузка")
+        if select_last:
+            self.unloading_combo.setCurrentIndex(len(points) - 1)
+        self.unloading_combo.blockSignals(False)
+        self.unloading_combo.setVisible(len(points) > 1)
+        self.btn_generate_all.setVisible(len(points) > 1)
 
     def _on_loading_point_changed(self, _index: int) -> None:
         """Смена места погрузки: адрес, дата, время и терминал — из точки."""
@@ -1729,6 +1802,9 @@ class EtrnDialog(QDialog):
             # Точки маршрута: в Т1 по одному месту погрузки и выгрузки.
             "loading_index": int(self.loading_combo.currentData() or 0),
             "unloading_index": int(self.unloading_combo.currentData() or 0),
+            # Салоны, добавленные вручную: в заявке может быть одна
+            # выгрузка, а накладных нужно по числу салонов.
+            "unloading_points": [dict(point) for point in self.manual_unloadings],
             "carrier_phone": self.carrier_phone.text().strip(),
             "consignee_name": self.consignee_name.text().strip(),
             "consignee_inn": self.consignee_inn.text().strip(),
@@ -2068,7 +2144,7 @@ class EtrnDialog(QDialog):
         четыре накладные. Груз каждой берётся из машин, привязанных к своей
         выгрузке (если привязки нет — все машины).
         """
-        points = self.contract.unloadings or []
+        points = self._all_unloadings()
         if len(points) < 2:
             QMessageBox.information(
                 self, "По всем выгрузкам",

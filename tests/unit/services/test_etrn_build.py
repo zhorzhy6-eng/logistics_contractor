@@ -418,6 +418,30 @@ def test_second_loading_point_used():
     assert data["loading"]["datetime"] == "02.12.2026"
 
 
+def test_manual_unloading_points_extend_route():
+    """
+    Салоны, добавленные в окне вручную, становятся местами выгрузки.
+
+    В Т1 один грузополучатель, а везти нужно в два-четыре салона — второй
+    салон оператор вводит в окне, заявка о нём не знает.
+    """
+    contract = make_contract()
+    extra = dict(EXTRA)
+    extra["unloading_points"] = [
+        {"name": "Салон 2", "salon_name": "Салон 2", "address": "Уфа, адрес 2",
+         "salon_inn": "0276971419", "salon_phone": "+79001234567"},
+    ]
+    extra["unloading_index"] = 2
+
+    data = build_title_data(
+        contract, VEHICLES, own_org=OWN_ORG,
+        role="expeditor", address_of=lookup, extra=extra,
+    )
+
+    assert data["consignee"]["name"] == "Салон 2"
+    assert data["consignee"]["inn"] == "0276971419"
+
+
 def test_customer_phone_taken_from_own_org_when_same():
     """Заказчик перевозки — наша организация: телефон берём из профиля."""
     contract = make_contract()

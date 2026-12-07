@@ -289,6 +289,12 @@ def build_title_data(
     header = contract.contract or {}
     loadings = contract.loadings or []
     unloadings = contract.unloadings or []
+    # Салоны, добавленные вручную в окне ЭТрН: заявка может знать только
+    # одну выгрузку, а везти нужно в два-четыре салона.
+    manual_points = [dict(point) for point in (extra.get("unloading_points") or [])
+                     if isinstance(point, dict)]
+    if manual_points:
+        unloadings = list(unloadings) + manual_points
 
     sender = party_from(own_org, address_of)
     sender["id"] = _text(own_org.get("participant_id"))
@@ -331,15 +337,21 @@ def build_title_data(
     unloading_point = unloadings[unloading_index] if unloadings else {}
     unloading_address = _text(unloading_point.get("address"))
     unloading_record = _lookup(address_of, unloading_address)
+    # Данные салона: сначала то, что вписал оператор в окне, затем салон
+    # самой точки (в ручном салоне он там), затем запись справочника.
     consignee = {
-        "name": _text(extra.get("consignee_name"))
-        or _text(unloading_record.get("salon_name")),
-        "inn": _text(extra.get("consignee_inn"))
-        or _text(unloading_record.get("salon_inn")),
-        "kpp": _text(extra.get("consignee_kpp"))
-        or _text(unloading_record.get("salon_kpp")),
-        "phone": _text(extra.get("consignee_phone"))
-        or _text(unloading_record.get("salon_phone")),
+        "name": (_text(extra.get("consignee_name"))
+                 or _text(unloading_point.get("salon_name"))
+                 or _text(unloading_record.get("salon_name"))),
+        "inn": (_text(extra.get("consignee_inn"))
+                or _text(unloading_point.get("salon_inn"))
+                or _text(unloading_record.get("salon_inn"))),
+        "kpp": (_text(extra.get("consignee_kpp"))
+                or _text(unloading_point.get("salon_kpp"))
+                or _text(unloading_record.get("salon_kpp"))),
+        "phone": (_text(extra.get("consignee_phone"))
+                  or _text(unloading_point.get("salon_phone"))
+                  or _text(unloading_record.get("salon_phone"))),
         "address": address_from(unloading_address, unloading_record),
     }
 

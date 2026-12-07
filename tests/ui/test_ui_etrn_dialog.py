@@ -1819,3 +1819,75 @@ def test_generate_all_writes_file_per_unloading(monkeypatch, qt_app, tmp_path, q
         assert len(remaining) == 2
     finally:
         window.deleteLater()
+
+
+# ─────────────────────────────────────────────────────────────
+# Салоны, добавленные вручную (в заявке одна выгрузка, а салонов два)
+# ─────────────────────────────────────────────────────────────
+
+def test_add_unloading_creates_second_point(monkeypatch, qt_app, tmp_path):
+    from PyQt5.QtWidgets import QInputDialog
+
+    monkeypatch.setattr(
+        QInputDialog, "getText",
+        staticmethod(lambda *args, **kwargs: ("Салон 2", True)),
+    )
+    window = _make_window(monkeypatch, qt_app, tmp_path)
+    try:
+        window.consignee_inn.setText("7701234567")
+        window.consignee_phone.setText("+79001234567")
+
+        window._on_add_unloading()
+
+        assert len(window._all_unloadings()) == 2
+        assert window.unloading_combo.count() == 2
+        assert window.unloading_combo.isVisibleTo(window)
+        assert window.btn_generate_all.isVisibleTo(window)
+        added = window.collect_extra()["unloading_points"]
+        assert added[0]["salon_name"] == "Салон 2"
+        assert added[0]["salon_inn"] == "7701234567"
+    finally:
+        window.deleteLater()
+
+
+def test_add_unloading_cancelled_keeps_one(monkeypatch, qt_app, tmp_path):
+    from PyQt5.QtWidgets import QInputDialog
+
+    monkeypatch.setattr(
+        QInputDialog, "getText",
+        staticmethod(lambda *args, **kwargs: ("", False)),
+    )
+    window = _make_window(monkeypatch, qt_app, tmp_path)
+    try:
+        window._on_add_unloading()
+
+        assert len(window._all_unloadings()) == 1
+        assert not window.unloading_combo.isVisibleTo(window)
+    finally:
+        window.deleteLater()
+
+
+def test_generate_all_with_manual_salon(monkeypatch, qt_app, tmp_path, quiet):
+    """Одна выгрузка в заявке + салон, добавленный кнопкой → два файла."""
+    from PyQt5.QtWidgets import QInputDialog
+
+    folder = tmp_path / "рейс"
+    folder.mkdir()
+    monkeypatch.setattr(
+        QInputDialog, "getText",
+        staticmethod(lambda *args, **kwargs: ("Салон 2", True)),
+    )
+    window = _make_window(monkeypatch, qt_app, tmp_path, folder=str(folder))
+    try:
+        window.consignee_inn.setText("7701234567")
+        window.consignee_phone.setText("+79001234567")
+        window.consignee_kpp.setText("")
+        window._on_add_unloading()
+
+        window._on_generate_all()
+
+        files = [item for item in quiet if item[0] == "files"]
+        assert files, "итоговое окно не показано"
+        assert len(files[0][1]) == 2
+    finally:
+        window.deleteLater()
