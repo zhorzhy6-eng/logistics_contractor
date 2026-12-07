@@ -364,7 +364,10 @@ class EtrnDialog(QDialog):
     ):
         super().__init__(parent)
         self.setWindowTitle("Данные для ЭТрН")
-        self.setMinimumSize(760, 640)
+        # Окно должно вмещать длинные адреса и строки реквизитов: в узком
+        # окне оператор видел обрезанный адрес выгрузки (жалоба 07.12.2026).
+        self.setMinimumSize(1100, 700)
+        self.resize(1280, 900)
 
         self.contract = contract
         self.vehicles = list(vehicles or [])
@@ -460,17 +463,8 @@ class EtrnDialog(QDialog):
         self.btn_generate.clicked.connect(self._on_generate)
         buttons.addWidget(self.btn_generate)
 
-        # В Т1 один грузополучатель, поэтому на несколько салонов нужно
-        # несколько накладных. Кнопка видна, только когда выгрузок больше
-        # одной — иначе она только путает.
-        self.btn_generate_all = QPushButton("🗂 По всем выгрузкам")
-        self.btn_generate_all.setToolTip(
-            "Сформировать отдельный XML для каждого места выгрузки "
-            "(в накладной один грузополучатель)"
-        )
-        self.btn_generate_all.clicked.connect(self._on_generate_all)
-        self.btn_generate_all.setVisible(len(self.contract.unloadings or []) > 1)
-        buttons.addWidget(self.btn_generate_all)
+        # Кнопка «По всем салонам» живёт в блоке «Стороны» рядом с самими
+        # полями грузополучателей — здесь её дублировать не нужно.
 
         close = QPushButton("Закрыть")
         close.clicked.connect(self.reject)
@@ -533,11 +527,11 @@ class EtrnDialog(QDialog):
         phone_row = QHBoxLayout()
         phone_row.setContentsMargins(0, 0, 0, 0)
         phone_row.addWidget(self.org_phone)
-        self.btn_save_phone = QPushButton("💾")
+        self.btn_save_phone = QPushButton("💾 Сохранить")
         self.btn_save_phone.setToolTip(
             "Сохранить телефон в профиль организации (для следующих файлов)"
         )
-        self.btn_save_phone.setFixedWidth(34)
+        self.btn_save_phone.setMinimumWidth(40)
         self.btn_save_phone.clicked.connect(self._on_save_phone)
         phone_row.addWidget(self.btn_save_phone)
         phone_widget = QWidget()
@@ -614,11 +608,11 @@ class EtrnDialog(QDialog):
         inn_row = QHBoxLayout()
         inn_row.setContentsMargins(0, 0, 0, 0)
         inn_row.addWidget(self.customer_inn)
-        self.btn_find_customer_inn = QPushButton("🔎")
+        self.btn_find_customer_inn = QPushButton("🔎 ИНН")
         self.btn_find_customer_inn.setToolTip(
             "Найти ИНН заказчика в DaData по наименованию"
         )
-        self.btn_find_customer_inn.setFixedWidth(34)
+        self.btn_find_customer_inn.setMinimumWidth(40)
         self.btn_find_customer_inn.clicked.connect(self._on_find_customer_inn)
         inn_row.addWidget(self.btn_find_customer_inn)
         inn_widget = QWidget()
@@ -644,11 +638,11 @@ class EtrnDialog(QDialog):
         customer_row = QHBoxLayout()
         customer_row.setContentsMargins(0, 0, 0, 0)
         customer_row.addWidget(self.customer_phone)
-        self.btn_save_customer_phone = QPushButton("💾")
+        self.btn_save_customer_phone = QPushButton("💾 Сохранить")
         self.btn_save_customer_phone.setToolTip(
             "Сохранить телефон в карточку заказчика (для следующих файлов)"
         )
-        self.btn_save_customer_phone.setFixedWidth(34)
+        self.btn_save_customer_phone.setMinimumWidth(40)
         self.btn_save_customer_phone.clicked.connect(self._on_save_customer_phone)
         customer_row.addWidget(self.btn_save_customer_phone)
         customer_widget = QWidget()
@@ -667,93 +661,116 @@ class EtrnDialog(QDialog):
         carrier_row = QHBoxLayout()
         carrier_row.setContentsMargins(0, 0, 0, 0)
         carrier_row.addWidget(self.carrier_phone)
-        self.btn_save_carrier_phone = QPushButton("💾")
+        self.btn_save_carrier_phone = QPushButton("💾 Сохранить")
         self.btn_save_carrier_phone.setToolTip(
             "Сохранить телефон в карточку перевозчика (для следующих файлов)"
         )
-        self.btn_save_carrier_phone.setFixedWidth(34)
+        self.btn_save_carrier_phone.setMinimumWidth(40)
         self.btn_save_carrier_phone.clicked.connect(self._on_save_carrier_phone)
         carrier_row.addWidget(self.btn_save_carrier_phone)
         carrier_widget = QWidget()
         carrier_widget.setLayout(carrier_row)
         form.addRow("Телефон перевозчика *:", carrier_widget)
 
-        # В Т1 грузополучатель ОДИН: на каждый салон оформляется отдельная
-        # накладная. Когда выгрузок в заявке несколько, выбираем нужную;
-        # кнопка «По всем выгрузкам» формирует файл на каждую.
-        unloading = self._unloading_point()
-        record = self._point_record(unloading, "unloading")
-        self.unloading_combo = QComboBox()
-        self._fill_points_combo(
-            self.unloading_combo, self._all_unloadings(), "Выгрузка"
-        )
-        self.unloading_combo.currentIndexChanged.connect(
-            self._on_unloading_point_changed
-        )
-        add_row = QHBoxLayout()
-        add_row.setContentsMargins(0, 0, 0, 0)
-        add_row.addWidget(self.unloading_combo)
-        self.btn_add_unloading = QPushButton("➕")
-        self.btn_add_unloading.setFixedWidth(34)
+        # В Т1 грузополучатель ОДИН, поэтому на каждый салон — отдельная
+        # накладная. Поля видны СРАЗУ для каждого места выгрузки (не список
+        # выбора): оператор сверяет салоны глазами, а не по одному в списке.
+        self.unloading_rows: List[Dict[str, Any]] = []
+        self.unloadings_holder = QVBoxLayout()
+        points = self._all_unloadings() or [{}]
+        for number, point in enumerate(points, start=1):
+            self._add_unloading_row(point, number)
+        holder_widget = QWidget()
+        holder_widget.setLayout(self.unloadings_holder)
+        form.addRow(holder_widget)
+
+        self.btn_add_unloading = QPushButton("➕ Добавить салон")
         self.btn_add_unloading.setToolTip(
-            "Добавить ещё один салон (в Т1 на каждый салон — отдельный файл)"
+            "Ещё одно место выгрузки: в Т1 на каждый салон отдельный файл"
         )
         self.btn_add_unloading.clicked.connect(self._on_add_unloading)
-        add_row.addWidget(self.btn_add_unloading)
-        add_widget = QWidget()
-        add_widget.setLayout(add_row)
-        form.addRow("Место выгрузки:", add_widget)
-        single = len(self._all_unloadings()) <= 1
-        self.unloading_combo.setVisible(not single)
-        self.btn_add_unloading.setVisible(True)
+        form.addRow("", self.btn_add_unloading)
 
-        self.consignee_name = QLineEdit(
-            str(record.get("salon_name", "") or unloading.get("name", ""))
+        self.btn_generate_all = QPushButton("🗂 По всем салонам")
+        self.btn_generate_all.setToolTip(
+            "Сформировать отдельный XML для каждого места выгрузки"
         )
-        form.addRow("Грузополучатель *:", self.consignee_name)
+        self.btn_generate_all.clicked.connect(self._on_generate_all)
+        self.btn_generate_all.setEnabled(len(self.unloading_rows) > 1)
+        form.addRow("", self.btn_generate_all)
 
-        # ИНН салона ищется в DaData (ЕГРЮЛ/ЕГРИП): по названию, которое
-        # оператор и так видит. Телефона в DaData нет — он вводится вручную
-        # или находится в интернете кнопкой «🌐» и сохраняется в справочник.
-        self.consignee_inn = QLineEdit(str(record.get("salon_inn", "")))
+    def _add_unloading_row(self, point: Dict[str, Any], number: int) -> Dict[str, Any]:
+        """
+        Один блок полей грузополучателя (по одному на место выгрузки).
+
+        Внутри: наименование, ИНН, КПП, телефон и кнопки поиска/сохранения.
+        Все блоки видны одновременно — оператор сверяет салоны по списку.
+        """
+        point = dict(point or {})
+        record = self._point_record(point, "unloading") if point else {}
+        address = str(point.get("address") or "").strip()
+        title = f"Грузополучатель {number}"
+        if address:
+            short = address if len(address) <= 90 else address[:87] + "…"
+            title += f" — {short}"
+        box = QGroupBox(title)
+        box_form = QFormLayout(box)
+
+        # Ручной салон уже содержит наименование — оно главнее записи
+        # справочника по адресу (адрес у него взят от текущей выгрузки).
+        name = QLineEdit(str(
+            point.get("salon_name") or record.get("salon_name", "")
+            or point.get("name", "")
+        ))
+        box_form.addRow("Наименование *:", name)
+
+        inn = QLineEdit(str(record.get("salon_inn", "")))
         inn_row = QHBoxLayout()
         inn_row.setContentsMargins(0, 0, 0, 0)
-        inn_row.addWidget(self.consignee_inn)
-        self.btn_find_salon_inn = QPushButton("🔎")
-        self.btn_find_salon_inn.setToolTip(
-            "Найти ИНН салона в DaData по названию (ЕГРЮЛ/ЕГРИП)"
-        )
-        self.btn_find_salon_inn.setFixedWidth(34)
-        self.btn_find_salon_inn.clicked.connect(self._on_find_salon_inn)
-        inn_row.addWidget(self.btn_find_salon_inn)
+        inn_row.addWidget(inn)
+        find_inn = QPushButton("🔎 ИНН")
+        find_inn.setToolTip("Найти ИНН салона в DaData по наименованию")
+        find_inn.clicked.connect(self._on_find_salon_inn)
+        inn_row.addWidget(find_inn)
         inn_widget = QWidget()
         inn_widget.setLayout(inn_row)
-        form.addRow("ИНН грузополучателя *:", inn_widget)
+        box_form.addRow("ИНН *:", inn_widget)
 
-        self.consignee_kpp = QLineEdit(str(record.get("salon_kpp", "")))
-        form.addRow("КПП:", self.consignee_kpp)
+        kpp = QLineEdit(str(record.get("salon_kpp", "")))
+        box_form.addRow("КПП:", kpp)
 
-        self.consignee_phone = QLineEdit(str(record.get("salon_phone", "")))
+        phone = QLineEdit(str(record.get("salon_phone", "")))
         phone_row = QHBoxLayout()
         phone_row.setContentsMargins(0, 0, 0, 0)
-        phone_row.addWidget(self.consignee_phone)
-        self.btn_find_salon_phone = QPushButton("🌐")
-        self.btn_find_salon_phone.setToolTip(
-            "Найти телефон салона в интернете (откроется браузер)"
-        )
-        self.btn_find_salon_phone.setFixedWidth(34)
-        self.btn_find_salon_phone.clicked.connect(self._on_find_salon_phone)
-        phone_row.addWidget(self.btn_find_salon_phone)
+        phone_row.addWidget(phone)
+        find_phone = QPushButton("🌐 Телефон")
+        find_phone.setToolTip("Найти телефон салона в интернете (откроется браузер)")
+        find_phone.clicked.connect(self._on_find_salon_phone)
+        phone_row.addWidget(find_phone)
         phone_widget = QWidget()
         phone_widget.setLayout(phone_row)
-        form.addRow("Телефон грузополучателя *:", phone_widget)
+        box_form.addRow("Телефон *:", phone_widget)
 
-        self.btn_save_salon = QPushButton("Сохранить салон в справочник")
-        self.btn_save_salon.setToolTip(
-            "Записать название, ИНН, КПП и телефон в карточку точки выгрузки"
-        )
-        self.btn_save_salon.clicked.connect(self._on_save_salon)
-        form.addRow("", self.btn_save_salon)
+        save_button = QPushButton("💾 Сохранить салон в справочник")
+        save_button.clicked.connect(self._on_save_salon)
+        box_form.addRow("", save_button)
+        # Кнопки нажимаются в своём блоке — запоминаем их в строке, чтобы
+        # обработчик понял, к какому салону относится нажатие.
+
+        self.unloadings_holder.addWidget(box)
+        row = {
+            "point": point, "box": box, "name": name, "inn": inn,
+            "kpp": kpp, "phone": phone, "find_inn": find_inn,
+            "find_phone": find_phone, "save": save_button,
+        }
+        self.unloading_rows.append(row)
+        if number == 1:
+            # Совместимость: остальной код говорит про «первый салон».
+            self.consignee_name = name
+            self.consignee_inn = inn
+            self.consignee_kpp = kpp
+            self.consignee_phone = phone
+        return row
 
     # ─────────────────────────────────────────────────────────
     # Грузополучатель: ИНН из DaData, телефон — вручную
@@ -857,50 +874,57 @@ class EtrnDialog(QDialog):
         )
 
     def _unloading_point(self) -> Dict[str, Any]:
-        return self._point_by_combo(
-            getattr(self, "unloading_combo", QComboBox()), self._all_unloadings(),
-        )
+        """Точка первого места выгрузки (для города и адреса)."""
+        rows = getattr(self, "unloading_rows", None) or []
+        if rows:
+            return dict(rows[0].get("point") or {})
+        points = self._all_unloadings()
+        return points[0] if points else {}
 
     def _on_add_unloading(self) -> None:
         """
-        Кнопка «➕»: добавить ещё один салон вручную.
+        Кнопка «➕ Добавить салон»: появляется ещё один блок полей.
 
-        В Т1 на каждый салон нужна отдельная накладная (у них разные ИНН),
-        а в заявке часто указана одна выгрузка. Добавленный салон получает
-        текущие ИНН, КПП и телефон из полей — их оператор уже ввёл или нашёл.
+        В Т1 на каждый салон отдельная накладная (у них разные ИНН),
+        а в заявке часто указана одна выгрузка. Новый блок сразу виден
+        и заполняется как обычные поля.
         """
         from PyQt5.QtWidgets import QInputDialog
 
         name, ok = QInputDialog.getText(
             self, "Ещё один салон",
             "Наименование грузополучателя (салона):",
-            text=self.consignee_name.text().strip(),
         )
         if not ok or not name.strip():
             return
         current = self._unloading_point()
         point = {
             "name": name.strip(),
+            "salon_name": name.strip(),
             "address": str(current.get("address") or ""),
             "address_id": current.get("address_id"),
-            "salon_name": name.strip(),
-            "salon_inn": self.consignee_inn.text().strip(),
-            "salon_kpp": self.consignee_kpp.text().strip(),
-            "salon_phone": self.consignee_phone.text().strip(),
         }
         self.manual_unloadings.append(point)
-        self._refill_unloading_combo(select_last=True)
+        self._add_unloading_row(point, len(self.unloading_rows) + 1)
+        self.btn_generate_all.setEnabled(len(self.unloading_rows) > 1)
 
-    def _refill_unloading_combo(self, select_last: bool = False) -> None:
-        """Перестраивает список мест выгрузки после добавления салона."""
-        points = self._all_unloadings()
-        self.unloading_combo.blockSignals(True)
-        self._fill_points_combo(self.unloading_combo, points, "Выгрузка")
-        if select_last:
-            self.unloading_combo.setCurrentIndex(len(points) - 1)
-        self.unloading_combo.blockSignals(False)
-        self.unloading_combo.setVisible(len(points) > 1)
-        self.btn_generate_all.setVisible(len(points) > 1)
+    def _row_by_button(self, button) -> Dict[str, Any]:
+        """Блок грузополучателя, которому принадлежит нажатая кнопка."""
+        for row in getattr(self, "unloading_rows", []) or []:
+            if button in (
+                row.get("find_inn"), row.get("find_phone"), row.get("save"),
+            ):
+                return row
+        return (self.unloading_rows or [{}])[0]
+
+    def _row_values(self, row: Dict[str, Any]) -> Dict[str, str]:
+        """Значения полей одного блока грузополучателя."""
+        return {
+            "name": row["name"].text().strip(),
+            "inn": row["inn"].text().strip(),
+            "kpp": row["kpp"].text().strip(),
+            "phone": row["phone"].text().strip(),
+        }
 
     def _on_loading_point_changed(self, _index: int) -> None:
         """Смена места погрузки: адрес, дата, время и терминал — из точки."""
@@ -932,14 +956,15 @@ class EtrnDialog(QDialog):
         """
         from services.etrn.salon_lookup import find_salon
 
-        name = self.consignee_name.text().strip()
+        row = self._row_by_button(self.sender())
+        name = row["name"].text().strip()
         if not name:
             QMessageBox.warning(
                 self, "ИНН салона",
                 "Сначала заполните наименование грузополучателя.",
             )
             return
-        record = self._unloading_record()
+        record = self._point_record(row.get("point") or {}, "unloading")
         city = str(record.get("city") or "").strip()
 
         self.setCursor(Qt.WaitCursor)
@@ -955,9 +980,9 @@ class EtrnDialog(QDialog):
                 "Проверьте название или введите ИНН вручную.",
             )
             return
-        self.consignee_inn.setText(found["inn"])
-        if found.get("kpp") and not self.consignee_kpp.text().strip():
-            self.consignee_kpp.setText(found["kpp"])
+        row["inn"].setText(found["inn"])
+        if found.get("kpp") and not row["kpp"].text().strip():
+            row["kpp"].setText(found["kpp"])
         self._found_salon = found
         QMessageBox.information(
             self, "ИНН салона",
@@ -976,8 +1001,10 @@ class EtrnDialog(QDialog):
         import urllib.parse
         import webbrowser
 
-        name = self.consignee_name.text().strip() or "автосалон"
-        city = str(self._unloading_record().get("city") or "").strip()
+        row = self._row_by_button(self.sender())
+        name = row["name"].text().strip() or "автосалон"
+        record = self._point_record(row.get("point") or {}, "unloading")
+        city = str(record.get("city") or "").strip()
         query = f"{name} {city} телефон".strip()
         webbrowser.open(
             "https://yandex.ru/search/?text=" + urllib.parse.quote(query)
@@ -992,8 +1019,10 @@ class EtrnDialog(QDialog):
         """Сохраняет реквизиты салона в карточку точки выгрузки."""
         from db.crud.addresses import set_address_salon
 
-        record = self._unloading_record()
-        addr_id = record.get("id")
+        row = self._row_by_button(self.sender())
+        point = row.get("point") or {}
+        record = self._point_record(point, "unloading")
+        addr_id = record.get("id") or point.get("address_id")
         if not addr_id:
             QMessageBox.warning(
                 self, "Салон",
@@ -1001,11 +1030,12 @@ class EtrnDialog(QDialog):
             )
             return
         found = getattr(self, "_found_salon", {}) or {}
+        values = self._row_values(row)
         values = {
-            "salon_name": self.consignee_name.text(),
-            "salon_inn": self.consignee_inn.text(),
-            "salon_kpp": self.consignee_kpp.text(),
-            "salon_phone": self.consignee_phone.text(),
+            "salon_name": values["name"],
+            "salon_inn": values["inn"],
+            "salon_kpp": values["kpp"],
+            "salon_phone": values["phone"],
         }
         for key in ("ogrn", "email"):
             if found.get(key) and not record.get(f"salon_{key}"):
@@ -1796,29 +1826,34 @@ class EtrnDialog(QDialog):
 
     def _auto_salon_inn(self) -> None:
         """
-        Тихо подставляет ИНН салона, если он не заполнен.
+        Тихо подставляет ИНН первого салона, если он не заполнен.
 
         Ошибка или неоднозначное совпадение — просто ничего не делаем:
         при открытии окна оператору не нужен диалог о том, чего нет.
         """
-        if self.consignee_inn.text().strip():
+        rows = getattr(self, "unloading_rows", []) or []
+        if not rows:
             return
-        name = self.consignee_name.text().strip()
+        row = rows[0]
+        if row["inn"].text().strip():
+            return
+        name = row["name"].text().strip()
         if not name:
             return
         from services.etrn.salon_lookup import find_salon
 
-        city = str(self._unloading_record().get("city") or "").strip()
+        record = self._point_record(row.get("point") or {}, "unloading")
+        city = str(record.get("city") or "").strip()
         try:
             found = find_salon(name, city)
         except Exception as exc:  # noqa: BLE001 — окно не должно падать
             logger.warning("DaData при открытии: %s", type(exc).__name__)
             return
-        if not found or self.consignee_inn.text().strip():
+        if not found or row["inn"].text().strip():
             return
-        self.consignee_inn.setText(found["inn"])
-        if found.get("kpp") and not self.consignee_kpp.text().strip():
-            self.consignee_kpp.setText(found["kpp"])
+        row["inn"].setText(found["inn"])
+        if found.get("kpp") and not row["kpp"].text().strip():
+            row["kpp"].setText(found["kpp"])
         self._found_salon = found
         logger.info("ИНН салона подобран автоматически")
 
@@ -1852,10 +1887,10 @@ class EtrnDialog(QDialog):
             "customer_phone": self.customer_phone.text().strip(),
             # Точки маршрута: в Т1 по одному месту погрузки и выгрузки.
             "loading_index": int(self.loading_combo.currentData() or 0),
-            "unloading_index": int(self.unloading_combo.currentData() or 0),
-            # Салоны, добавленные вручную: в заявке может быть одна
-            # выгрузка, а накладных нужно по числу салонов.
-            "unloading_points": [dict(point) for point in self.manual_unloadings],
+            "unloading_index": 1,
+            # Места выгрузки — все блоки окна: точки заявки, выгрузки машин
+            # и добавленные вручную. Сервис делает по файлу на каждый.
+            "unloading_points": self._unloading_points_payload(),
             "carrier_phone": self.carrier_phone.text().strip(),
             "consignee_name": self.consignee_name.text().strip(),
             "consignee_inn": self.consignee_inn.text().strip(),
@@ -1890,14 +1925,43 @@ class EtrnDialog(QDialog):
             extra["terminal"] = terminal
         return extra
 
-    def collect_data(self) -> Dict[str, Any]:
-        """Собирает словарь титула из формы и профиля."""
+    def _unloading_points_payload(self) -> List[Dict[str, Any]]:
+        """
+        Места выгрузки для сервиса: точка + реквизиты из её блока.
+
+        Порядок совпадает с блоками окна — по нему нумеруются накладные.
+        """
+        payload: List[Dict[str, Any]] = []
+        for row in getattr(self, "unloading_rows", []) or []:
+            point = dict(row.get("point") or {})
+            values = self._row_values(row)
+            point.update({
+                "name": values["name"],
+                "salon_name": values["name"],
+                "salon_inn": values["inn"],
+                "salon_kpp": values["kpp"],
+                "salon_phone": values["phone"],
+            })
+            payload.append(point)
+        return payload
+
+    def collect_data(self, extra_override: Optional[Dict[str, Any]] = None
+                     ) -> Dict[str, Any]:
+        """
+        Собирает словарь титула из формы и профиля.
+
+        :param extra_override: поля, которые временно главнее формы —
+            генерация по всем салонам подставляет реквизиты своего блока
+        """
         role = ROLE_VALUES.get(self.role_combo.currentText(), "expeditor")
         # Телефон, введённый в окне, — часть профиля: он попадает в
         # СвГО/Контакт/Тлф сразу, а на диск сохраняется при генерации файла.
         phone = self.org_phone.text().strip()
         if phone:
             self.profile = dict(self.profile, phone=phone)
+        extra = self.collect_extra()
+        if extra_override:
+            extra.update(extra_override)
         return build_title_data(
             self.contract,
             self._cargo_vehicles(),
@@ -1905,7 +1969,7 @@ class EtrnDialog(QDialog):
             role=role,
             number=self.number_edit.text().strip(),
             address_of=self.address_of,
-            extra=self.collect_extra(),
+            extra=extra,
         )
 
     # ─────────────────────────────────────────────────────────
@@ -2091,13 +2155,16 @@ class EtrnDialog(QDialog):
         """Кнопка «Сформировать XML»: один файл по выбранным точкам."""
         self._generate_one()
 
-    def _generate_one(self, show_ready: bool = True) -> Optional[str]:
+    def _generate_one(self, show_ready: bool = True,
+                      extra: Optional[Dict[str, Any]] = None) -> Optional[str]:
         """
         Собирает и записывает один XML.
 
+        :param show_ready: показывать ли окно «Файл готов»
+        :param extra: реквизиты конкретного салона (при генерации по всем)
         :return: путь файла или None, если данные неполные / запись не удалась
         """
-        data = self.collect_data()
+        data = self.collect_data(extra)
         problems = validate(data)
         if problems:
             QMessageBox.warning(
@@ -2189,26 +2256,33 @@ class EtrnDialog(QDialog):
 
     def _on_generate_all(self) -> None:
         """
-        Формирует по файлу на КАЖДОЕ место выгрузки.
+        Формирует по файлу на КАЖДЫЙ блок грузополучателя.
 
         В Т1 грузополучатель один, поэтому перевозка в четыре салона — это
-        четыре накладные. Груз каждой берётся из машин, привязанных к своей
-        выгрузке (если привязки нет — все машины).
+        четыре накладные. Каждая берёт реквизиты своего блока и машины,
+        привязанные к этой выгрузке (если привязки нет — все машины).
         """
-        points = self._all_unloadings()
-        if len(points) < 2:
+        rows = getattr(self, "unloading_rows", []) or []
+        if len(rows) < 2:
             QMessageBox.information(
-                self, "По всем выгрузкам",
-                "В заявке одно место выгрузки — достаточно «Сформировать XML».",
+                self, "По всем салонам",
+                "В заявке один грузополучатель — достаточно «Сформировать XML».",
             )
             return
 
         self.setCursor(Qt.WaitCursor)
         created: List[str] = []
         try:
-            for number in range(1, len(points) + 1):
-                self.unloading_combo.setCurrentIndex(number - 1)
-                path = self._generate_one(show_ready=False)
+            for number, row in enumerate(rows, start=1):
+                values = self._row_values(row)
+                override = {
+                    "unloading_index": number,
+                    "consignee_name": values["name"],
+                    "consignee_inn": values["inn"],
+                    "consignee_kpp": values["kpp"],
+                    "consignee_phone": values["phone"],
+                }
+                path = self._generate_one(show_ready=False, extra=override)
                 if path:
                     created.append(path)
         finally:
@@ -2216,13 +2290,12 @@ class EtrnDialog(QDialog):
 
         if not created:
             QMessageBox.warning(
-                self, "По всем выгрузкам",
+                self, "По всем салонам",
                 "Не удалось сформировать ни одного файла: проверьте данные.",
             )
             return
         # Прежние копии этого рейса удаляем, оставляя все новые файлы.
         self._remove_previous_files(created[0], keep=created)
-        self.unloading_combo.setCurrentIndex(0)
         self._show_files_created(created)
 
     def _show_files_created(self, paths: List[str]) -> None:

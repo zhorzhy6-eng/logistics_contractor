@@ -289,12 +289,13 @@ def build_title_data(
     header = contract.contract or {}
     loadings = contract.loadings or []
     unloadings = contract.unloadings or []
-    # Салоны, добавленные вручную в окне ЭТрН: заявка может знать только
-    # одну выгрузку, а везти нужно в два-четыре салона.
+    # Салоны из окна ЭТрН: там собран ПОЛНЫЙ список мест выгрузки (точки
+    # заявки + выгрузки машин + добавленные вручную). Он заменяет список
+    # заявки целиком, иначе нумерация накладных разъедется.
     manual_points = [dict(point) for point in (extra.get("unloading_points") or [])
                      if isinstance(point, dict)]
     if manual_points:
-        unloadings = list(unloadings) + manual_points
+        unloadings = manual_points
 
     sender = party_from(own_org, address_of)
     sender["id"] = _text(own_org.get("participant_id"))

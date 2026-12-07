@@ -1265,7 +1265,7 @@ def test_save_salon_writes_to_directory(dialog, quiet, monkeypatch):
         lambda addr_id, values: saved.append((addr_id, values)) or True,
     )
     monkeypatch.setattr(
-        dialog, "_unloading_record", lambda: {"id": 7, "city": "Уфа"}
+        dialog, "_point_record", lambda point, point_type="unloading": {"id": 7}
     )
     dialog.consignee_inn.setText("1215104114")
     dialog.consignee_phone.setText("+78362000000")
@@ -1278,7 +1278,9 @@ def test_save_salon_writes_to_directory(dialog, quiet, monkeypatch):
 
 
 def test_save_salon_without_record_warns(dialog, quiet, monkeypatch):
-    monkeypatch.setattr(dialog, "_unloading_record", lambda: {})
+    monkeypatch.setattr(
+        dialog, "_point_record", lambda point, point_type="unloading": {}
+    )
 
     dialog._on_save_salon()
 
@@ -1295,7 +1297,7 @@ def test_find_salon_phone_opens_browser(dialog, quiet, monkeypatch):
     dialog._on_find_salon_phone()
 
     assert opened and "yandex" in opened[0]
-    assert "phone" in dialog.btn_find_salon_phone.toolTip().lower() or quiet
+    assert quiet, "оператору подсказывают, что делать дальше"
 
 
 # ─────────────────────────────────────────────────────────────
@@ -1766,32 +1768,40 @@ def _two_unloadings():
     return contract
 
 
-def test_unloading_combo_visible_for_two_points(monkeypatch, qt_app, tmp_path):
+def test_unloading_blocks_visible_for_two_points(monkeypatch, qt_app, tmp_path):
+    """Два места выгрузки — два блока полей сразу, без выпадающего списка."""
     window = _make_window(monkeypatch, qt_app, tmp_path, contract=_two_unloadings())
     try:
-        assert window.unloading_combo.count() == 2
-        assert window.unloading_combo.isVisibleTo(window)
-        assert window.btn_generate_all.isVisibleTo(window)
+        assert len(window.unloading_rows) == 2
+        assert window.unloading_rows[0]["box"].isVisibleTo(window)
+        assert window.unloading_rows[1]["box"].isVisibleTo(window)
+        assert window.btn_generate_all.isEnabled()
     finally:
         window.deleteLater()
 
 
-def test_unloading_combo_hidden_for_single_point(monkeypatch, qt_app, tmp_path):
+def test_unloading_blocks_single_point(monkeypatch, qt_app, tmp_path):
+    """Одно место выгрузки — один блок, «по всем» недоступно."""
     window = _make_window(monkeypatch, qt_app, tmp_path)
     try:
-        assert window.unloading_combo.count() == 1
-        assert not window.unloading_combo.isVisibleTo(window)
-        assert not window.btn_generate_all.isVisibleTo(window)
+        assert len(window.unloading_rows) == 1
+        assert not window.btn_generate_all.isEnabled()
     finally:
         window.deleteLater()
 
 
-def test_switch_unloading_updates_consignee(monkeypatch, qt_app, tmp_path):
+def test_each_block_has_its_own_salon(monkeypatch, qt_app, tmp_path):
+    """У каждого блока свои реквизиты: второй салон не перетирает первый."""
     window = _make_window(monkeypatch, qt_app, tmp_path, contract=_two_unloadings())
     try:
-        window.unloading_combo.setCurrentIndex(1)
-        assert "Автосалон" in window.consignee_name.text()
-        assert window.collect_extra()["unloading_index"] == 2
+        window.unloading_rows[1]["name"].setText('ООО "Алькор"')
+        window.unloading_rows[1]["inn"].setText("5904200000")
+        window.unloading_rows[1]["phone"].setText("+73422000000")
+
+        payload = window.collect_extra()["unloading_points"]
+        assert payload[0]["salon_name"] == 'ООО "Автосалон"'
+        assert payload[1]["salon_name"] == 'ООО "Алькор"'
+        assert payload[1]["salon_inn"] == "5904200000"
     finally:
         window.deleteLater()
 
@@ -1841,12 +1851,10 @@ def test_add_unloading_creates_second_point(monkeypatch, qt_app, tmp_path):
         window._on_add_unloading()
 
         assert len(window._all_unloadings()) == 2
-        assert window.unloading_combo.count() == 2
-        assert window.unloading_combo.isVisibleTo(window)
-        assert window.btn_generate_all.isVisibleTo(window)
-        added = window.collect_extra()["unloading_points"]
-        assert added[0]["salon_name"] == "Салон 2"
-        assert added[0]["salon_inn"] == "7701234567"
+        assert len(window.unloading_rows) == 2
+        assert window.btn_generate_all.isEnabled()
+        payload = window.collect_extra()["unloading_points"]
+        assert payload[1]["salon_name"] == "Салон 2"
     finally:
         window.deleteLater()
 
@@ -1863,7 +1871,8 @@ def test_add_unloading_cancelled_keeps_one(monkeypatch, qt_app, tmp_path):
         window._on_add_unloading()
 
         assert len(window._all_unloadings()) == 1
-        assert not window.unloading_combo.isVisibleTo(window)
+        assert len(window.unloading_rows) == 1
+        assert not window.btn_generate_all.isEnabled()
     finally:
         window.deleteLater()
 
@@ -1931,10 +1940,11 @@ def test_unloadings_come_from_vehicles(monkeypatch, qt_app, isolated_db, tmp_pat
         points = window._all_unloadings()
         assert len(points) == 2
 
-        window.unloading_combo.setCurrentIndex(1)
-        assert window.consignee_name.text() == 'ООО "Алькор"'
-        assert window.consignee_inn.text() == "5904200000"
-        assert window.consignee_phone.text() == "+73422000000"
+        assert len(window.unloading_rows) == 2
+        second = window.unloading_rows[1]
+        assert second["name"].text() == 'ООО "Алькор"'
+        assert second["inn"].text() == "5904200000"
+        assert second["phone"].text() == "+73422000000"
     finally:
         window.deleteLater()
 
