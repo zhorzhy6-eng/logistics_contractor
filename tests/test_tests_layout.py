@@ -178,7 +178,13 @@ REQUIRED_GROUPS = {
 #: test_etrn_scenarios.py` (матрица сценариев ЭТрН) добавил unit 103 → 104,
 #: но `EXPECTED_FILES` остался 103 — проверки раскладки краснели на HEAD.
 #: Заодно исправлено: unit 104.
-EXPECTED_FILES = {"unit": 104, "integration": 40, "ui": 89}
+#: 07.12.2026, ETRN-46 «получатель и дата выгрузки из файла, строгая
+#: сверка адреса, автозаведение новых салонов»: integration 40 → 41 —
+#: новый `tests/integration/services/test_table_import_salons.py` (новые
+#: точки в справочник адресов, сверка по ИНН, без записи при конфликте).
+#: Остальные тесты шага дописаны в существующие файлы (unit и ui — без
+#: изменения числа файлов).
+EXPECTED_FILES = {"unit": 104, "integration": 41, "ui": 89}
 
 #: Файлы, которым положено остаться в корне tests/.
 ROOT_KEEP = {"conftest.py", "test_tests_layout.py"}

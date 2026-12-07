@@ -241,6 +241,20 @@ class TableImportDialog(QDialog):
             "колонкам, без догадок."
         )
         buttons.addWidget(self.remember_check)
+
+        # Новые точки выгрузки из файла заводим в справочник адресов: без
+        # этого в договор и в ЭТрН попадает «чужое» юрлицо, а салон с
+        # реквизитами (ИНН, КПП, структурированный адрес) так и не появляется.
+        # Снятая галочка оставляет прежнее поведение — только форма.
+        self.salon_check = QCheckBox(
+            "Добавлять новые салоны в справочник адресов"
+        )
+        self.salon_check.setChecked(True)
+        self.salon_check.setToolTip(
+            "Точки, которых нет в справочнике, будут добавлены с "
+            "наименованием из файла; ИНН и разбор адреса — из DaData."
+        )
+        buttons.addWidget(self.salon_check)
         buttons.addStretch()
 
         self.cancel_button = theme.secondary_button("Отмена")
@@ -689,8 +703,31 @@ class TableImportDialog(QDialog):
             report.get("mode"), report.get("vehicles"),
             len(report.get("problems") or ()),
         )
-        self._show_summary(report)
+        salon_report = self._save_salons()
+        self._show_summary(report, salon_report)
         self.accept()
+
+    def _save_salons(self):
+        """
+        Заводит новые точки в справочнике адресов (если галочка включена).
+
+        Сеть (DaData) может тормозить — курсор ожидания честнее «замершего»
+        диалога. Сбой справочника не отменяет уже выполненный перенос в форму.
+        """
+        if not self.salon_check.isChecked() or self._plan is None:
+            return None
+        from PyQt5.QtWidgets import QApplication
+
+        from services.table_import.salons import save_plan_points
+
+        QApplication.setOverrideCursor(Qt.WaitCursor)
+        try:
+            return save_plan_points(self._plan)
+        except Exception:  # noqa: BLE001 — импорт уже состоялся
+            logger.exception("Импорт таблицы: справочник адресов не обновлён")
+            return None
+        finally:
+            QApplication.restoreOverrideCursor()
 
     def _ask_mode(self) -> str:
         """
@@ -718,16 +755,30 @@ class TableImportDialog(QDialog):
             return MODE_APPEND
         return MODE_CANCEL
 
-    def _show_summary(self, report: Dict[str, Any]) -> None:
-        """Итоговое окно: что перенесено и что стоит проверить."""
+    def _show_summary(self, report: Dict[str, Any],
+                      salon_report: Any = None) -> None:
+        """Итоговое окно: что перенесено, что записано в справочник, что проверить."""
         lines = [
             f"Данные перенесены в форму ({report.get('mode_title', '')}).",
             "",
             *report_lines(report),
-            "",
-            "В базу ничего не записано: договор сохраняется кнопкой "
-            "«Сохранить в базу».",
         ]
+        if salon_report is not None:
+            extra = salon_report.summary_lines()
+            if extra:
+                lines.extend(["", *extra])
+            lines.extend([
+                "",
+                "Записи справочника адресов пополнились только новыми "
+                "точками из файла; договор сохраняется кнопкой "
+                "«Сохранить в базу».",
+            ])
+        else:
+            lines.extend([
+                "",
+                "В базу ничего не записано: договор сохраняется кнопкой "
+                "«Сохранить в базу».",
+            ])
         QMessageBox.information(self, "Импорт из Excel", "\n".join(lines))
 
     def _warn(self, text: str) -> None:

@@ -192,6 +192,8 @@ def apply_import_plan(window: Any, plan: ImportPlan, *,
         "loadings": 0,
         "unloadings": 0,
         "route": "",
+        "loading_date": plan.loading_date,
+        "unloading_date": plan.unloading_date,
         "problems": [],
     }
     problems: List[str] = report["problems"]
@@ -227,6 +229,12 @@ def apply_import_plan(window: Any, plan: ImportPlan, *,
         payload: Dict[str, Any] = {"loadings": loadings, "unloadings": unloadings}
         if new_route:
             payload["route"] = new_route
+        # Плановые даты договора из файла: подача — самая ранняя дата рейса,
+        # завершение выгрузки — самая поздняя (см. plan.build_plan).
+        if plan.loading_date:
+            payload["loading_plan_date"] = plan.loading_date
+        if plan.unloading_date:
+            payload["unloading_plan_date"] = plan.unloading_date
         if not loadings and not unloadings:
             problems.append("В файле не найдено точек маршрута — таблицы не тронуты.")
         elif _call(contract_tab, "fill_data", payload) is _MISSING:
@@ -285,6 +293,14 @@ def report_lines(report: Dict[str, Any]) -> List[str]:
     route = str(report.get("route") or "")
     if route:
         lines.append(f"Маршрут: {route}")
+    loading_date = str(report.get("loading_date") or "")
+    unloading_date = str(report.get("unloading_date") or "")
+    if loading_date or unloading_date:
+        lines.append(
+            "Плановые даты: подача "
+            f"{loading_date or '—'}, завершение выгрузки "
+            f"{unloading_date or '—'}."
+        )
     problems = [str(item) for item in report.get("problems") or ()]
     if problems:
         lines.append("")

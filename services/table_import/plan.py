@@ -39,17 +39,23 @@ from __future__ import annotations
 
 import logging
 from dataclasses import dataclass, field
+from datetime import datetime
 from typing import Any, Dict, Iterable, List, Mapping, Optional, Sequence, Tuple
 
 from services.table_import.columns import (
     ROLE_DATE,
     ROLE_LOADING,
     ROLE_MODEL,
+    ROLE_SALON_INN,
     ROLE_TRIM,
     ROLE_UNLOADING,
+    ROLE_UNLOADING_DATE,
+    ROLE_UNLOADING_NAME,
     ROLE_VIN,
     is_date,
+    is_inn,
     is_model_like,
+    is_org,
     is_place,
     is_vin,
 )
@@ -61,7 +67,7 @@ from services.table_import.points import (
     ResolvedPoint,
     resolve_point,
 )
-from services.table_import.reader import Sheet
+from services.table_import.reader import DATE_FORMAT, Sheet
 from services.table_import.route import build_route
 
 logger = logging.getLogger("services.table_import.plan")
@@ -71,6 +77,10 @@ POINT_CONFIDENT = 0.75
 
 #: Ключи точки, которые ждёт вкладка «Договор» (fill_data).
 POINT_KEYS = ("name", "address", "date", "time_window")
+
+#: Сколько замечаний по нераспознанным колонкам показываем отдельными
+#: строками (остальные — счётчиком): иначе диалог превращается в простыню.
+MAX_UNUSED_COLUMNS = 5
 
 
 @dataclass(frozen=True)
@@ -86,6 +96,11 @@ class PointRow:
     how: str = HOW_NOT_FOUND
     score: float = 0.0
     record_id: Any = None
+    #: Точки нет в справочнике — при переносе в форму её нужно завести.
+    new: bool = False
+    #: ИНН салона из файла (если заказчик его присылает) — для сверки при
+    #: создании записи и заполнения КПП/ОГРН/адреса.
+    salon_inn: str = ""
 
     @property
     def found(self) -> bool:
@@ -143,6 +158,10 @@ class ImportPlan:
     problems: Tuple[str, ...] = ()
     rows_total: int = 0
     rows_skipped: int = 0
+    #: Плановые даты договора: подача — минимальная из дат рейса, завершение
+    #: выгрузки — максимальная. Пустые, если дат в файле нет.
+    loading_date: str = ""
+    unloading_date: str = ""
 
     @property
     def is_empty(self) -> bool:
@@ -160,6 +179,11 @@ class ImportPlan:
         return tuple(point for point in (*self.loadings, *self.unloadings)
                      if not point.found)
 
+    def new_points(self) -> Tuple[PointRow, ...]:
+        """Точки, которые нужно завести в справочнике адресов."""
+        return tuple(point for point in (*self.loadings, *self.unloadings)
+                     if point.new and point.address.strip())
+
 
 class _PointCollector:
     """
@@ -174,7 +198,8 @@ class _PointCollector:
         self.points: List[PointRow] = []
         self._index: Dict[str, int] = {}
 
-    def add(self, resolved: ResolvedPoint, date: str = "") -> int:
+    def add(self, resolved: ResolvedPoint, date: str = "",
+            inn: str = "") -> int:
         key = _point_key(resolved)
         if key in self._index:
             position = self._index[key]
@@ -191,6 +216,8 @@ class _PointCollector:
             how=resolved.how,
             score=resolved.score,
             record_id=resolved.record_id,
+            new=resolved.new,
+            salon_inn=inn,
         )
         self.points.append(point)
         self._index[key] = len(self.points) - 1
@@ -209,6 +236,8 @@ def _replace_date(point: PointRow, date: str) -> PointRow:
         how=point.how,
         score=point.score,
         record_id=point.record_id,
+        new=point.new,
+        salon_inn=point.salon_inn,
     )
 
 
@@ -277,6 +306,38 @@ def _date_of(row: Sequence[str], roles: Mapping[str, int]) -> str:
     return value if is_date(value) else ""
 
 
+def _unloading_date_of(row: Sequence[str], roles: Mapping[str, int]) -> str:
+    """Дата из колонки «Дата выгрузки» (вторая дата в файле, если она есть)."""
+    value = _cell(row, roles.get(ROLE_UNLOADING_DATE)).strip()
+    return value if is_date(value) else ""
+
+
+def _parse_date(value: str) -> Optional[Any]:
+    """Строка «11.12.2026» → date (None, если не дата)."""
+    text = str(value or "").strip()
+    if not is_date(text):
+        return None
+    try:
+        return datetime.strptime(text, DATE_FORMAT).date()
+    except ValueError:
+        return None
+
+
+def _edge_date(values: Iterable[str], earliest: bool) -> str:
+    """
+    Крайняя дата из списка: самая ранняя или самая поздняя.
+
+    Даты в файле — строки «дд.мм.гггг»; сравнивать их как строки нельзя
+    («02.12.2026» < «11.11.2026»), поэтому сначала разбираем.
+    """
+    dates = [parsed for parsed in (_parse_date(value) for value in values)
+             if parsed is not None]
+    if not dates:
+        return ""
+    edge = min(dates) if earliest else max(dates)
+    return edge.strftime(DATE_FORMAT)
+
+
 def build_plan(sheet: Sheet, roles: Mapping[str, int],
                directory: Sequence[DirectoryRecord],
                *, signature: str = "", layout_known: bool = False,
@@ -319,10 +380,15 @@ def build_plan(sheet: Sheet, roles: Mapping[str, int],
     shifted_vin = 0
     shifted_loading = 0
     shifted_unloading = 0
+    unloading_dates: List[str] = []
 
     loading_column = roles.get(ROLE_LOADING, -1)
     unloading_column = roles.get(ROLE_UNLOADING, -1)
     vin_column = roles[ROLE_VIN]
+    # Две даты в файле: «Дата» — заявка/рейс, «Дата выгрузки» — по строке.
+    # При двух датах дата заявки в точку погрузки НЕ пишется (иначе в
+    # таблицу «Места погрузки» попадала дата оформления заявки).
+    has_trip_date = ROLE_UNLOADING_DATE in roles
 
     for row in sheet.rows:
         vin = _cell(row, vin_column).strip().upper()
@@ -343,6 +409,22 @@ def build_plan(sheet: Sheet, roles: Mapping[str, int],
             warnings.append("марка/модель не определена")
 
         date = _date_of(row, roles)
+        unloading_date = _unloading_date_of(row, roles)
+        if unloading_date:
+            unloading_dates.append(unloading_date)
+
+        # Наименование получателя — из файла. Раньше имя точки бралось
+        # только из справочника, и в договор попадало чужое юрлицо
+        # (рейс Бондарева: «Ринг С» и «СТОЛИЦА» вместо «Мэйджор Авто»).
+        unloading_name = _cell(row, roles.get(ROLE_UNLOADING_NAME)).strip()
+        if unloading_name and not is_org(unloading_name):
+            unloading_name = ""
+
+        salon_inn = _cell(row, roles.get(ROLE_SALON_INN)).strip()
+        if salon_inn and not is_inn(salon_inn):
+            salon_inn = ""
+        else:
+            salon_inn = "".join(char for char in salon_inn if char.isdigit())
 
         # ── Погрузка ──
         loading_raw = _cell(row, loading_column).strip()
@@ -373,7 +455,8 @@ def build_plan(sheet: Sheet, roles: Mapping[str, int],
                 unloading_raw = ""
 
         loading_point = resolve_point(loading_raw, directory, POINT_LOADING)
-        unloading_point = resolve_point(unloading_raw, directory, POINT_UNLOADING)
+        unloading_point = resolve_point(unloading_raw, directory, POINT_UNLOADING,
+                                        name_hint=unloading_name)
         if loading_point.raw and unloading_point.raw \
                 and _point_key(loading_point) == _point_key(unloading_point):
             warnings.append("погрузка и выгрузка совпали")
@@ -382,8 +465,10 @@ def build_plan(sheet: Sheet, roles: Mapping[str, int],
         if unloading_point.raw and not unloading_point.found:
             warnings.append("выгрузка не найдена в справочнике")
 
-        loading_index = loadings.add(loading_point, date) if loading_point.raw else 0
-        unloading_index = (unloadings.add(unloading_point)
+        loading_index = (loadings.add(loading_point, "" if has_trip_date else date)
+                         if loading_point.raw else 0)
+        unloading_index = (unloadings.add(unloading_point, unloading_date,
+                                          salon_inn)
                            if unloading_point.raw else 0)
 
         vehicles.append(VehicleRow(
@@ -436,18 +521,51 @@ def build_plan(sheet: Sheet, roles: Mapping[str, int],
     unresolved_unloading = [point for point in unloadings.points if not point.found]
     if unresolved_loading:
         problems.append(
-            "Погрузок нет в справочнике: "
+            "Погрузок нет в справочнике (будут добавлены при переносе): "
             + _list_points(unresolved_loading)
         )
     if unresolved_unloading:
         problems.append(
-            "Выгрузок нет в справочнике: "
+            "Выгрузок нет в справочнике (будут добавлены при переносе): "
             + _list_points(unresolved_unloading)
         )
     if not loadings.points:
         problems.append("Место погрузки в файле не найдено.")
     if not unloadings.points:
         problems.append("Место выгрузки в файле не найдено.")
+
+    # Колонки, которые не достались ни одной роли: молча пропущенные данные —
+    # именно то, из-за чего «всё выглядело распознанным», а в договоре не
+    # было ни получателя, ни дат.
+    used_columns = set(roles.values())
+    unused: List[Tuple[int, str]] = []
+    for index in range(sheet.width):
+        if index in used_columns:
+            continue
+        sample = next(
+            (str(value).strip() for value in sheet.column(index)
+             if str(value).strip()),
+            "",
+        )
+        if sample:
+            unused.append((index, sample))
+    for index, sample in unused[:MAX_UNUSED_COLUMNS]:
+        problems.append(
+            f"Колонка {index + 1} («{sample[:24]}») не распознана — "
+            f"данные из неё не перенесены."
+        )
+    if len(unused) > MAX_UNUSED_COLUMNS:
+        problems.append(
+            f"Нераспознанных колонок всего: {len(unused)}."
+        )
+
+    # Плановые даты договора: подача — самая ранняя дата рейса, завершение
+    # выгрузки — самая поздняя. Без второй даты берём даты точек погрузки
+    # (прежнее поведение), но завершение выгрузки в этом случае не выдумываем.
+    date_source = unloading_dates or [point.date for point in loadings.points
+                                     if point.date]
+    plan_loading_date = _edge_date(date_source, earliest=True)
+    plan_unloading_date = _edge_date(unloading_dates, earliest=False)
 
     route = build_route(
         [point.city for point in loadings.points],
@@ -467,6 +585,8 @@ def build_plan(sheet: Sheet, roles: Mapping[str, int],
         problems=tuple(problems),
         rows_total=sheet.height,
         rows_skipped=rows_skipped,
+        loading_date=plan_loading_date,
+        unloading_date=plan_unloading_date,
     )
     logger.info(
         "План импорта: машин=%s, погрузок=%s, выгрузок=%s, замечаний=%s, "

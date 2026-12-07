@@ -39,9 +39,12 @@ from services.table_import.columns import (  # noqa: F401  (реэкспорт �
     ROLE_DATE,
     ROLE_LOADING,
     ROLE_MODEL,
+    ROLE_SALON_INN,
     ROLE_TITLES,
     ROLE_TRIM,
     ROLE_UNLOADING,
+    ROLE_UNLOADING_DATE,
+    ROLE_UNLOADING_NAME,
     ROLE_VIN,
     ColumnProfile,
     describe_roles,
@@ -70,6 +73,7 @@ from services.table_import.reader import (
     read_xlsx,
 )
 from services.table_import.route import build_route, merge_routes
+from services.table_import.salons import SalonSaveResult, save_plan_points
 
 
 def detect_layout(sheet: Sheet, storage_path: Optional[Path] = None) -> dict:
@@ -141,11 +145,15 @@ __all__ = [
     "ROLE_DATE",
     "ROLE_LOADING",
     "ROLE_MODEL",
+    "ROLE_SALON_INN",
     "ROLE_TITLES",
     "ROLE_TRIM",
     "ROLE_UNLOADING",
+    "ROLE_UNLOADING_DATE",
+    "ROLE_UNLOADING_NAME",
     "ROLE_VIN",
     "ResolvedPoint",
+    "SalonSaveResult",
     "Sheet",
     "TableImportError",
     "VehicleRow",
@@ -162,4 +170,5 @@ __all__ = [
     "read_xlsx",
     "remember_layout",
     "resolve_point",
+    "save_plan_points",
 ]

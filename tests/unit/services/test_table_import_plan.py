@@ -14,8 +14,11 @@ from services.table_import.columns import (
     ROLE_DATE,
     ROLE_LOADING,
     ROLE_MODEL,
+    ROLE_SALON_INN,
     ROLE_TRIM,
     ROLE_UNLOADING,
+    ROLE_UNLOADING_DATE,
+    ROLE_UNLOADING_NAME,
     ROLE_VIN,
 )
 from services.table_import.plan import build_plan
@@ -224,3 +227,96 @@ def test_empty_sheet_gives_empty_plan():
     plan = build_plan(Sheet(source="пусто.xlsx", rows=()), ROLES_C, directory())
     assert plan.is_empty
     assert plan.rows_total == 0
+
+
+# ── Получатель и вторая дата из файла (рейс Бондарева) ─────────────────────
+
+#: Раскладка с колонкой получателя и второй датой.
+ROLES_FULL = {
+    ROLE_DATE: 0, ROLE_VIN: 1, ROLE_MODEL: 2, ROLE_TRIM: 3, ROLE_LOADING: 4,
+    ROLE_UNLOADING_NAME: 5, ROLE_UNLOADING: 6, ROLE_UNLOADING_DATE: 7,
+}
+
+ROW_FULL_1 = ("30.11.2026", VIN_1, "Aion V", "EX",
+              "Chekhov 1 Osnovnoy sklad (avto)",
+              'ООО "Мэйджор Авто Комплекс"', KAZAN_ADDRESS, "11.12.2026")
+ROW_FULL_2 = ("30.11.2026", VIN_2, "GS4", "GL 4WD",
+              "Chekhov 1 Osnovnoy sklad (avto)",
+              'ООО "Мэйджор Авто Комплекс"', KAZAN_ADDRESS, "12.12.2026")
+
+
+def test_receiver_name_is_taken_from_file():
+    """
+    Получатель печатается из файла, а не из справочника.
+
+    Именно из-за этого в договоре оказались «Ринг С» и «СТОЛИЦА» вместо
+    «Мэйджор Авто Комплекс»: имя точки бралось из базы.
+    """
+    plan = plan_of([ROW_FULL_1], ROLES_FULL)
+    assert plan.unloadings[0].name == 'ООО "Мэйджор Авто Комплекс"'
+    assert plan.unloadings[0].address == KAZAN_ADDRESS
+
+
+def test_second_date_goes_to_unloading_point_and_plan_dates():
+    plan = plan_of([ROW_FULL_1, ROW_FULL_2], ROLES_FULL)
+    assert plan.unloadings[0].date == "11.12.2026"
+    assert plan.loading_date == "11.12.2026", "подача — самая ранняя дата рейса"
+    assert plan.unloading_date == "12.12.2026", "выгрузка — самая поздняя"
+
+
+def test_order_date_is_not_put_into_loading_point_when_two_dates():
+    """При двух датах первая — дата заявки, и в точку погрузки она не идёт."""
+    plan = plan_of([ROW_FULL_1], ROLES_FULL)
+    assert plan.loadings[0].date == ""
+
+
+def test_salon_inn_from_file_reaches_the_point():
+    roles = dict(ROLES_FULL)
+    roles[ROLE_SALON_INN] = 8
+    row = ROW_FULL_1 + ("7707654321",)
+    plan = plan_of([row], roles)
+    assert plan.unloadings[0].salon_inn == "7707654321"
+
+
+def test_unused_column_is_reported():
+    """«Срочный» в 9-й колонке больше не проходит молча."""
+    row = ROW_FULL_1 + ("срочный",)
+    plan = plan_of([row], ROLES_FULL)
+    assert any("Колонка 9" in problem and "срочный" in problem
+               for problem in plan.problems)
+
+
+def test_new_unloading_address_is_marked_for_creation():
+    new_address = ("Липецкая область, г.о. город Липецк, г. Липецк, "
+                   "ул. 50 лет НЛМК, стр. 22а")
+    row = (ROW_FULL_1[0], ROW_FULL_1[1], "Aion V", "EX", ROW_FULL_1[4],
+           'ООО "Мэйджор Авто Комплекс"', new_address, "11.12.2026")
+    plan = plan_of([row], ROLES_FULL)
+
+    point = plan.unloadings[0]
+    assert point.new, "точки нет в справочнике"
+    assert point.name == 'ООО "Мэйджор Авто Комплекс"'
+    assert point in plan.new_points()
+    assert any("будут добавлены" in problem for problem in plan.problems)
+
+
+def test_city_on_skiy_suffix_is_kept_for_route():
+    """
+    Город «Березовский» — не район: он должен попасть в маршрут.
+
+    Раньше `_sane_city` отбрасывал всё на «-ский», и в договоре рейса
+    Бондарева маршрут кончался «Чехов - Липецк, Омск, Новосибирск».
+    """
+    beryozovsky = ("Свердловская область, м.о. Березовский, г Березовский, "
+                   "ул Кольцевая, стр. 4")
+    directory_with_point = directory() + [
+        DirectoryRecord(id=619, point_type=POINT_UNLOADING,
+                        address=beryozovsky, name='ООО "СТОЛИЦА"',
+                        city="березовский", salon_city="Березовский"),
+    ]
+    row = (ROW_FULL_1[0], ROW_FULL_1[1], "Aion V", "EX", ROW_FULL_1[4],
+           'ООО "Мэйджор Авто Комплекс"', beryozovsky, "12.12.2026")
+    plan = build_plan(sheet([row]), ROLES_FULL, directory_with_point)
+
+    assert plan.unloadings[0].city == "Березовский"
+    assert plan.route == "Чехов - Березовский"

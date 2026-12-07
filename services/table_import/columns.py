@@ -33,6 +33,7 @@ import re
 from dataclasses import dataclass, field
 from typing import Dict, Iterable, List, Mapping, Sequence, Tuple
 
+from core.validation.checksums import inn_checksum_ok
 from services.table_import.reader import Sheet
 
 # ── Роли колонок ────────────────────────────────────────────────────────────
@@ -49,15 +50,30 @@ ROLE_DATE = "date"
 ROLE_DRIVER = "driver"
 ROLE_PLATE = "plate"
 
+#: Грузополучатель/салон: отдельная колонка с юрлицом рядом с адресом
+#: выгрузки. В прежних файлах её не было, и наименование точки бралось из
+#: справочника адресов — из-за этого в договор попадало чужое юрлицо.
+ROLE_UNLOADING_NAME = "unloading_name"
+
+#: Вторая дата. В файлах встречаются ДВЕ: дата заявки и дата выгрузки
+#: по строке. Роль «Дата» — первая (левее), эта — вторая.
+ROLE_UNLOADING_DATE = "unloading_date"
+
+#: ИНН салона/грузополучателя, если заказчик присылает его в таблице:
+#: по нему при импорте сверяется организация и заполняются КПП/ОГРН/адрес.
+ROLE_SALON_INN = "salon_inn"
+
 #: Порядок ролей в интерфейсе (и в подписи раскладки).
 ROLES: Tuple[str, ...] = (
     ROLE_VIN, ROLE_MODEL, ROLE_TRIM, ROLE_LOADING, ROLE_UNLOADING, ROLE_DATE,
-    ROLE_DRIVER, ROLE_PLATE,
+    ROLE_DRIVER, ROLE_PLATE, ROLE_UNLOADING_NAME, ROLE_UNLOADING_DATE,
+    ROLE_SALON_INN,
 )
 
 #: Роли, которые попадают в план импорта (их можно выбрать в диалоге).
 IMPORT_ROLES: Tuple[str, ...] = (
     ROLE_VIN, ROLE_MODEL, ROLE_TRIM, ROLE_LOADING, ROLE_UNLOADING, ROLE_DATE,
+    ROLE_UNLOADING_NAME, ROLE_UNLOADING_DATE, ROLE_SALON_INN,
 )
 
 #: Человекочитаемые названия ролей (для диалога и замечаний).
@@ -70,6 +86,9 @@ ROLE_TITLES: Dict[str, str] = {
     ROLE_DATE: "Дата",
     ROLE_DRIVER: "Водитель",
     ROLE_PLATE: "Госномер",
+    ROLE_UNLOADING_NAME: "Получатель (салон)",
+    ROLE_UNLOADING_DATE: "Дата выгрузки",
+    ROLE_SALON_INN: "ИНН салона",
 }
 
 # ── Признаки значений ───────────────────────────────────────────────────────
@@ -123,6 +142,7 @@ KIND_PLATE = "N"
 KIND_FIO = "F"
 KIND_ORG = "O"
 KIND_MODEL = "M"
+KIND_INN = "I"
 KIND_TEXT = "T"
 KIND_EMPTY = "E"
 
@@ -160,6 +180,8 @@ class ColumnProfile:
             return KIND_FIO
         if self.score("org") >= ROLE_THRESHOLD:
             return KIND_ORG
+        if self.score("inn") >= ROLE_THRESHOLD:
+            return KIND_INN
         if self.score("model") >= ROLE_THRESHOLD:
             return KIND_MODEL
         return KIND_TEXT
@@ -226,6 +248,20 @@ def is_number(value: str) -> bool:
     return bool(NUMBER_RE.match(str(value or "").strip()))
 
 
+def is_inn(value: str) -> bool:
+    """
+    Значение похоже на ИНН организации (10) или ИП (12) — с контрольными.
+
+    Проверяется не только длина: номер заявки из десяти цифр ИНН не станет,
+    поэтому у колонки с ИНН не бывает ложных срабатываний на код клиента.
+    """
+    text = str(value or "").strip()
+    if not text or any(char.isalpha() for char in text):
+        return False
+    digits = re.sub(r"\D", "", text)
+    return len(digits) in (10, 12) and inn_checksum_ok(digits)
+
+
 def is_model_like(value: str) -> bool:
     """
     Строка похожа на марку/модель/комплектацию автомобиля.
@@ -255,6 +291,7 @@ CHECKS: Dict[str, object] = {
     "plate": is_plate,
     "fio": is_fio,
     "org": is_org,
+    "inn": is_inn,
     "model": is_model_like,
     "number": is_number,
 }
@@ -347,13 +384,17 @@ def detect_roles(profiles: Sequence[ColumnProfile]) -> Dict[str, int]:
     Порядок назначения важен:
       1. VIN — самый надёжный признак (17 символов);
       2. водитель и госномер — чтобы их НЕ принять за марку;
-      3. дата — чтобы её НЕ принять за марку;
-      4. места: первые две «точечные» колонки слева направо — это погрузка,
+      3. ИНН салона — по контрольным цифрам; колонка цифр иначе попала бы
+         в «дату» или в мусор;
+      4. даты: первая (левее) — «Дата» (заявка/рейс), вторая — «Дата
+         выгрузки». Раньше роль была одна, и в неё попадала дата заявки;
+      5. места: первые две «точечные» колонки слева направо — это погрузка,
          затем выгрузка. Порядок колонок в файлах заказчиков совпадает с
          порядком маршрута (сначала завод/склад, потом салон);
-      5. марка/модель: колонка РЯДОМ с VIN (слева или справа) и
-         комплектация — следующая за ней;
-      6. юрлицо — только для подписи раскладки, в план не идёт.
+      6. получатель (салон) — колонка юрлица: раньше её не читали вовсе, и
+         наименование точки бралось из справочника;
+      7. марка/модель: колонка РЯДОМ с VIN (слева или справа) и
+         комплектация — следующая за ней.
 
     Возвращает {роль: номер колонки}; отсутствующей роли в словаре нет.
     """
@@ -368,7 +409,19 @@ def detect_roles(profiles: Sequence[ColumnProfile]) -> Dict[str, int]:
     assign(ROLE_VIN, _vin_column(profiles))
     assign(ROLE_DRIVER, _best(profiles, taken, "fio", ROLE_THRESHOLD))
     assign(ROLE_PLATE, _best(profiles, taken, "plate", ROLE_THRESHOLD))
-    assign(ROLE_DATE, _best(profiles, taken, "date", ROLE_THRESHOLD))
+    assign(ROLE_SALON_INN, _best(profiles, taken, "inn", ROLE_THRESHOLD))
+
+    # Две даты — две роли. Порядок слева направо: «Дата» (заявка/рейс),
+    # затем «Дата выгрузки». При одной дате вторая роль просто не появляется.
+    dates = [
+        column.index for column in profiles
+        if column.index not in taken and column.filled
+        and column.score("date") >= ROLE_THRESHOLD
+    ]
+    if dates:
+        assign(ROLE_DATE, dates[0])
+    if len(dates) > 1:
+        assign(ROLE_UNLOADING_DATE, dates[1])
 
     places = [
         column.index for column in profiles
@@ -379,6 +432,8 @@ def detect_roles(profiles: Sequence[ColumnProfile]) -> Dict[str, int]:
         assign(ROLE_LOADING, places[0])
     if len(places) > 1:
         assign(ROLE_UNLOADING, places[1])
+
+    assign(ROLE_UNLOADING_NAME, _best(profiles, taken, "org", ROLE_THRESHOLD))
 
     vin_index = roles.get(ROLE_VIN, -1)
     if vin_index >= 0:
@@ -451,10 +506,13 @@ __all__ = [
     "ROLE_LOADING",
     "ROLE_MODEL",
     "ROLE_PLATE",
+    "ROLE_SALON_INN",
     "ROLE_THRESHOLD",
     "ROLE_TITLES",
     "ROLE_TRIM",
     "ROLE_UNLOADING",
+    "ROLE_UNLOADING_DATE",
+    "ROLE_UNLOADING_NAME",
     "ROLE_VIN",
     "VIN_RE",
     "describe_roles",
@@ -462,6 +520,7 @@ __all__ = [
     "is_address",
     "is_date",
     "is_fio",
+    "is_inn",
     "is_model_like",
     "is_number",
     "is_org",

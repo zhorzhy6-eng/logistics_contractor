@@ -19,14 +19,18 @@ from services.table_import.columns import (
     ROLE_LOADING,
     ROLE_MODEL,
     ROLE_PLATE,
+    ROLE_SALON_INN,
     ROLE_TRIM,
     ROLE_UNLOADING,
+    ROLE_UNLOADING_DATE,
+    ROLE_UNLOADING_NAME,
     ROLE_VIN,
     describe_roles,
     detect_roles,
     is_address,
     is_date,
     is_fio,
+    is_inn,
     is_model_like,
     is_org,
     is_place,
@@ -243,13 +247,66 @@ def test_signature_differs_for_different_layouts():
 def test_signature_has_no_data():
     """Подпись — только типы колонок: её можно писать в журнал и файл."""
     signature = layout_signature(profile_columns(layout_c()))
-    assert set(signature) <= set("VAPDNFOMTE")
+    assert set(signature) <= set("VAPDNFOMTEI")
 
 
 def test_detect_roles_without_vin_gives_no_vin_role():
     sheet = sheet_of([["a", "b", "c"], ["d", "e", "f"]])
     roles = detect_roles(profile_columns(sheet))
     assert ROLE_VIN not in roles
+
+
+# ── Раскладка с получателем и второй датой (файл оператора) ────────────────
+
+def real_layout() -> Sheet:
+    """
+    Файл с двумя датами и колонкой получателя — как «Новая таблица.xlsx».
+
+    Прежний разбор её не понимал: дата заявки уходила в точку погрузки,
+    вторая дата и юрлицо получателя пропадали, и в договор попадало имя
+    из справочника.
+    """
+    return sheet_of([
+        ["30.11.2026", VIN_1, "Aion V", "EX", WAREHOUSE,
+         'ООО "Мэйджор Авто Комплекс"', ADDRESS_UNLOADING,
+         "Бондарев Роман Владимирович", "SCANIA", "У163НО716", "11.12.2026"],
+        ["30.11.2026", VIN_2, "GS4", "GL 4WD", WAREHOUSE,
+         'ООО "Мэйджор Авто Комплекс"', ADDRESS_UNLOADING,
+         "Бондарев Роман Владимирович", "SCANIA", "У163НО716", "12.12.2026"],
+    ])
+
+
+def test_real_layout_roles_with_receiver_and_second_date():
+    roles = detect_roles(profile_columns(real_layout()))
+    assert roles[ROLE_VIN] == 1
+    assert roles[ROLE_MODEL] == 2
+    assert roles[ROLE_TRIM] == 3
+    assert roles[ROLE_LOADING] == 4
+    assert roles[ROLE_UNLOADING] == 6
+    assert roles[ROLE_DRIVER] == 7
+    assert roles[ROLE_PLATE] == 9
+    assert roles[ROLE_DATE] == 0, "первая дата — дата заявки"
+    assert roles[ROLE_UNLOADING_DATE] == 10, "вторая дата — дата рейса"
+    assert roles[ROLE_UNLOADING_NAME] == 5, "колонка юрлица — получатель"
+
+
+def test_salon_inn_column_is_detected():
+    """Колонка ИНН (10/12 цифр с контрольными) отделяется от прочих цифр."""
+    sheet = sheet_of([
+        ["7707654321", VIN_1, ADDRESS_LOADING],
+        ["7707083893", VIN_2, ADDRESS_LOADING],
+    ])
+    roles = detect_roles(profile_columns(sheet))
+    assert roles[ROLE_SALON_INN] == 0
+
+
+def test_inn_predicate_checks_control_digits():
+    assert is_inn("7707654321")
+    assert is_inn("500100732259")
+    assert not is_inn("7707654320"), "контрольная цифра не сходится"
+    assert not is_inn("1234567890")
+    assert not is_inn("ООО Ромашка")
+    assert not is_inn("7707654321/770701001")
 
 
 # ── Проверка сохранённой раскладки ──────────────────────────────────────────

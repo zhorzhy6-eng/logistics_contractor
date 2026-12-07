@@ -17,10 +17,12 @@ from services.table_import.points import (
     HOW_EMPTY,
     HOW_NOT_FOUND,
     HOW_SALON_CODE,
+    HOW_STRICT,
     HOW_WAREHOUSE,
     POINT_LOADING,
     POINT_UNLOADING,
     DirectoryRecord,
+    address_key,
     address_similarity,
     city_of,
     place_names,
@@ -140,11 +142,35 @@ def test_unknown_salon_code_is_not_found():
     assert point.address == "JMR-Z999"
 
 
-def test_full_address_resolves_by_address():
+def test_full_address_resolves_strictly_by_address():
+    """
+    Адрес сверяется СТРОГО: совпал с записью — это она и есть.
+
+    Раньше здесь была «похожесть» (`адрес`), и в договор мог уехать чужой
+    салон того же города. Теперь точное совпадение помечается отдельно.
+    """
     point = resolve_point(CHEKHOV_ADDRESS, directory(), POINT_LOADING)
-    assert point.how == HOW_ADDRESS
+    assert point.how == HOW_STRICT
     assert point.record_id == 1
     assert point.confident
+    assert not point.new
+
+
+def test_nearby_address_of_another_salon_is_not_substituted():
+    """
+    Похожий адрес (тот же город, другая улица) — НЕ эта запись.
+
+    Проверка на рейс Бондарева: «Ринг С» (Липецк) не должен подставляться
+    вместо адреса из файла, если в справочнике лежит только он.
+    """
+    point = resolve_point(
+        "Липецкая область, г.о. город Липецк, г. Липецк, ул. Другая, д. 1",
+        directory(),
+        POINT_UNLOADING,
+    )
+    assert point.how == HOW_NOT_FOUND
+    assert point.new, "точку нужно завести в справочнике"
+    assert point.address.startswith("Липецкая область, г.о. город Липецк")
 
 
 def test_unknown_address_is_not_found_and_keeps_raw():

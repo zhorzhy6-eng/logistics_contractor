@@ -26,7 +26,13 @@
 
 Ничего не находится → точка остаётся как введена (адрес = то, что было в
 файле), а в плане появляется замечание: в диалоге импорта это видно и
-правится руками. В справочник импорт НЕ пишет.
+правится руками. Такую точку затем ДОБАВЛЯЕТ в справочник отдельный сервис
+(`salons.py`) — сам разбор в базу не пишет.
+
+Сверка адреса со справочником — СТРОГАЯ (нормализованное равенство, см.
+`address_key`): «похожий» адрес не подменяется чужим, иначе в договор и в
+ЭТрН уезжает другой салон. Приблизительное сходство (`address_similarity`)
+осталось только для кодов склада и названий мест, где точного адреса нет.
 
 Город для маршрута берётся в таком порядке: `salon_city` → `city` (если это
 не улица и не район) → населённый пункт из адреса → название места из кода.
@@ -49,6 +55,7 @@ logger = logging.getLogger("services.table_import.points")
 
 # ── Как точка найдена (для диалога и замечаний) ─────────────────────────────
 HOW_ADDRESS = "адрес"
+HOW_STRICT = "адрес (точно)"
 HOW_SALON_CODE = "код салона"
 HOW_WAREHOUSE = "код склада"
 HOW_NOT_FOUND = "не найдено"
@@ -131,6 +138,7 @@ class DirectoryRecord:
     salon_city: str = ""
     salon_code: str = ""
     usage: int = 0
+    inn: str = ""
 
     def is_loading(self) -> bool:
         return self.point_type == POINT_LOADING
@@ -147,11 +155,14 @@ class ResolvedPoint:
     record_id: Any = None
     how: str = HOW_NOT_FOUND
     score: float = 0.0
+    #: Точки нет в справочнике — её нужно создать при переносе в форму.
+    new: bool = False
 
     @property
     def found(self) -> bool:
         """Точка найдена в справочнике."""
-        return self.how in (HOW_ADDRESS, HOW_SALON_CODE, HOW_WAREHOUSE)
+        return self.how in (HOW_ADDRESS, HOW_STRICT, HOW_SALON_CODE,
+                            HOW_WAREHOUSE)
 
     @property
     def confident(self) -> bool:
@@ -175,7 +186,53 @@ def record_from_row(row: Mapping[str, Any]) -> DirectoryRecord:
         salon_city=str(row.get("salon_city") or "").strip(),
         salon_code=str(row.get("salon_code") or "").strip(),
         usage=int(row.get("usage_count") or 0),
+        inn=str(row.get("salon_inn") or "").strip(),
     )
+
+
+# ── Строгое сравнение адресов ──────────────────────────────────────────────
+
+#: Пунктуация, которая не делает адрес другим: «г. Липецк» = «г Липецк»,
+#: «стр. 22а» = «стр 22а».
+_ADDRESS_PUNCT = re.compile(r"[«»\"'`.,;:()\[\]]+")
+#: Маркеры населённого пункта — по ним видно, что слово за ними ГОРОД, а не
+#: прилагательное-район («г Березовский» — город, «Березовский район» — нет).
+_SETTLEMENT_WORDS = r"(?:г|город|пгт|рп|пос|с|п|д|аул|ст-ца|станица)"
+
+
+def address_key(value: str) -> str:
+    """
+    Ключ адреса для СТРОГОГО сравнения: регистр, «ё», пунктуация, пробелы.
+
+    «Липецкая область, г.о. город Липецк, ул. 50 лет НЛМК, стр. 22а»
+    и «Липецкая область, г.о. город Липецк, ул 50 лет НЛМК, стр 22а» —
+    один адрес; «Липецк, ул. 50 лет НЛМК, стр. 22б» — уже другой.
+    Никакого «похоже на»: сравнение только на равенство.
+    """
+    text = str(value or "").casefold().replace("ё", "е")
+    text = _ADDRESS_PUNCT.sub(" ", text)
+    return " ".join(text.split())
+
+
+def _find_strict(address: str, directory: Sequence[DirectoryRecord],
+                 point_type: str) -> Optional[DirectoryRecord]:
+    """Запись справочника с ТЕМ ЖЕ адресом (нормализованное равенство)."""
+    key = address_key(address)
+    if not key:
+        return None
+    best: Optional[DirectoryRecord] = None
+    best_key: Tuple[int, int, int] = (-1, -1, -1)
+    for record in directory:
+        if address_key(record.address) != key:
+            continue
+        key_tuple = (
+            1 if record.point_type == point_type else 0,
+            1 if record.name else 0,
+            int(record.usage or 0),
+        )
+        if key_tuple > best_key:
+            best, best_key = record, key_tuple
+    return best
 
 
 # ── Транслитерация и разбор кода склада ────────────────────────────────────
@@ -438,12 +495,33 @@ def _is_street_word(address: str, word: str) -> bool:
     return False
 
 
+def _named_as_settlement(address: str, word: str) -> bool:
+    """
+    Слово стоит в адресе после маркера населённого пункта («г Березовский»).
+
+    Нужно, чтобы отличить ГОРОД «Березовский» от района «Березовский»:
+    прилагательное на «-ский» выглядит как район, и раньше такой город
+    молча выпадал из маршрута (рейс Бондарева: «Чехов - Липецк, Омск,
+    Новосибирск» без Березовского).
+    """
+    text = str(address or "").casefold().replace("ё", "е")
+    target = str(word or "").casefold().replace("ё", "е").strip()
+    if not text or not target:
+        return False
+    pattern = re.compile(
+        rf"(?:^|[,\s]){_SETTLEMENT_WORDS}\.?\s+{re.escape(target)}(?=[,\s]|$)"
+    )
+    return bool(pattern.search(text))
+
+
 def _sane_city(value: str, address: str = "") -> str:
     """
     Годится ли значение как город для маршрута.
 
     Отбрасываются пустое, обрывки («Санкт-», «Ростов-на-»), районы
     («Одинцовский»), служебные слова («склад», «ТЛЦ»), цифры и улицы.
+    Исключение — прилагательное, которое в адресе стоит как населённый
+    пункт: «г Березовский» — город, а не район.
     """
     city = str(value or "").strip()
     if len(city) < 3:
@@ -453,7 +531,7 @@ def _sane_city(value: str, address: str = "") -> str:
         return ""
     if city.endswith("-") or any(char.isdigit() for char in city):
         return ""
-    if low.endswith(DISTRICT_ENDINGS):
+    if low.endswith(DISTRICT_ENDINGS) and not _named_as_settlement(address, low):
         return ""
     if address and _is_street_word(address, low):
         return ""
@@ -527,16 +605,24 @@ def _title_city(value: str) -> str:
 # ── Разрешение точки ───────────────────────────────────────────────────────
 
 def resolve_point(raw: str, directory: Sequence[DirectoryRecord],
-                  point_type: str = POINT_LOADING) -> ResolvedPoint:
+                  point_type: str = POINT_LOADING,
+                  name_hint: str = "") -> ResolvedPoint:
     """
     Значение из файла → точка маршрута.
 
     :param raw: что стоит в ячейке файла (адрес, код склада или код салона);
     :param directory: записи справочника адресов (см. `directory.load_directory`);
     :param point_type: какой список справочника предпочитать при равном
-        совпадении — `loading` для погрузки, `unloading` для выгрузки.
+        совпадении — `loading` для погрузки, `unloading` для выгрузки;
+    :param name_hint: наименование получателя из файла (колонка «Получатель»).
+        Если оно есть — печатается оно, а не имя из справочника.
+
+    Адрес сверяется СТРОГО (`_find_strict`): похожий адрес не подменяется.
+    Адреса нет в справочнике → точка возвращается как «новая» (`new=True`),
+    чтобы при переносе в форму её можно было завести.
     """
     text = " ".join(str(raw or "").split())
+    name = " ".join(str(name_hint or "").split())
     if not text:
         return ResolvedPoint(raw="", address="", how=HOW_EMPTY)
 
@@ -546,20 +632,46 @@ def resolve_point(raw: str, directory: Sequence[DirectoryRecord],
             return ResolvedPoint(
                 raw=text,
                 address=record.address,
-                name=record.name,
+                name=name or record.name,
                 city=city_of(record, text),
                 record_id=record.id,
                 how=HOW_SALON_CODE,
                 score=1.0,
             )
-        return ResolvedPoint(raw=text, address=text, how=HOW_NOT_FOUND)
+        return ResolvedPoint(raw=text, address=text, name=name,
+                             how=HOW_NOT_FOUND, new=True)
 
+    # Адрес: только строгое совпадение. «Похожий» адрес — это другой салон,
+    # и подменять его нельзя: в договор и ЭТрН уехало бы чужое юрлицо.
+    if is_address(text):
+        record = _find_strict(text, directory, point_type)
+        if record is not None:
+            return ResolvedPoint(
+                raw=text,
+                address=record.address,
+                name=name or record.name,
+                city=city_of(record, text),
+                record_id=record.id,
+                how=HOW_STRICT,
+                score=1.0,
+            )
+        return ResolvedPoint(
+            raw=text,
+            address=text,
+            name=name,
+            city=city_of(None, text),
+            how=HOW_NOT_FOUND,
+            new=True,
+        )
+
+    # Не адрес и не код салона: код склада или название места. Здесь адреса
+    # в файле нет вовсе, поэтому работает поиск по словам (см. _find_by_place).
     record, score = _find_by_address(text, directory, point_type)
     if record is not None:
         return ResolvedPoint(
             raw=text,
             address=record.address,
-            name=record.name,
+            name=name or record.name,
             city=city_of(record, text),
             record_id=record.id,
             how=HOW_ADDRESS,
@@ -569,14 +681,6 @@ def resolve_point(raw: str, directory: Sequence[DirectoryRecord],
     # Адрес, которого нет в справочнике, НЕ разбирается по названиям мест:
     # иначе из «355047, Ставропольский край, …» выцепилось бы слово
     # «ставрополь» и точка уехала бы к первому салону этого города.
-    if is_address(text):
-        return ResolvedPoint(
-            raw=text,
-            address=text,
-            city=city_of(None, text),
-            how=HOW_NOT_FOUND,
-        )
-
     names = place_names(text)
     if names:
         record, score = _find_by_place(names, directory, point_type)
@@ -584,7 +688,7 @@ def resolve_point(raw: str, directory: Sequence[DirectoryRecord],
             return ResolvedPoint(
                 raw=text,
                 address=record.address,
-                name=record.name,
+                name=name or record.name,
                 city=city_of(record, text, names),
                 record_id=record.id,
                 how=HOW_WAREHOUSE,
@@ -594,8 +698,10 @@ def resolve_point(raw: str, directory: Sequence[DirectoryRecord],
     return ResolvedPoint(
         raw=text,
         address=text,
+        name=name,
         city=city_of(None, text, names),
         how=HOW_NOT_FOUND,
+        new=True,
     )
 
 
@@ -614,11 +720,13 @@ __all__ = [
     "HOW_EMPTY",
     "HOW_NOT_FOUND",
     "HOW_SALON_CODE",
+    "HOW_STRICT",
     "HOW_WAREHOUSE",
     "PLACE_STOP_WORDS",
     "POINT_LOADING",
     "POINT_UNLOADING",
     "ResolvedPoint",
+    "address_key",
     "address_similarity",
     "address_words",
     "city_of",

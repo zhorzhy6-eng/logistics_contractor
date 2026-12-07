@@ -360,3 +360,78 @@ def _answer(asked: list, mode: str):
         asked.append(mode)
         return mode
     return ask
+
+
+# ── Новые салоны в справочнике адресов ──────────────────────────────────────
+
+NEW_ADDRESS = "Тестовая область, г Тестоград, ул. Новая, д. 5"
+NEW_SALON_NAME = 'ООО "Новый Салон"'
+
+
+def make_file_with_new_salon(path: Path) -> Path:
+    """Файл, где адрес выгрузки отсутствует в справочнике."""
+    from openpyxl import Workbook
+
+    workbook = Workbook()
+    sheet = workbook.active
+    sheet.append(["30.11.2026", VIN_1, "S9", "SX Premium",
+                  "Chekhov 1 Osnovnoy sklad (avto)", NEW_SALON_NAME,
+                  NEW_ADDRESS, "Иванов Иван Иванович", "volvo",
+                  "04KG667ARJ", "02.12.2026"])
+    workbook.save(str(path))
+    workbook.close()
+    return path
+
+
+def _new_salon_rows(address_book):
+    from db.crud.addresses import get_addresses
+
+    return [
+        row for row in get_addresses("unloading", limit=5000)
+        if row.get("address") == NEW_ADDRESS
+    ]
+
+
+def test_salon_checkbox_is_checked_by_default(qt_app):
+    dialog = dialog_for(qt_app)
+    assert dialog.salon_check.isChecked() is True
+    assert "справочник" in dialog.salon_check.text().lower()
+    dialog.deleteLater()
+
+
+def test_transfer_adds_new_salon_to_address_book(qt_app, address_book,
+                                                 work_file, quiet_messages,
+                                                 monkeypatch):
+    """Новая точка выгрузки заводится в справочнике с именем из файла."""
+    from services.table_import import salons as salons_module
+
+    # Сеть не нужна: без клиента запись создаётся с адресом и названием.
+    monkeypatch.setattr(salons_module, "_default_client", lambda: None)
+    dialog = dialog_for(qt_app, storage=work_file("layouts.json"))
+    dialog.load_file(make_file_with_new_salon(work_file("new.xlsx")))
+
+    dialog._on_transfer()
+
+    rows = _new_salon_rows(address_book)
+    assert len(rows) == 1, "новая точка выгрузки добавлена в справочник"
+    assert rows[0]["salon_name"] == NEW_SALON_NAME
+    summary = str(quiet_messages[-1][2]) if quiet_messages else ""
+    assert "справочник адресов" in summary.lower()
+
+
+def test_unchecked_salon_box_keeps_address_book_untouched(qt_app, address_book,
+                                                          work_file,
+                                                          quiet_messages,
+                                                          monkeypatch):
+    from services.table_import import salons as salons_module
+
+    monkeypatch.setattr(salons_module, "_default_client", lambda: None)
+    dialog = dialog_for(qt_app, storage=work_file("layouts.json"))
+    dialog.load_file(make_file_with_new_salon(work_file("new.xlsx")))
+    dialog.salon_check.setChecked(False)
+
+    dialog._on_transfer()
+
+    assert _new_salon_rows(address_book) == []
+    assert any("В базу ничего не записано" in str(item[2])
+               for item in quiet_messages)
