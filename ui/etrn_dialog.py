@@ -795,10 +795,61 @@ class EtrnDialog(QDialog):
         return points[0]
 
     def _all_unloadings(self) -> List[Dict[str, Any]]:
-        """Все места выгрузки: точки заявки плюс добавленные вручную."""
+        """
+        Все места выгрузки: точки заявки + добавленные вручную + те, что
+        указаны у машин во вкладке «Перевозимые авто».
+
+        У машины может стоять «Выгрузка 2», даже когда в таблице точек
+        договора одна выгрузка (или она не сохранилась). Такие выгрузки
+        добавляются сюда, чтобы окно не собирало одну накладную вместо двух
+        (жалоба 07.12.2026: ТЕРРА АВТО и Алькор).
+        """
         points = [dict(point) for point in (self.contract.unloadings or [])]
         points.extend(self.manual_unloadings)
+        seen_ids = {
+            str(point.get("address_id")) for point in points
+            if point.get("address_id") not in (None, "", 0)
+        }
+        for vehicle in self.vehicles or []:
+            if not isinstance(vehicle, dict):
+                continue
+            index = vehicle.get("unloading_index") or 0
+            record_id = vehicle.get("unloading_address_id")
+            try:
+                index = int(index)
+            except (TypeError, ValueError):
+                index = 0
+            # Выгрузка уже есть в списке (по номеру или по ссылке).
+            if 1 <= index <= len(points):
+                continue
+            if record_id not in (None, "", 0):
+                key = str(record_id)
+                if key in seen_ids:
+                    continue
+                seen_ids.add(key)
+                record = self._record_by_id(record_id)
+                address = str(record.get("address") or "").strip()
+                points.append({
+                    "address": address,
+                    "address_id": record_id,
+                    "name": str(record.get("salon_name") or "").strip(),
+                    "salon_name": str(record.get("salon_name") or "").strip(),
+                    "salon_inn": str(record.get("salon_inn") or "").strip(),
+                    "salon_kpp": str(record.get("salon_kpp") or "").strip(),
+                    "salon_phone": str(record.get("salon_phone") or "").strip(),
+                })
         return points
+
+    @staticmethod
+    def _record_by_id(record_id: Any) -> Dict[str, Any]:
+        """Запись справочника адресов по id (или пустая)."""
+        try:
+            from db.crud.addresses import get_address
+
+            return get_address(int(record_id)) or {}
+        except Exception as exc:  # noqa: BLE001 — справочник может быть занят
+            logger.warning("Адрес по id: %s", type(exc).__name__)
+            return {}
 
     def _loading_point(self) -> Dict[str, Any]:
         return self._point_by_combo(

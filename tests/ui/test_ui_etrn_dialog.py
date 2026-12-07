@@ -598,7 +598,8 @@ def test_dimensions_in_generated_xml(dialog, quiet):
 # Папка файла: рядом с договором и кнопка «Открыть папку»
 # ─────────────────────────────────────────────────────────────
 
-def _make_window(monkeypatch, qt_app, tmp_path, contract=None, **kwargs):
+def _make_window(monkeypatch, qt_app, tmp_path, contract=None, vehicles=None,
+                 **kwargs):
     from ui import etrn_dialog as module
 
     monkeypatch.setattr(module, "load_profile", lambda: dict(PROFILE))
@@ -613,7 +614,7 @@ def _make_window(monkeypatch, qt_app, tmp_path, contract=None, **kwargs):
     monkeypatch.setattr(module, "get_spec", lambda kind, model: {})
     monkeypatch.setattr(module, "save_spec", lambda *a, **k: True)
     return module.EtrnDialog(
-        contract or make_contract(), VEHICLES, address_of=lookup,
+        contract or make_contract(), vehicles or VEHICLES, address_of=lookup,
         output_dir=str(tmp_path), **kwargs,
     )
 
@@ -1889,5 +1890,74 @@ def test_generate_all_with_manual_salon(monkeypatch, qt_app, tmp_path, quiet):
         files = [item for item in quiet if item[0] == "files"]
         assert files, "итоговое окно не показано"
         assert len(files[0][1]) == 2
+    finally:
+        window.deleteLater()
+
+
+# ─────────────────────────────────────────────────────────────
+# Автосверка с вкладкой «Перевозимые авто»
+# ─────────────────────────────────────────────────────────────
+
+def test_unloadings_come_from_vehicles(monkeypatch, qt_app, isolated_db, tmp_path):
+    """
+    Выгрузки берутся ещё и у машин: в таблице договора их может не быть.
+
+    Оператор видит у машин «Выгрузка 1 — ТЕРРА АВТО» и «Выгрузка 2 —
+    Алькор», а в точках договора одна выгрузка — окно должно собрать обе
+    накладные (жалоба 07.12.2026).
+    """
+    from db.crud.addresses import save_address, set_address_details
+
+    first = save_address("unloading", "Адрес 1", salon_name='ООО "ТЕРРА АВТО"',
+                         salon_inn="5904205635")
+    set_address_details(first, {"salon_phone": "+73422921309"})
+    second = save_address("unloading", "Адрес 2", salon_name='ООО "Алькор"',
+                          salon_inn="5904200000")
+    set_address_details(second, {"salon_phone": "+73422000000"})
+
+    contract = make_contract()
+    contract.unloadings = []
+    vehicles = [
+        dict(VEHICLES[0], unloading_index=1, unloading_address_id=first),
+        {"vin": "EC3DLUFD2TC018298", "brand_model": "JETOUR X70",
+         "mass": "1800", "unloading_index": 2,
+         "unloading_address_id": second},
+    ]
+
+    window = _make_window(
+        monkeypatch, qt_app, tmp_path, contract=contract, vehicles=vehicles,
+    )
+    try:
+        points = window._all_unloadings()
+        assert len(points) == 2
+
+        window.unloading_combo.setCurrentIndex(1)
+        assert window.consignee_name.text() == 'ООО "Алькор"'
+        assert window.consignee_inn.text() == "5904200000"
+        assert window.consignee_phone.text() == "+73422000000"
+    finally:
+        window.deleteLater()
+
+
+def test_unloadings_from_vehicles_do_not_duplicate(monkeypatch, qt_app,
+                                                   isolated_db, tmp_path):
+    """Точка, которая уже есть в заявке, второй раз не добавляется."""
+    from db.crud.addresses import save_address
+
+    first = save_address("unloading", "Адрес 1", salon_name='ООО "ТЕРРА АВТО"',
+                         salon_inn="5904205635")
+    contract = make_contract()
+    contract.unloadings = [
+        {"address": "Адрес 1", "address_id": first, "name": 'ООО "ТЕРРА АВТО"'},
+    ]
+    vehicles = [
+        dict(VEHICLES[0], unloading_index=1, unloading_address_id=first),
+    ]
+
+    window = _make_window(
+        monkeypatch, qt_app, tmp_path, contract=contract, vehicles=vehicles,
+    )
+    try:
+        assert len(window._all_unloadings()) == 1
     finally:
         window.deleteLater()
