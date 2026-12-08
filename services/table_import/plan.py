@@ -386,10 +386,6 @@ def build_plan(sheet: Sheet, roles: Mapping[str, int],
     loading_column = roles.get(ROLE_LOADING, -1)
     unloading_column = roles.get(ROLE_UNLOADING, -1)
     vin_column = roles[ROLE_VIN]
-    # Две даты в файле: «Дата» — заявка/рейс, «Дата выгрузки» — по строке.
-    # При двух датах дата заявки в точку погрузки НЕ пишется (иначе в
-    # таблицу «Места погрузки» попадала дата оформления заявки).
-    has_trip_date = ROLE_UNLOADING_DATE in roles
 
     for row in sheet.rows:
         vin = _cell(row, vin_column).strip().upper()
@@ -409,7 +405,8 @@ def build_plan(sheet: Sheet, roles: Mapping[str, int],
             no_brand += 1
             warnings.append("марка/модель не определена")
 
-        date = _date_of(row, roles)
+        # Даты строк нужны только для ПЛАНОВЫХ дат договора (ниже): в места
+        # они не попадают (решение оператора 08.12.2026).
         unloading_date = _unloading_date_of(row, roles)
         if unloading_date:
             unloading_dates.append(unloading_date)
@@ -473,10 +470,13 @@ def build_plan(sheet: Sheet, roles: Mapping[str, int],
         if unloading_point.raw and not unloading_point.found:
             warnings.append("выгрузка не найдена в справочнике")
 
-        loading_index = (loadings.add(loading_point, "" if has_trip_date else date)
-                         if loading_point.raw else 0)
-        unloading_index = (unloadings.add(unloading_point, unloading_date,
-                                          salon_inn)
+        # Даты МЕСТ из файла не переносятся (решение оператора 08.12.2026):
+        # в одном и том же файле адрес склада встречается в нескольких
+        # строках с разными датами, и место получало дату первой строки —
+        # например «30.11.2026» вместо даты текущего рейса. Дату оператор
+        # ставит сам; плановые даты договора по-прежнему считаются по файлу.
+        loading_index = (loadings.add(loading_point) if loading_point.raw else 0)
+        unloading_index = (unloadings.add(unloading_point, "", salon_inn)
                            if unloading_point.raw else 0)
 
         vehicles.append(VehicleRow(
@@ -486,6 +486,13 @@ def build_plan(sheet: Sheet, roles: Mapping[str, int],
             unloading_index=unloading_index,
             warnings=tuple(warnings),
         ))
+
+    if unloading_dates or any(point.date for point in (*loadings.points,
+                                                      *unloadings.points)):
+        problems.append(
+            "Даты мест не переносятся — поставьте их вручную. "
+            "Плановые даты договора посчитаны по файлу."
+        )
 
     rows_skipped = sheet.height - len(vehicles)
     if rows_skipped:

@@ -106,7 +106,10 @@ def test_plan_point_fields_for_form():
     unloading = plan.unloadings[0].as_dict()
     assert set(loading) == {"name", "address", "date", "time_window"}
     assert loading["address"] == CHEKHOV_ADDRESS
-    assert loading["date"] == "30.11.2026", "дата погрузки из файла"
+    # Даты мест из файла не переносятся (решение оператора 08.12.2026):
+    # один и тот же склад в файле встречается с разными датами, и место
+    # получало дату первой строки (30.11 вместо даты текущего рейса).
+    assert loading["date"] == "", "дата места из файла не берётся"
     assert unloading["name"] == 'ООО "ТЕРРА АВТО"'
     assert unloading["address"] == KAZAN_ADDRESS
     assert unloading["date"] == ""
@@ -258,9 +261,10 @@ def test_receiver_name_is_taken_from_file():
     assert plan.unloadings[0].address == KAZAN_ADDRESS
 
 
-def test_second_date_goes_to_unloading_point_and_plan_dates():
+def test_second_date_goes_to_plan_dates_only():
+    """Вторая дата — выгрузка по строке: она уходит ТОЛЬКО в плановые даты."""
     plan = plan_of([ROW_FULL_1, ROW_FULL_2], ROLES_FULL)
-    assert plan.unloadings[0].date == "11.12.2026"
+    assert plan.unloadings[0].date == "", "дата места из файла не берётся"
     assert plan.loading_date == "11.12.2026", "подача — самая ранняя дата рейса"
     assert plan.unloading_date == "12.12.2026", "выгрузка — самая поздняя"
 
