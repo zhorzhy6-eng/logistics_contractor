@@ -36,8 +36,12 @@ from typing import Any, Dict, List, Optional, Sequence
 
 from services.table_import.columns import (
     IMPORT_ROLES,
+    ROLE_LOADING,
+    ROLE_LOADING_NAME,
     ROLE_THRESHOLD,
     ROLE_TITLES,
+    ROLE_UNLOADING,
+    ROLE_UNLOADING_NAME,
     profile_columns,
 )
 from services.table_import.reader import Sheet
@@ -232,6 +236,13 @@ def parse_roles(payload: Any, width: int) -> Dict[str, int]:
     return roles
 
 
+#: Насколько далеко от адреса может стоять колонка с наименованием салона.
+#: В файлах заказчиков юрлицо стоит рядом с адресом (1–2 колонки). Без этого
+#: ограничения модель назвала «получателем» колонку заказчика в конце таблицы
+#: («ООО Технологистика»), и выгрузки получали чужое имя.
+MAX_NAME_DISTANCE = 2
+
+
 def merge_roles(heuristic: Dict[str, int],
                 suggested: Dict[str, int]) -> Dict[str, int]:
     """
@@ -240,12 +251,24 @@ def merge_roles(heuristic: Dict[str, int],
     Правило, уже назначенное эвристикой, не перетирается — иначе ошибка
     модели (например, «наименование» на адресной колонке) вытеснила бы
     верную погрузку. Колонка, занятая другой ролью, второй роли не отдаётся.
+    Наименование принимается, только если стоит РЯДОМ со своим адресом.
     """
     merged = dict(heuristic)
     used = set(merged.values())
     for role, index in suggested.items():
         if role in merged or index in used:
             continue
+        if role in (ROLE_LOADING_NAME, ROLE_UNLOADING_NAME):
+            place_role = (ROLE_LOADING if role == ROLE_LOADING_NAME
+                          else ROLE_UNLOADING)
+            place = merged.get(place_role)
+            if place is not None and abs(index - place) > MAX_NAME_DISTANCE:
+                logger.info(
+                    "GigaChat: роль %s на колонке %s отброшена — далеко от "
+                    "адреса (колонка %s)",
+                    role, index + 1, place + 1,
+                )
+                continue
         merged[role] = index
         used.add(index)
     return merged

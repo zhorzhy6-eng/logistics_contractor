@@ -184,6 +184,22 @@ def test_merge_roles_adds_missing_role():
     assert merged[ROLE_LOADING_NAME] == 3
 
 
+def test_merge_roles_drops_name_far_from_place():
+    """
+    Наименование в конце таблицы — не имя салона.
+
+    Модель назвала получателем колонку «ООО Технологистика» (заказчик), и
+    выгрузки получали чужое имя. Наименование принимается только рядом с
+    адресом (≤ 2 колонки).
+    """
+    heuristic = {ROLE_VIN: 3, ROLE_LOADING: 5, ROLE_UNLOADING: 7}
+    merged = merge_roles(heuristic, {ROLE_UNLOADING_NAME: 12})
+    assert ROLE_UNLOADING_NAME not in merged
+
+    near = merge_roles(heuristic, {ROLE_UNLOADING_NAME: 8})
+    assert near[ROLE_UNLOADING_NAME] == 8
+
+
 def test_merge_roles_does_not_give_column_to_two_roles():
     heuristic = {ROLE_VIN: 0}
     merged = merge_roles(heuristic, {ROLE_LOADING: 2, ROLE_UNLOADING: 2})
