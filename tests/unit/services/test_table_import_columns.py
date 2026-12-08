@@ -349,8 +349,8 @@ def test_address_columns_win_over_codes():
     assert roles[ROLE_VIN] == 3
     assert roles[ROLE_LOADING] == 5, "колонка F — адрес погрузки"
     assert roles[ROLE_UNLOADING] == 7, "колонка H — адрес выгрузки"
-    assert roles[ROLE_LOADING_NAME] == 6, "юрлицо рядом — отправитель"
-    assert ROLE_UNLOADING_NAME not in roles
+    assert roles[ROLE_UNLOADING_NAME] == 6, "юрлицо рядом — получатель"
+    assert ROLE_LOADING_NAME not in roles
     assert roles[ROLE_LOADING] != 4, "код VR-139 погрузкой быть не должен"
     assert roles[ROLE_LOADING] != 4
 
@@ -386,7 +386,7 @@ def test_places_are_found_regardless_of_column_letter():
     assert roles[ROLE_VIN] == 0
     assert roles[ROLE_LOADING] == 1
     assert roles[ROLE_UNLOADING] == 4
-    assert roles[ROLE_LOADING_NAME] == 3
+    assert roles[ROLE_UNLOADING_NAME] == 3, "юрлицо — получатель"
 
 
 def test_warehouse_code_is_loading_even_to_the_right_of_address():
@@ -492,6 +492,19 @@ def test_saved_layout_without_place_roles_is_stale():
     """
     profiles = profile_columns(turba_layout())
     saved = {ROLE_VIN: 3, ROLE_LOADING_NAME: 5, ROLE_UNLOADING_NAME: 7}
+    assert saved_layout_is_stale(saved, profiles)
+
+
+def test_saved_layout_with_loading_name_near_unloading_is_stale():
+    """
+    «Наименование погрузки» вплотную к выгрузке — это ошибка ETRN-50.
+
+    Колонка рядом с адресом выгрузки означает салон ПОЛУЧАТЕЛЯ; такая
+    сохранённая раскладка пересчитывается.
+    """
+    profiles = profile_columns(turba_layout())
+    saved = {ROLE_VIN: 3, ROLE_LOADING: 5, ROLE_UNLOADING: 7,
+             ROLE_LOADING_NAME: 6}
     assert saved_layout_is_stale(saved, profiles)
 
 

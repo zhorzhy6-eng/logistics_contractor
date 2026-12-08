@@ -464,36 +464,35 @@ def _assign_places(profiles: Sequence[ColumnProfile], roles: Dict[str, int],
 def _assign_point_names(profiles: Sequence[ColumnProfile], roles: Dict[str, int],
                         taken: List[int]) -> None:
     """
-    Наименования мест (салоны) по СОСЕДСТВУ с адресом.
+    Наименование салона — из колонки с юрлицом рядом с местом.
 
-    Колонка-юрлицо стоит между адресами в обоих типах файлов, но смысл
-    разный: если погрузка — АДРЕС салона, это название погрузки; если
-    погрузка — код нашего склада, между адресами стоит ПОЛУЧАТЕЛЬ
-    (рейс Бондарева: «Мэйджор Авто Комплекс» при нашем складе в Чехове).
+    Приоритет — ВЫГРУЗКА: в файлах заказчиков рядом с адресами стоит салон,
+    КУДА везут машины (оператор: «ООО "МТМ-АВТО" и "ТД АРМАДА-АВТО" — это
+    наименования салонов, куда везут»). Колонка юрлица может стоять между
+    адресом погрузки и выгрузки — при равной близости это всё равно
+    получатель, а не отправитель.
     """
     loading = roles.get(ROLE_LOADING, -1)
     unloading = roles.get(ROLE_UNLOADING, -1)
-    loading_is_address = (
-        0 <= loading < len(profiles)
-        and profiles[loading].score("address") >= ROLE_THRESHOLD
-    )
+
+    def near(index: int, place: int) -> bool:
+        return place >= 0 and abs(index - place) <= 2
+
     org_columns = _columns_with(profiles, taken, "org")
     for index in org_columns:
-        if unloading >= 0 and index > unloading:
+        if near(index, unloading):
             roles[ROLE_UNLOADING_NAME] = index
-        elif loading_is_address:
+            taken.append(index)
+            return
+    for index in org_columns:
+        if near(index, loading):
             roles[ROLE_LOADING_NAME] = index
-        elif unloading >= 0 and index < unloading:
-            roles[ROLE_UNLOADING_NAME] = index
-        else:
-            continue
-        taken.append(index)
-        return
+            taken.append(index)
+            return
 
     # Запасной путь: юрлицо есть, но лежит не рядом с точками маршрута.
     if org_columns:
-        role = ROLE_LOADING_NAME if loading_is_address else ROLE_UNLOADING_NAME
-        roles[role] = org_columns[0]
+        roles[ROLE_UNLOADING_NAME] = org_columns[0]
         taken.append(org_columns[0])
 
 
@@ -611,6 +610,17 @@ def saved_layout_is_stale(roles: Mapping[str, int],
                 and target.score("address") >= ROLE_THRESHOLD
                 and target.score("org") < ROLE_THRESHOLD):
             return True
+
+    # Погрузкой назван салон-получатель: колонка юрлица стоит рядом с
+    # выгрузкой, но записана в loading_name (ошибка ETRN-50; оператор:
+    # «это наименования салонов, КУДА везут»). Пересчитываем.
+    loading_name = column(ROLE_LOADING_NAME)
+    unloading_column = column(ROLE_UNLOADING)
+    if (loading_name is not None and unloading_column is not None
+            and abs(roles.get(ROLE_LOADING_NAME, -1)
+                    - roles.get(ROLE_UNLOADING, -1)) <= 2
+            and loading_name.score("org") >= ROLE_THRESHOLD):
+        return True
 
     def weak(column: Optional[ColumnProfile]) -> bool:
         if column is None:

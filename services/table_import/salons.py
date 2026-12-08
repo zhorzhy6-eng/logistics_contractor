@@ -243,6 +243,51 @@ def _enrich(client: Any, api, addr_id: int, address: str,
     return written
 
 
+def _salon_info(client: Any, name: str, city: str, street: str = "",
+                notes: Optional[List[str]] = None) -> Dict[str, Any]:
+    """
+    Реквизиты салона из DaData по названию и ГОРОДУ.
+
+    Город проверяется в ind_salon (юридический адрес найденной
+    организации должен содержать город точки): одноимённые салоны в разных
+    городах иначе путались бы. Пустой словарь — не нашли или сеть недоступна.
+    """
+    text = " ".join(str(name or "").split())
+    if not text:
+        return {}
+    try:
+        from services.etrn.salon_lookup import find_salon
+    except Exception as exc:  # noqa: BLE001 — модуль ЭТрН не обязателен
+        logger.warning("DaData: поиск салона недоступен (%s)",
+                       type(exc).__name__)
+        return {}
+    try:
+        found = find_salon(text, city=str(city or "").strip(),
+                           street=str(street or "").strip(), client=client)
+    except Exception as exc:  # noqa: BLE001 — сеть не должна ронять импорт
+        logger.warning("DaData: салон не проверен (%s)", type(exc).__name__)
+        return {}
+    if not found:
+        if notes is not None:
+            notes.append(
+                f"Салон «{text}» не найден в DaData — ИНН не заполнен."
+            )
+        return {}
+    return found
+
+
+def _salon_values(found: Dict[str, Any]) -> Dict[str, str]:
+    """Поля справочника из ответа DaData (только непустые)."""
+    values = {
+        "salon_inn": str(found.get("inn") or "").strip(),
+        "salon_kpp": str(found.get("kpp") or "").strip(),
+        "salon_ogrn": str(found.get("ogrn") or "").strip(),
+        "salon_phone": str(found.get("phone") or "").strip(),
+        "salon_email": str(found.get("email") or "").strip(),
+    }
+    return {key: value for key, value in values.items() if value}
+
+
 def save_plan_points(plan: ImportPlan, *, client: Any = None,
                      enrich: bool = True) -> SalonSaveResult:
     """
@@ -276,20 +321,40 @@ def save_plan_points(plan: ImportPlan, *, client: Any = None,
             logger.error("Справочник: чтение не удалось (%s)", type(exc).__name__)
             row = None
 
+        street = str((row or {}).get("street") or "")
+        # ИНН из файла важнее подсказки: он точный ключ организации.
+        known_inn = point.salon_inn or str((row or {}).get("salon_inn") or "")
+        found: Dict[str, Any] = {}
+        lookup_attempted = bool(
+            enrich and client is not None and not known_inn and point.name
+        )
+        if lookup_attempted:
+            found = _salon_info(client, point.name, point.city, street,
+                                result.notes)
+        inn = known_inn or str(found.get("inn") or "")
+        # Название без проверки по городу в обогащение НЕ отдаём: иначе
+        # одноимённый салон другого города подставит свой ИНН.
+        enrich_name = point.name if (found or not lookup_attempted) else ""
+
         if row is not None:
-            # Запись уже есть: дополняем название, если его не было.
+            # Запись уже есть: дополняем название и реквизиты салона.
             addr_id = row.get("id")
-            if point.name and not str(row.get("salon_name") or "").strip() \
-                    and addr_id:
-                api["set_address_salon"](addr_id, {"salon_name": point.name})
+            updates: Dict[str, str] = {}
+            if point.name and not str(row.get("salon_name") or "").strip():
+                updates["salon_name"] = point.name
+            if found:
+                updates.update(_salon_values(found))
+            if addr_id and updates:
+                api["set_address_salon"](addr_id, updates)
                 result.updated.append({
                     "point_type": point_type,
                     "address": point.address,
                     "name": point.name,
+                    "fields": len(updates),
                 })
             continue
 
-        served = _inn_owner(api, point.salon_inn, point.address)
+        served = _inn_owner(api, inn, point.address)
         if served is not None:
             result.notes.append(
                 "Организация с этим ИНН уже есть в справочнике по другому "
@@ -301,7 +366,7 @@ def save_plan_points(plan: ImportPlan, *, client: Any = None,
             point_type,
             point.address,
             salon_name=point.name,
-            salon_inn=point.salon_inn,
+            salon_inn=inn,
             salon_city=point.city,
         )
         if not addr_id:
@@ -310,8 +375,12 @@ def save_plan_points(plan: ImportPlan, *, client: Any = None,
 
         fields = 0
         if enrich and client is not None:
-            fields = _enrich(client, api, addr_id, point.address, point.name,
-                             point.salon_inn, result.notes)
+            fields = _enrich(client, api, addr_id, point.address,
+                             enrich_name, inn, result.notes)
+        if found:
+            salon_part = _salon_values(found)
+            if salon_part and api["set_address_salon"](addr_id, salon_part):
+                fields += len(salon_part)
 
         result.created.append({
             "id": addr_id,

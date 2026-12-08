@@ -214,3 +214,80 @@ def test_both_loading_and_unloading_are_created(isolated_db):
 
     loadings = get_addresses(POINT_LOADING, limit=100)
     assert any(row["address"] == LOADING_ADDRESS for row in loadings)
+
+
+# ── Реквизиты салона из DaData ─────────────────────────────────────────────
+
+class SalonClient(FakeClient):
+    """Двойник DaData: карточка салона с юридическим адресом."""
+
+    def __init__(self, legal_address: str, inn: str = "7701234567"):
+        super().__init__(CLEANED, None)
+        self.salon = {
+            "full_name": SALON_NAME,
+            "short_name": SALON_NAME,
+            "inn": inn,
+            "kpp": "770701001",
+            "ogrn": "1027700132195",
+            "status": "ACTIVE",
+            "legal_address": legal_address,
+            "phone": "+7 495 000-00-00",
+        }
+
+    def suggest_parties(self, query, count=5):
+        self.calls.append(("suggest_parties", query))
+        return [self.salon]
+
+
+def test_dadata_fills_salon_inn_for_named_point(isolated_db):
+    """
+    Название салона из файла проверяется в DaData и даёт ИНН.
+
+    Оператор просил задействовать DaData: у выгрузки есть наименование
+    салона — по нему и городу находим организацию и пишем реквизиты в
+    справочник (они нужны ЭТрН).
+    """
+    plan = plan_of([row_of(UNLOADING_ADDRESS, SALON_NAME)])
+
+    save_plan_points(
+        plan,
+        client=SalonClient("Тестовая область, г Тестоград, ул Салонная, д 7"),
+        enrich=True,
+    )
+
+    record = unloadings(isolated_db)[0]
+    assert record["salon_inn"] == "7701234567"
+    assert record["salon_kpp"] == "770701001"
+    assert record["salon_name"] == SALON_NAME
+
+
+def test_dadata_does_not_attach_salon_from_other_city(isolated_db):
+    """Одноимённый салон из другого города не приписывается к точке."""
+    plan = plan_of([row_of(UNLOADING_ADDRESS, SALON_NAME)])
+
+    result = save_plan_points(
+        plan,
+        client=SalonClient("г Москва, ул Тверская, д 1"),
+        enrich=True,
+    )
+
+    assert not unloadings(isolated_db)[0]["salon_inn"]
+    assert any("не найден в DaData" in note for note in result.notes)
+
+
+def test_dadata_fills_inn_for_existing_point(isolated_db):
+    """Запись уже была в справочнике — ИНН салона всё равно дополняется."""
+    from db.crud.addresses import save_address
+
+    save_address(POINT_UNLOADING, UNLOADING_ADDRESS)
+    plan = plan_of([row_of(UNLOADING_ADDRESS, SALON_NAME)])
+
+    save_plan_points(
+        plan,
+        client=SalonClient("Тестовая область, г Тестоград, ул Салонная, д 7"),
+        enrich=True,
+    )
+
+    record = unloadings(isolated_db)[0]
+    assert record["salon_inn"] == "7701234567"
+    assert record["salon_name"] == SALON_NAME
