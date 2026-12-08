@@ -21,13 +21,16 @@ load_organization_by_id` остаётся прежней функцией.
 """
 
 import logging
-from typing import Any, Dict
+from typing import Any, Dict, List
 
 from PyQt5.QtWidgets import QMessageBox
 
+from core import draft_store
 from core.vat import split_carrier_type
 
 from db.database import (
+    load_contract_bundle,
+    load_driver,
     load_driver_vehicle,
     load_organization_by_id,
 )
@@ -263,3 +266,247 @@ class LoadMixin:
         if tab is not None and hasattr(tab, "carrier_type"):
             return tab.carrier_type.currentText()
         return ""
+
+    # ---------------------------------------------------------
+    # Договор из журнала: все параметры — обратно в окна
+    # ---------------------------------------------------------
+
+    def _open_contract_in_form(self, row: Dict[str, Any]) -> bool:
+        """
+        Восстанавливает сохранённый договор во ВСЕХ вкладках окна.
+
+        Вызывается журналом договоров (кнопка «Открыть в форме» и двойной
+        клик по строке). Просьба оператора 08.12.2026: «чтобы когда я
+        нажимал, все параметры, которые были, восстанавливались во всех
+        окнах».
+
+        Источники данных:
+          * `form_data` — снимок формы, который пишется вместе с договором
+            (точное состояние всех вкладок на момент сохранения);
+          * если снимка нет (договор сохранён до 08.12.2026) — шапка,
+            точки маршрута, машины и записи справочников по ссылкам.
+
+        Перед заполнением вкладки ОЧИЩАЮТСЯ: иначе `fill_data` дополнил бы
+        уже открытый договор прошлыми значениями, и получилась бы смесь двух
+        рейсов.
+
+        :param row: строка журнала (нужен `id` договора);
+        :return: True, если договор открыт.
+        """
+        try:
+            contract_id = int(row.get("id") or 0)
+        except (TypeError, ValueError):
+            contract_id = 0
+        if not contract_id:
+            self.statusBar().showMessage("Журнал: в записи нет номера договора", 5000)
+            return False
+
+        self._log_ui_action("журнал: открыть договор в форме", id=contract_id)
+        try:
+            bundle = load_contract_bundle(contract_id)
+        except Exception as error:  # noqa: BLE001 — окно не должно падать
+            logger.exception("Журнал: договор не прочитан из базы")
+            QMessageBox.critical(
+                self, "Журнал договоров",
+                f"Не удалось прочитать договор из базы:\n{error}",
+            )
+            return False
+
+        if not bundle:
+            self.statusBar().showMessage("Договор не найден в базе", 5000)
+            return False
+
+        payload = bundle.get("form_data") or self._payload_from_contract(bundle)
+        if not payload:
+            self.statusBar().showMessage("В договоре нет данных для формы", 5000)
+            return False
+
+        # Текущая форма может быть заполнена и не сохранена: замена без вопроса
+        # стоила бы оператору всего ввода. Спрашиваем, если есть что терять.
+        if not self._confirm_replace_form():
+            self.statusBar().showMessage("Договор не открыт — форма оставлена", 5000)
+            return False
+
+        try:
+            self._clear_form_tabs()
+            self._apply_draft(payload)
+        except Exception as error:  # noqa: BLE001 — форма не должна ронять окно
+            logger.exception("Журнал: договор не разложен по вкладкам")
+            QMessageBox.critical(
+                self, "Журнал договоров",
+                "Договор прочитан, но не удалось заполнить форму:\n"
+                f"{error}",
+            )
+            return False
+
+        contract = bundle.get("contract") or {}
+        self._last_saved_contract_id = contract_id
+        self._last_contract_folder = str(contract.get("ride_folder") or "")
+        self.tabs.setCurrentWidget(self.contract_tab)
+
+        number = str(contract.get("contract_number") or "").strip()
+        self.statusBar().showMessage(
+            f"Договор {number or 'без номера'} открыт в форме — все параметры "
+            f"восстановлены",
+            8000,
+        )
+        logger.info(f"Журнал: договор открыт в форме, ID={contract_id}")
+        # Окно могло быть свёрнуто или закрыто журналом — показываем его.
+        try:
+            self.show()
+            self.raise_()
+            self.activateWindow()
+        except Exception:  # noqa: BLE001 — показ окна не важнее заполнения
+            pass
+        return True
+
+    def _confirm_replace_form(self) -> bool:
+        """
+        Спрашивает, заменять ли заполненную форму данными договора из журнала.
+
+        Пустая форма не спрашивает: подтверждать нечего. Заполненная —
+        спрашивает один раз, потому что вкладки перед заливкой очищаются, а
+        несохранённый ввод оператора пропал бы молча (черновик автосохранения
+        спасёт только то, что успело записаться за 30 секунд).
+
+        :return: True — можно заменять; False — оператор отказался.
+        """
+        try:
+            meaningful = draft_store.has_meaningful_data(self._draft_payload())
+        except Exception:  # noqa: BLE001 — проверка не важнее открытия
+            logger.warning("Журнал: заполненность формы не проверена", exc_info=True)
+            meaningful = True
+        if not meaningful:
+            return True
+        answer = QMessageBox.question(
+            self,
+            "Заменить форму?",
+            "В форме есть заполненные данные.\n\n"
+            "Открыть договор из журнала вместо них? Вкладки будут заполнены "
+            "заново, несохранённые правки пропадут.",
+            QMessageBox.Yes | QMessageBox.No,
+            QMessageBox.No,
+        )
+        return answer == QMessageBox.Yes
+
+    def _clear_form_tabs(self) -> None:
+        """Очищает все вкладки перед восстановлением договора из журнала."""
+        for tab_name in (
+            "driver_tab", "customer_tab", "carrier_tab",
+            "vehicles_tab", "trailer_tab", "contract_tab",
+        ):
+            tab = getattr(self, tab_name, None)
+            clear = getattr(tab, "clear", None)
+            if callable(clear):
+                clear()
+        # Список перевозчиков у водителя мог пополниться, пока окно открыто.
+        filler = getattr(getattr(self, "driver_tab", None), "fill_carriers", None)
+        if callable(filler):
+            filler()
+
+    def _payload_from_contract(self, bundle: Dict[str, Any]) -> Dict[str, Any]:
+        """
+        Собирает данные вкладок из таблиц базы (для договоров без снимка формы).
+
+        Формат тот же, что у черновика и у снимка (`SaveMixin._draft_payload`),
+        поэтому раскладывается тем же `_apply_draft`. Машины договора делятся
+        на перевозимые авто, тягач и полуприцеп — так их ждут вкладки.
+        """
+        contract = bundle.get("contract") or {}
+        loadings = bundle.get("loadings") or []
+        unloadings = bundle.get("unloadings") or []
+
+        cars: List[Dict[str, Any]] = []
+        tractor: Dict[str, Any] = {}
+        trailer: Dict[str, Any] = {}
+        for vehicle in bundle.get("vehicles") or []:
+            kind = str(vehicle.get("vehicle_type") or "")
+            if kind == "Тягач":
+                tractor = {
+                    "brand_model": vehicle.get("brand_model", ""),
+                    "plate_number": vehicle.get("plate_number", ""),
+                    "color": vehicle.get("color", ""),
+                    "year": vehicle.get("year", 0),
+                }
+            elif kind == "Полуприцеп":
+                trailer = {
+                    "brand_model": vehicle.get("brand_model", ""),
+                    "plate_number": vehicle.get("plate_number", ""),
+                    "color": vehicle.get("color", ""),
+                    "year": vehicle.get("year", 0),
+                }
+            else:
+                cars.append({
+                    "vin": vehicle.get("vin", ""),
+                    "brand_model": vehicle.get("brand_model", ""),
+                    "vehicle_type": vehicle.get("vehicle_type", ""),
+                    "mass": vehicle.get("mass", ""),
+                    "plate_number": vehicle.get("plate_number", ""),
+                    "year": vehicle.get("year", 0),
+                    "color": vehicle.get("color", ""),
+                    "loading_address": vehicle.get("loading_address", ""),
+                    "unloading_address": vehicle.get("unloading_address", ""),
+                    "loading_address_id": vehicle.get("loading_address_id"),
+                    "unloading_address_id": vehicle.get("unloading_address_id"),
+                })
+
+        driver = self._contract_driver_record(contract.get("driver_id"))
+        carrier = self._contract_party_record(contract.get("carrier_id"), True)
+        customer = self._contract_party_record(contract.get("customer_id"), False)
+
+        header = {
+            "number": contract.get("contract_number", ""),
+            "date": contract.get("contract_date", ""),
+            "route": contract.get("route", ""),
+            "loadings": loadings,
+            "unloadings": unloadings,
+            "special_conditions": contract.get("special_conditions", ""),
+            # Стоимость отдаётся ДВУМЯ полями: `price_with_vat` — итог
+            # (у договоров после 2025 года), `price_without_vat` — база.
+            # У старых записей итог равен 0, а не пуст, поэтому без базы
+            # вкладка показала бы 0 и восстановление теряло сумму.
+            "price_with_vat": contract.get("price_with_vat", 0),
+            "price_without_vat": contract.get("price_without_vat", ""),
+            "vat_rate": contract.get("vat_rate", ""),
+            "prepayment_amount": contract.get("prepayment_amount", 0),
+            "prepayment_percent": contract.get("prepayment_percent", 0),
+            # Вид стороны в шапке договора не хранится отдельной колонкой:
+            # берём его из справочника перевозчика (там он и появился).
+            "entity_type": carrier.get("entity_type", "") if carrier else "",
+        }
+
+        return {
+            "driver": driver,
+            "customer": customer,
+            "carrier": carrier,
+            "vehicles": cars,
+            "tractor": tractor,
+            "trailer": trailer,
+            "contract": header,
+        }
+
+    @staticmethod
+    def _contract_driver_record(driver_id: Any) -> Dict[str, Any]:
+        """Запись водителя по id или пустой словарь (журнал не падает)."""
+        if not driver_id:
+            return {}
+        try:
+            return dict(load_driver(int(driver_id)) or {})
+        except Exception as error:  # noqa: BLE001
+            logger.warning(f"Журнал: водитель ID={driver_id} не прочитан: {error}")
+            return {}
+
+    @staticmethod
+    def _contract_party_record(org_id: Any, is_carrier: bool) -> Dict[str, Any]:
+        """Запись заказчика/перевозчика по id или пустой словарь."""
+        if not org_id:
+            return {}
+        try:
+            return dict(load_organization_by_id(
+                int(org_id), is_carrier=is_carrier
+            ) or {})
+        except Exception as error:  # noqa: BLE001
+            logger.warning(
+                f"Журнал: сторона ID={org_id} не прочитана: {error}"
+            )
+            return {}

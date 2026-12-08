@@ -501,6 +501,10 @@ class LayoutMixin:
         Окно немодальное и одно на главное окно: оператор держит его рядом и
         обновляет кнопкой «Найти». Импорт внутри метода — журнал тянет
         openpyxl для экспорта, а при старте окна он не нужен.
+
+        С 08.12.2026 окну передаётся обработчик «Открыть в форме»: по нему
+        журнал восстанавливает параметры договора во всех вкладках главного
+        окна (`LoadMixin._open_contract_in_form`).
         """
         from PyQt5.QtCore import Qt
         from ui.contracts_journal_dialog import ContractsJournalDialog
@@ -519,7 +523,10 @@ class LayoutMixin:
                 self._journal_dialog = None
 
         logger.info("Открыт журнал договоров")
-        dialog = ContractsJournalDialog(self)
+        # Обработчик «Открыть в форме» берётся у окна: у окна-заглушки (тесты,
+        # урезанное окно) его может не быть — журнал тогда работает без него.
+        handler = getattr(self, "_open_contract_in_form", None)
+        dialog = ContractsJournalDialog(self, on_open_contract=handler)
         dialog.setAttribute(Qt.WA_DeleteOnClose, False)
         self._journal_dialog = dialog
         dialog.show()

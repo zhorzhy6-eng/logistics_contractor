@@ -10,9 +10,17 @@
 только перебором папок `output/` в проводнике. Окно читает `list_contracts`,
 показывает вид договора, открывает папку рейса и выгружает список в Excel.
 
+08.12.2026 добавились три вещи (жалоба оператора):
+  * папка рейса берётся из договора (`ride_folder`), а не пересчитывается по
+    полям — пересчёт остался запасным путём, плюс поиск по номеру договора в
+    именах файлов `output/`;
+  * «Открыть в форме» — параметры договора возвращаются во вкладки окна;
+  * «Очистить журнал…» — удалить выбранную запись, дубликаты или всё.
+
 Сеть и настоящая база не нужны: список подменяется через monkeypatch
 `ui.contracts_journal_dialog.list_contracts` (подменять надо ИМЕННО этот
-модуль — так же, как в `ui.main_window.load`).
+модуль — так же, как в `ui.main_window.load`), а удаление — через
+`ui.contracts_journal_dialog.delete_contract` и соседние функции.
 """
 
 import os
@@ -20,8 +28,9 @@ from pathlib import Path
 
 import pytest
 from PyQt5.QtGui import QDesktopServices
-from PyQt5.QtWidgets import QFileDialog, QMessageBox, QWidget
+from PyQt5.QtWidgets import QDialog, QFileDialog, QMessageBox, QWidget
 
+from core import data_paths
 from core.contracts.paths import contract_folder_name
 from ui.main_window.layout import LayoutMixin
 
@@ -250,8 +259,6 @@ def test_export_cancelled_returns_none(qt_app, loader, monkeypatch):
 
 def test_export_empty_list_does_nothing(qt_app, loader, monkeypatch):
     """Экспортировать нечего — диалог не открывается."""
-    from PyQt5.QtWidgets import QDialog
-
     called = []
     monkeypatch.setattr(
         QDialog, "exec_", lambda self: called.append(True) or 0,
@@ -328,3 +335,250 @@ def test_format_money(value, expected):
 def test_format_saved(value, expected):
     """Дата сохранения в формате оператора."""
     assert journal.format_saved(value) == expected
+
+
+# ─────────────────────────────────────────────────────────────
+# 5. Папка рейса: настоящее место документа (08.12.2026)
+# ─────────────────────────────────────────────────────────────
+# Жалоба оператора: кнопка «Открыть папку рейса» ругалась «папка не найдена»
+# на 121 строке из 122. Причина: имя папки пересчитывалось из полей базы, а
+# маршрут в базе был пуст (его заполняет импорт таблицы уже после
+# сохранения). Теперь папка берётся из договора, а пересчёт — запасной путь.
+
+def test_stored_folder_wins(qt_app, tmp_path, monkeypatch):
+    """Папка из договора (`ride_folder`) — первый источник."""
+    folder = tmp_path / "Иванов_И.И._Москва-Тула_04.12.2026"
+    folder.mkdir()
+    monkeypatch.setattr(data_paths, "output_dir", lambda: tmp_path)
+    row = dict(ROWS[0], ride_folder=str(folder))
+
+    assert journal.resolved_ride_folder(row) == str(folder)
+
+
+def test_computed_folder_is_second_source(qt_app, tmp_path, monkeypatch):
+    """Нет `ride_folder` — работает прежнее правило имени от полей."""
+    monkeypatch.setattr(data_paths, "output_dir", lambda: tmp_path)
+    row = dict(ROWS[0])
+    name = contract_folder_name({
+        "driver": {"full_name": row["driver_name"]},
+        "contract": {"route": row["route"], "date": row["contract_date"]},
+    })
+    (tmp_path / name).mkdir()
+
+    assert journal.resolved_ride_folder(row) == str(tmp_path / name)
+
+
+def test_folder_found_by_contract_number(qt_app, tmp_path, monkeypatch):
+    """
+    Запасной путь для старых договоров: папка по номеру в имени файла.
+
+    Имя документа содержит номер договора, поэтому папка находится, даже
+    если маршрут в базе пуст и имя папки пересчитать нельзя.
+    """
+    monkeypatch.setattr(data_paths, "output_dir", lambda: tmp_path)
+    ride = tmp_path / "Без_водителя_04.12.2026"
+    ride.mkdir()
+    (ride / "Договор-заявка_2026-002_20261204.docx").write_text("x")
+
+    assert journal.resolved_ride_folder(dict(ROWS[0])) == str(ride)
+
+
+def test_folder_search_compares_whole_tokens(qt_app, tmp_path, monkeypatch):
+    """
+    Короткий номер не совпадает с частью другого номера.
+
+    «10» внутри «08122026-10» — не тот договор: номер сравнивается куском
+    имени файла целиком, иначе открывался бы чужой рейс.
+    """
+    monkeypatch.setattr(data_paths, "output_dir", lambda: tmp_path)
+    ride = tmp_path / "Чужой_рейс"
+    ride.mkdir()
+    (ride / "Договор-заявка_08122026-10_20261208.docx").write_text("x")
+
+    assert journal.folder_with_document("10") == ""
+    assert journal.folder_with_document("08122026-10") == str(ride)
+
+
+def test_name_tokens():
+    """Имя файла делится на куски, дефис внутри номера сохраняется."""
+    assert journal.name_tokens("Договор-заявка_2026-002_20261204.docx") == [
+        "Договор-заявка", "2026-002", "20261204",
+    ]
+
+
+def test_missing_folder_is_reported_as_empty(qt_app, tmp_path, monkeypatch):
+    """Ничего не нашли — пустая строка (окно скажет «папка не найдена»)."""
+    monkeypatch.setattr(data_paths, "output_dir", lambda: tmp_path)
+
+    assert journal.resolved_ride_folder(dict(ROWS[0])) == ""
+
+
+def test_open_uses_resolved_folder(qt_app, loader, tmp_path, monkeypatch):
+    """Кнопка открывает найденную папку, а не только записанную в договор."""
+    folder = tmp_path / "Рейс"
+    folder.mkdir()
+    monkeypatch.setattr(
+        journal, "resolved_ride_folder", lambda row: str(folder)
+    )
+    opened = []
+    monkeypatch.setattr(
+        QDesktopServices, "openUrl",
+        staticmethod(lambda url: opened.append(url.toLocalFile()) or True),
+    )
+    dialog = make_dialog(qt_app)
+
+    assert dialog.open_ride_folder(ROWS[0]) is True
+    assert opened and os.path.samefile(opened[0], str(folder))
+
+
+# ─────────────────────────────────────────────────────────────
+# 6. «Открыть в форме»: параметры договора — обратно в окна
+# ─────────────────────────────────────────────────────────────
+
+def test_open_form_button_calls_handler(qt_app, loader):
+    """Кнопка передаёт выбранную строку обработчику главного окна."""
+    calls = []
+    dialog = journal.ContractsJournalDialog(on_open_contract=calls.append)
+    dialog.table.selectRow(0)
+    assert dialog.btn_open_form.isEnabled() is True
+
+    dialog.btn_open_form.click()
+
+    assert len(calls) == 1
+    assert calls[0]["contract_number"] == "2026-002"
+
+
+def test_open_form_disabled_without_handler(qt_app, loader):
+    """Журнал без главного окна открыть договор в форме не может."""
+    dialog = make_dialog(qt_app)
+    dialog.table.selectRow(0)
+
+    assert dialog.btn_open_form.isEnabled() is False
+
+
+def test_double_click_opens_form(qt_app, loader):
+    """Двойной клик по строке — то же, что кнопка «Открыть в форме»."""
+    calls = []
+    dialog = journal.ContractsJournalDialog(on_open_contract=calls.append)
+    dialog.table.selectRow(0)
+
+    dialog._on_open_contract_clicked()
+
+    assert len(calls) == 1
+
+
+def test_selection_reports_folder_state(qt_app, loader, monkeypatch):
+    """При выборе строки видно, найдена ли папка рейса."""
+    monkeypatch.setattr(journal, "resolved_ride_folder", lambda row: "")
+    dialog = make_dialog(qt_app)
+
+    dialog.table.selectRow(0)
+
+    assert "не найдена" in dialog.folder_label.text()
+
+
+# ─────────────────────────────────────────────────────────────
+# 7. «Очистить журнал»: выбранная / дубликаты / всё
+# ─────────────────────────────────────────────────────────────
+
+@pytest.fixture
+def clean_calls(monkeypatch):
+    """Подменяет удаление в журнале и запоминает вызовы."""
+    calls = []
+
+    def fake_delete(contract_id):
+        calls.append(("selected", contract_id))
+        return True
+
+    def fake_duplicates():
+        calls.append(("duplicates", None))
+        return 3
+
+    def fake_clear():
+        calls.append(("all", None))
+        return 7
+
+    monkeypatch.setattr(journal, "delete_contract", fake_delete)
+    monkeypatch.setattr(journal, "delete_duplicate_contracts", fake_duplicates)
+    monkeypatch.setattr(journal, "clear_contracts", fake_clear)
+    return calls
+
+
+def test_clean_selected_row(qt_app, loader, clean_calls):
+    """Удаление выбранной записи — по её ID."""
+    dialog = make_dialog(qt_app)
+    dialog.table.selectRow(0)
+
+    removed = dialog.clean_journal("selected", dialog.current_row())
+
+    assert removed == 1
+    assert clean_calls == [("selected", ROWS[0]["id"])]
+
+
+def test_clean_duplicates(qt_app, loader, clean_calls):
+    """Удаление дубликатов отвечает числом удалённых записей."""
+    dialog = make_dialog(qt_app)
+
+    removed = dialog.clean_journal("duplicates")
+
+    assert removed == 3
+    assert clean_calls == [("duplicates", None)]
+    assert "3" in dialog.status_label.text()
+
+
+def test_clean_all_asks_confirmation(qt_app, loader, clean_calls, monkeypatch):
+    """Полная очистка спрашивает подтверждение; «Нет» — ничего не удаляет."""
+    monkeypatch.setattr(
+        QMessageBox, "question",
+        staticmethod(lambda *a, **k: QMessageBox.No),
+    )
+    dialog = make_dialog(qt_app)
+
+    assert dialog.clean_journal("all") == 0
+    assert clean_calls == []
+
+
+def test_clean_all_confirmed(qt_app, loader, clean_calls, monkeypatch):
+    """Подтверждённая очистка удаляет всё и сообщает число."""
+    monkeypatch.setattr(
+        QMessageBox, "question",
+        staticmethod(lambda *a, **k: QMessageBox.Yes),
+    )
+    dialog = make_dialog(qt_app)
+
+    assert dialog.clean_journal("all") == 7
+    assert clean_calls == [("all", None)]
+
+
+def test_clean_selected_without_row_does_nothing(qt_app, loader, clean_calls):
+    """Строка не выбрана — удалять нечего."""
+    dialog = make_dialog(qt_app)
+
+    assert dialog.clean_journal("selected", None) == 0
+    assert clean_calls == []
+
+
+def test_clean_dialog_requires_explicit_choice(qt_app):
+    """
+    Окно чистки открывается без выбранного действия.
+
+    Удаление необратимо, поэтому «Удалить» недоступно, пока оператор сам не
+    выбрал, что чистить: случайный Enter ничего не стирает.
+    """
+    dialog = journal.JournalCleanDialog(has_selection=True)
+
+    assert dialog.selected_scope() == ""
+    assert dialog.ok_button.isEnabled() is False
+
+    dialog.radios["selected"].setChecked(True)
+    assert dialog.selected_scope() == "selected"
+    assert dialog.ok_button.isEnabled() is True
+
+
+def test_clean_dialog_disables_row_action_without_selection(qt_app):
+    """Без выбранной строки пункт «только выбранную» недоступен."""
+    dialog = journal.JournalCleanDialog(has_selection=False)
+
+    assert dialog.radios["selected"].isEnabled() is False
+    assert dialog.radios["duplicates"].isEnabled() is True
+

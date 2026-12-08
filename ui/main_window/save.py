@@ -16,24 +16,30 @@
      (`save_contract_with_details`).
 """
 
+import json
 import logging
-from typing import Any, Dict, Optional
+from typing import Any, Dict, List, Optional
 
 from PyQt5.QtWidgets import QMessageBox
 
 from core import audit, draft_store
+from core.data.contract_data import ContractData
 from core.trace import filled_fields_summary
 
 from db import write_access
 from db.connection import current_db_path
 from db.database import (
+    find_contract_id,
+    find_driver_id,
     find_organization_id,
+    load_contract,
     load_organization,
     restore_organization,
     save_contract_with_details,
     save_driver,
     save_driver_vehicle,
     save_organization,
+    update_contract_with_details,
     update_organization,
 )
 
@@ -69,15 +75,18 @@ class SaveMixin:
         self._autosave_timer.start()
         logger.debug("Автосохранение черновика включено")
 
-    def _draft_payload(self) -> Dict[str, Any]:
+    def _payload_from_data(self, data: ContractData) -> Dict[str, Any]:
         """
-        Текущая форма в виде словаря разделов для черновика.
+        Собранная форма в виде словаря разделов.
+
+        Один и тот же вид у черновика (`_draft_payload`) и у снимка договора
+        (`_form_snapshot`): снимок кладётся в журнал, и журнал восстанавливает
+        по нему вкладки тем же `_apply_draft`.
 
         Точки маршрута кладутся В раздел «contract»: именно оттуда их берёт
         сборка данных (`_collect_data`), и туда же их читает fill_data()
         вкладки «Договор».
         """
-        data = self._collect_data()
         contract = dict(data.contract or {})
         contract["loadings"] = [dict(point) for point in (data.loadings or [])]
         contract["unloadings"] = [dict(point) for point in (data.unloadings or [])]
@@ -90,6 +99,28 @@ class SaveMixin:
             "trailer": dict(data.trailer or {}),
             "contract": contract,
         }
+
+    def _draft_payload(self) -> Dict[str, Any]:
+        """Текущая форма в виде словаря разделов для черновика."""
+        return self._payload_from_data(self._collect_data())
+
+    def _form_snapshot(self, data: ContractData) -> str:
+        """
+        JSON-снимок формы для журнала договоров.
+
+        По нему журнал восстанавливает все вкладки: справочники к моменту
+        восстановления могли измениться (водителя переименовали, перевозчика
+        удалили), а снимок помнит, что было в форме при создании договора.
+
+        В лог снимок не пишется (ПДн, AGENTS.md § 4); в базу — только он.
+        """
+        try:
+            return json.dumps(
+                self._payload_from_data(data), ensure_ascii=False, default=str
+            )
+        except (TypeError, ValueError):
+            logger.warning("Снимок формы не собран — журнал восстановит по таблицам")
+            return ""
 
     def _autosave_draft(self) -> None:
         """
@@ -315,149 +346,9 @@ class SaveMixin:
                 )
                 return
 
-            driver = data.driver
-            customer = data.customer
-            carrier = data.carrier
-            tractor = data.tractor
-            trailer = data.trailer
-
-            # Углублённое логирование: по каждому разделу видно, сколько полей
-            # заполнено и какие остались пустыми (только имена полей).
-            logger.debug(
-                f"Сохранение в БД: водитель — {filled_fields_summary(driver)}"
-            )
-            logger.debug(
-                f"Сохранение в БД: заказчик — {filled_fields_summary(customer)}"
-            )
-            logger.debug(
-                f"Сохранение в БД: перевозчик — {filled_fields_summary(carrier)}"
-            )
-            logger.debug(
-                f"Сохранение в БД: тягач — {filled_fields_summary(tractor)} | "
-                f"полуприцеп — {filled_fields_summary(trailer)}"
-            )
-            logger.debug(
-                f"Сохранение в БД: перевозимых ТС — "
-                f"{len(data.vehicles) if isinstance(data.vehicles, list) else 0} | "
-                f"погрузок — {len(data.loadings)} | "
-                f"выгрузок — {len(data.unloadings)}"
-            )
-
-            # ── Сохраняем водителя + тягач/прицеп ──
-            # Вариант В: ID сохранённых записей сразу попадают в договор
-            # (contracts.driver_id / customer_id / carrier_id). Благодаря
-            # мягкому удалению ссылка не превратится в «ничто»: даже удалённый
-            # из справочника водитель остаётся связанным с историей договоров.
-            driver_id = customer_id = carrier_id = None
-
-            if driver.get("full_name"):
-                driver_id = save_driver(driver)
-                logger.info(f"Водитель сохранён: ID={driver_id}")
-                audit.log_event("driver_saved", driver_id=driver_id)
-
-                # ── СОХРАНЯЕМ ТЯГАЧ/ПРИЦЕП ──
-                tractor_plate = (tractor.get("plate_number") or "").strip()
-                trailer_plate = (trailer.get("plate_number") or "").strip()
-                tractor_brand = (tractor.get("brand_model") or "").strip()
-                trailer_brand = (trailer.get("brand_model") or "").strip()
-
-                if tractor_plate or trailer_plate or tractor_brand or trailer_brand:
-                    save_driver_vehicle(driver_id, {
-                        "tractor_brand": tractor_brand,
-                        "tractor_plate": tractor_plate,
-                        "tractor_color": (tractor.get("color") or "").strip(),
-                        "tractor_year": str(tractor.get("year", "") or ""),
-                        "trailer_brand": trailer_brand,
-                        "trailer_plate": trailer_plate,
-                        "trailer_color": (trailer.get("color") or "").strip(),
-                        "trailer_year": str(trailer.get("year", "") or ""),
-                    })
-                    logger.info(
-                        f"Тягач/прицеп сохранены для водителя ID={driver_id}"
-                    )
-                else:
-                    logger.info(
-                        "Тягач/прицеп НЕ сохранены — пустые поля "
-                        "(марка/номер не заполнены)"
-                    )
-            else:
-                logger.info("Водитель не сохранён — ФИО пустое")
-
-            # ── Заказчик ──
-            # Автосохранение НЕ создаёт запись в customers: заказчиков в
-            # организации всего 2, автосоздание плодит дубли. НО найденная
-            # по ИНН/наименованию запись ОБНОВЛЯЕТСЯ данными формы — иначе
-            # правки оператора (адрес, банк, руководитель) терялись бы молча.
-            # Не нашли — договор сохраняется без ссылки; пользователь
-            # добавит заказчика вручную через «База данных», если нужно.
-            customer_id = None
-            if customer.get("full_name") or customer.get("short_name"):
-                customer_id = self._sync_organization_with_db(
-                    customer, is_carrier=False, create=False
-                )
-                if customer_id:
-                    logger.info(
-                        f"Заказчик в справочнике: ID={customer_id}, "
-                        f"ссылка записана в договор"
-                    )
-                else:
-                    logger.info(
-                        "Заказчик не найден в справочнике — запись не создана, "
-                        "договор сохранится без ссылки. Добавьте заказчика "
-                        "через «База данных», если нужно связать."
-                    )
-            else:
-                logger.info("Заказчик в форме пуст — ссылка не записана")
-
-            # ── Перевозчик ──
-            # Перевозчик мог быть подставлен из карточки водителя (или
-            # загружен из справочника) — тогда договор ссылается на ту же
-            # запись, а не на её копию; сама запись при этом обновляется
-            # данными формы. Совсем нового перевозчика по-прежнему создаём.
-            if carrier.get("full_name") or carrier.get("short_name"):
-                carrier_id = self._sync_organization_with_db(
-                    carrier, is_carrier=True
-                )
-            else:
-                logger.info("Перевозчик не сохранён — наименование пустое")
-
-            # ── Ссылки договора на справочник (вариант В) ──
-            data.bind_reference_ids(
-                driver_id=driver_id,
-                customer_id=customer_id,
-                carrier_id=carrier_id,
-            )
-
-            # ── Перевозимые ТС + тягач/прицеп (для общей таблицы) ──
-            all_vehicles = data.to_vehicle_rows()
-
-            # ── Договор ──
-            contract = data.to_db_dict()
-            # Ключ типа договора (шаг «журнал договоров», 04.12.2026): по нему
-            # журнал показывает вид и фильтрует список. В ContractData типа
-            # нет — его знает ОКНО (CONTRACT_TYPE), поэтому дописываем здесь.
-            contract["contract_type"] = str(self.CONTRACT_TYPE or "")
-            contract_id = save_contract_with_details(
-                contract, data.loadings, data.unloadings, all_vehicles
-            )
-            if all_vehicles:
-                logger.info(f"Сохранено ТС: {len(all_vehicles)}")
-            logger.info(
-                f"Договор сохранён: ID={contract_id}, №={contract.get('number')}"
-            )
-            logger.debug(
-                f"Сохранение в БД: договор — {filled_fields_summary(contract)} | "
-                f"ID={contract_id} | строк ТС={len(all_vehicles)} | "
-                f"ссылки: driver_id={data.driver_id}, "
-                f"customer_id={data.customer_id}, carrier_id={data.carrier_id}"
-            )
-            audit.log_event(
-                "saved_to_db",
-                contract_id=contract_id,
-                contract_number=contract.get("number", ""),
-                entities="driver,customer,carrier,vehicles,contract",
-                count=len(all_vehicles),
-            )
+            contract_id = self._save_contract_to_db(data)
+            if contract_id is None:
+                return
 
             self._mark_saved()
             # Данные уже в базе — черновик больше не нужен (в нём ПДн).
@@ -473,3 +364,316 @@ class SaveMixin:
             QMessageBox.critical(
                 self, "Ошибка", write_access.save_error_text(e, current_db_path())
             )
+
+    def _save_contract_to_db(
+        self,
+        data: ContractData,
+        ride_folder: str = "",
+        references: str = "full",
+    ) -> Optional[int]:
+        """
+        Записывает собранную форму в справочники и в договор. Без диалогов.
+
+        Одна и та же запись делается из двух мест:
+
+          * кнопка «Сохранить в базу» (`_on_save_to_db`) — со справочниками;
+          * создание договора (`ContractMixin._on_create_contract`) — чтобы
+            документ и строка журнала появлялись вместе. До 08.12.2026
+            «Создать договор» в базу не писал ничего, и в журнале не было
+            половины договоров (из 25 созданных документов — 12).
+
+        Один договор — одна строка журнала: сначала пробуем запись, которую
+        это окно уже сохраняло (`_existing_contract_id`), затем ищем по номеру,
+        дате и типу. Раньше каждое нажатие добавляло новую строку, и в журнале
+        оператора висели дубли.
+
+        :param data: собранная форма (ContractData);
+        :param ride_folder: настоящая папка рейса готового документа; пусто —
+            папка не трогается (кнопка «Сохранить в базу» документа не знает);
+        :param references: «full» — справочники обновляются как у кнопки
+            «Сохранить в базу»; «find» — только поиск существующих записей
+            (генерация документа не должна молча править справочники: у
+            заказчика и перевозчика полный UPDATE затирает поля, которых нет
+            в форме — банк, адрес, руководителя).
+        :return: ID договора.
+        """
+        driver = data.driver
+        customer = data.customer
+        carrier = data.carrier
+        tractor = data.tractor
+        trailer = data.trailer
+
+        # Углублённое логирование: по каждому разделу видно, сколько полей
+        # заполнено и какие остались пустыми (только имена полей).
+        logger.debug(f"Сохранение в БД: водитель — {filled_fields_summary(driver)}")
+        logger.debug(f"Сохранение в БД: заказчик — {filled_fields_summary(customer)}")
+        logger.debug(f"Сохранение в БД: перевозчик — {filled_fields_summary(carrier)}")
+        logger.debug(
+            f"Сохранение в БД: тягач — {filled_fields_summary(tractor)} | "
+            f"полуприцеп — {filled_fields_summary(trailer)}"
+        )
+        logger.debug(
+            f"Сохранение в БД: перевозимых ТС — "
+            f"{len(data.vehicles) if isinstance(data.vehicles, list) else 0} | "
+            f"погрузок — {len(data.loadings)} | "
+            f"выгрузок — {len(data.unloadings)}"
+        )
+
+        write_books = references == "full"
+        driver_id = self._save_driver_reference(
+            data, write_vehicle=write_books
+        )
+        customer_id = self._save_customer_reference(customer, write=write_books)
+        carrier_id = self._save_carrier_reference(carrier, write=write_books)
+
+        # ── Ссылки договора на справочник (вариант В) ──
+        data.bind_reference_ids(
+            driver_id=driver_id,
+            customer_id=customer_id,
+            carrier_id=carrier_id,
+        )
+
+        # ── Перевозимые ТС + тягач/прицеп (для общей таблицы) ──
+        all_vehicles = data.to_vehicle_rows()
+
+        # ── Договор ──
+        contract = data.to_db_dict()
+        # Ключ типа договора (шаг «журнал договоров», 04.12.2026): по нему
+        # журнал показывает вид и фильтрует список. В ContractData типа
+        # нет — его знает ОКНО (CONTRACT_TYPE), поэтому дописываем здесь.
+        contract["contract_type"] = str(self.CONTRACT_TYPE or "")
+        # Снимок формы: по нему журнал восстанавливает все вкладки.
+        contract["form_data"] = self._form_snapshot(data)
+        # Папка рейса — только когда она известна (после генерации).
+        if ride_folder:
+            contract["ride_folder"] = str(ride_folder)
+
+        existing_id = self._existing_contract_id(contract, ride_folder)
+        if existing_id:
+            contract_id = update_contract_with_details(
+                existing_id, contract, data.loadings, data.unloadings,
+                all_vehicles,
+            )
+            logger.info(
+                f"Договор обновлён (запись уже была в журнале): "
+                f"ID={contract_id}, №={contract.get('number')}"
+            )
+        else:
+            contract_id = save_contract_with_details(
+                contract, data.loadings, data.unloadings, all_vehicles
+            )
+            logger.info(
+                f"Договор сохранён: ID={contract_id}, №={contract.get('number')}"
+            )
+
+        self._last_saved_contract_id = contract_id
+        if all_vehicles:
+            logger.info(f"Сохранено ТС: {len(all_vehicles)}")
+        logger.debug(
+            f"Сохранение в БД: договор — {filled_fields_summary(contract)} | "
+            f"ID={contract_id} | строк ТС={len(all_vehicles)} | "
+            f"ссылки: driver_id={data.driver_id}, "
+            f"customer_id={data.customer_id}, carrier_id={data.carrier_id}"
+        )
+        audit.log_event(
+            "saved_to_db",
+            contract_id=contract_id,
+            contract_number=contract.get("number", ""),
+            entities="driver,customer,carrier,vehicles,contract",
+            count=len(all_vehicles),
+        )
+        return contract_id
+
+    def _existing_contract_id(
+        self, contract: Dict[str, Any], ride_folder: str = ""
+    ) -> Optional[int]:
+        """
+        Строка журнала, которую надо ОБНОВИТЬ вместо вставки новой (или None).
+
+        Два источника:
+
+          1. `_last_saved_contract_id` — запись, которую это окно уже сохраняло
+             (кнопкой, генерацией или «Открыть в форме»). Если оператор
+             поправил номер или дату, поиск по ключу её бы не нашёл и появился
+             бы дубль — поэтому сначала пробуем её;
+          2. `find_contract_id` — номер, дата и тип (когда окно перезапускали).
+
+        Защита от ложного склеивания: номер договора — дата + СЛУЧАЙНОЕ число
+        (`ui/tabs/contract_tab.py`), поэтому у двух разных договоров одного дня
+        номер может совпасть. Если у найденной строки уже есть папка рейса, а
+        новый документ лежит в ДРУГОЙ папке — это разные документы, и строку
+        перезаписывать нельзя: вставляем новую.
+
+        :return: ID договора для обновления или None.
+        """
+        number = str(contract.get("number") or "").strip()
+        contract_type = str(contract.get("contract_type") or "").strip()
+
+        candidates: List[int] = []
+        last_id = getattr(self, "_last_saved_contract_id", None)
+        if last_id:
+            candidates.append(int(last_id))
+        found_id = find_contract_id(
+            number, contract.get("date"), contract_type
+        )
+        if found_id and found_id not in candidates:
+            candidates.append(int(found_id))
+
+        for candidate in candidates:
+            stored = load_contract(candidate)
+            if stored is None:
+                continue
+            if str(stored.get("contract_number") or "").strip() != number:
+                continue
+            stored_type = str(stored.get("contract_type") or "").strip()
+            if contract_type and stored_type and stored_type != contract_type:
+                continue
+            stored_folder = str(stored.get("ride_folder") or "").strip()
+            new_folder = str(ride_folder or "").strip()
+            if stored_folder and new_folder and stored_folder != new_folder:
+                # Тот же номер, но документ уже лёг в другую папку — это
+                # другой договор, а не повторное сохранение.
+                logger.warning(
+                    "Журнал: номер договора совпал с другой записью — "
+                    "создаётся новая строка"
+                )
+                continue
+            return candidate
+        return None
+
+    def _save_driver_reference(
+        self, data: ContractData, write_vehicle: bool = True
+    ) -> Optional[int]:
+        """
+        Водитель формы — в справочник (найти существующего или создать).
+
+        До 08.12.2026 здесь всегда вызывался `save_driver`, а он только
+        вставляет строку: в базе оператора накопилось 77 водителей при ~59
+        сохранениях (Солтаев — 4 записи). Теперь сначала ищется запись с тем
+        же ФИО и паспортом (`find_driver_id`), и только если её нет —
+        создаётся новая.
+
+        Найденная запись НЕ перезаписывается: форма могла прийти частичной
+        (распознавание заполнило не всё), и сохранение стерло бы паспортные
+        данные из справочника. Обратная сторона честно: правки карточки
+        водителя из формы тоже не применяются — для этого есть «База данных».
+
+        :param write_vehicle: писать ли тягач/полуприцеп водителя. При
+            генерации документа — нет: форма могла быть заполнена частично, а
+            `save_driver_vehicle` перезаписывает все восемь полей сразу.
+        """
+        driver = data.driver
+        if not driver.get("full_name"):
+            logger.info("Водитель не сохранён — ФИО пустое")
+            return None
+
+        driver_id = find_driver_id(
+            driver.get("full_name"),
+            driver.get("passport_number"),
+            driver.get("passport_series"),
+        )
+        if driver_id:
+            logger.info(f"Водитель найден в справочнике: ID={driver_id}")
+            audit.log_event("driver_found", driver_id=driver_id)
+        else:
+            driver_id = save_driver(driver)
+            logger.info(f"Водитель сохранён: ID={driver_id}")
+            audit.log_event("driver_saved", driver_id=driver_id)
+
+        if not write_vehicle:
+            return driver_id
+
+        # ── СОХРАНЯЕМ ТЯГАЧ/ПРИЦЕП ──
+        tractor = data.tractor
+        trailer = data.trailer
+        tractor_plate = (tractor.get("plate_number") or "").strip()
+        trailer_plate = (trailer.get("plate_number") or "").strip()
+        tractor_brand = (tractor.get("brand_model") or "").strip()
+        trailer_brand = (trailer.get("brand_model") or "").strip()
+
+        if tractor_plate or trailer_plate or tractor_brand or trailer_brand:
+            save_driver_vehicle(driver_id, {
+                "tractor_brand": tractor_brand,
+                "tractor_plate": tractor_plate,
+                "tractor_color": (tractor.get("color") or "").strip(),
+                "tractor_year": str(tractor.get("year", "") or ""),
+                "trailer_brand": trailer_brand,
+                "trailer_plate": trailer_plate,
+                "trailer_color": (trailer.get("color") or "").strip(),
+                "trailer_year": str(trailer.get("year", "") or ""),
+            })
+            logger.info(f"Тягач/прицеп сохранены для водителя ID={driver_id}")
+        else:
+            logger.info(
+                "Тягач/прицеп НЕ сохранены — пустые поля "
+                "(марка/номер не заполнены)"
+            )
+        return driver_id
+
+    def _save_customer_reference(
+        self, customer: Dict[str, Any], write: bool = True
+    ) -> Optional[int]:
+        """
+        Заказчик формы — в справочник (только обновление найденной записи).
+
+        Автосохранение НЕ создаёт запись в customers: заказчиков в
+        организации всего 2, автосоздание плодит дубли. НО найденная
+        по ИНН/наименованию запись ОБНОВЛЯЕТСЯ данными формы — иначе
+        правки оператора (адрес, банк, руководитель) терялись бы молча.
+        Не нашли — договор сохраняется без ссылки; пользователь
+        добавит заказчика вручную через «База данных», если нужно.
+
+        :param write: False — только поиск существующей записи (генерация
+            документа не должна править справочник).
+        """
+        if not (customer.get("full_name") or customer.get("short_name")):
+            logger.info("Заказчик в форме пуст — ссылка не записана")
+            return None
+
+        if not write:
+            customer_id = find_organization_id(customer, is_carrier=False)
+            logger.info(
+                f"Заказчик: ссылка без правки справочника (ID={customer_id})"
+            )
+            return customer_id
+
+        customer_id = self._sync_organization_with_db(
+            customer, is_carrier=False, create=False
+        )
+        if customer_id:
+            logger.info(
+                f"Заказчик в справочнике: ID={customer_id}, "
+                f"ссылка записана в договор"
+            )
+        else:
+            logger.info(
+                "Заказчик не найден в справочнике — запись не создана, "
+                "договор сохранится без ссылки. Добавьте заказчика "
+                "через «База данных», если нужно связать."
+            )
+        return customer_id
+
+    def _save_carrier_reference(
+        self, carrier: Dict[str, Any], write: bool = True
+    ) -> Optional[int]:
+        """
+        Перевозчик формы — в справочник (обновление найденного или создание).
+
+        Перевозчик мог быть подставлен из карточки водителя (или загружен из
+        справочника) — тогда договор ссылается на ту же запись, а не на её
+        копию; сама запись при этом обновляется данными формы. Совсем нового
+        перевозчика по-прежнему создаём.
+
+        :param write: False — только поиск существующей записи.
+        """
+        if not (carrier.get("full_name") or carrier.get("short_name")):
+            logger.info("Перевозчик не сохранён — наименование пустое")
+            return None
+        if not write:
+            carrier_id = find_organization_id(carrier, is_carrier=True)
+            logger.info(
+                f"Перевозчик: ссылка без правки справочника (ID={carrier_id})"
+            )
+            return carrier_id
+        return self._sync_organization_with_db(carrier, is_carrier=True)
+

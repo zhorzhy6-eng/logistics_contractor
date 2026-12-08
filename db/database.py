@@ -43,11 +43,11 @@ from db.crud.addresses import (
     update_address,
 )
 from db.crud.contracts import (
-    list_contracts,
-    load_contract_points,
-    save_contract,
-    save_contract_points,
-    save_contract_with_details,
+    clear_contracts, delete_contract, delete_duplicate_contracts,
+    find_contract_id, journal_ready, list_contracts, load_contract,
+    load_contract_bundle, load_contract_points, parse_form_data, save_contract,
+    save_contract_points, save_contract_with_details, update_contract,
+    update_contract_with_details,
 )
 from db.crud.counterparties import (
     COUNTERPARTY_FIELDS,
@@ -60,19 +60,10 @@ from db.crud.counterparties import (
     update_counterparty,
 )
 from db.crud.drivers import (
-    ACTIVE_LINK_SQL,
-    delete_driver,
-    get_all_drivers,
-    get_carrier_drivers,
-    get_driver_carriers,
-    link_driver_to_carrier,
-    load_driver,
-    restore_driver,
-    save_driver,
-    search_drivers,
-    set_default_carrier,
-    unlink_driver_from_carrier,
-    update_driver,
+    ACTIVE_LINK_SQL, delete_driver, find_driver_id, get_all_drivers,
+    get_carrier_drivers, get_driver_carriers, link_driver_to_carrier,
+    load_driver, restore_driver, save_driver, search_drivers,
+    set_default_carrier, unlink_driver_from_carrier, update_driver,
 )
 from db.crud.organizations import (
     delete_organization,
@@ -179,10 +170,16 @@ __all__ = [
     "update_address",
     "load_contract_points", "save_contract", "save_contract_points",
     "save_contract_with_details", "list_contracts",
+    # договор в журнале: поиск, обновление (upsert), загрузка для формы и
+    # чистка журнала (шаг «журнал: восстановление параметров и чистка»).
+    "clear_contracts", "delete_contract", "delete_duplicate_contracts",
+    "find_contract_id", "journal_ready", "load_contract",
+    "load_contract_bundle", "parse_form_data", "update_contract",
+    "update_contract_with_details",
     "COUNTERPARTY_FIELDS", "delete_counterparty", "get_all_counterparties",
     "load_counterparty", "restore_counterparty", "save_counterparty",
     "search_counterparties", "update_counterparty",
-    "ACTIVE_LINK_SQL", "delete_driver", "get_all_drivers",
+    "ACTIVE_LINK_SQL", "delete_driver", "find_driver_id", "get_all_drivers",
     "get_carrier_drivers", "get_driver_carriers", "link_driver_to_carrier",
     "load_driver", "restore_driver", "save_driver", "search_drivers",
     "set_default_carrier", "unlink_driver_from_carrier", "update_driver",

@@ -107,11 +107,16 @@ REQUIRED_NAMES = (
 #: добавлены 19 колонок address_book (структурированный адрес и реквизиты
 #: организации для ЭТрН) и индекс idx_address_book_fias — 65 → 66 объектов.
 #: Договор эти колонки не использует: таблицы формы и справочника прежние.
-SCHEMA_SHA256 = "1a309788ed8827c64ad51a41e73e7c32eb7b95f43bc6ee66f2360ff81d8f4962"
+#:
+#: Обновлён 08.12.2026 шагом «журнал: восстановление параметров и чистка»:
+#: осознанно добавлены две колонки contracts (ride_folder — настоящая папка
+#: рейса готового документа, form_data — JSON-снимок формы для восстановления
+#: вкладок). Объектов столько же, contracts 18 → 20 колонок.
+SCHEMA_SHA256 = "22fa05a289d2a3620a5e29ba2803584c4edd682baf3e26c1a887fadf3aa5cb4c"
 SCHEMA_OBJECTS = 74
 SCHEMA_COLUMNS = {
     "drivers": 20, "customers": 20, "carriers": 22, "vehicles": 14,
-    "driver_vehicles": 10, "driver_carriers": 6, "contracts": 18,
+    "driver_vehicles": 10, "driver_carriers": 6, "contracts": 20,
     "contract_points": 8, "address_book": 31, "counterparties": 20,
     "terminals": 8, "vehicle_sizes": 7, "vehicle_tech": 5, "model_specs": 11,
     "api_usage": 8,

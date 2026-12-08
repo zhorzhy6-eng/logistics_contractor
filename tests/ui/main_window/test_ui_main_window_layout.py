@@ -141,6 +141,9 @@ METHOD_HOMES = {
         # Задача 3 (07.11.2026): форма и НДС связанного договора из
         # текущего окна Экспедиторства.
         "_linked_price_defaults",
+        # Журнал (08.12.2026): созданный договор сразу становится строкой
+        # журнала вместе с настоящей папкой рейса.
+        "_register_contract_in_journal",
     ),
     "ui.main_window.save": (
         "_sync_organization_with_db", "_safe_organization_record",
@@ -150,11 +153,21 @@ METHOD_HOMES = {
         "_init_autosave", "_draft_payload", "_autosave_draft",
         "_draft_signature", "_apply_draft", "_maybe_restore_draft",
         "_clear_draft",
+        # Журнал (08.12.2026): одна запись на договор (upsert по номеру и
+        # дате), снимок формы и ссылки на справочники.
+        "_payload_from_data", "_form_snapshot", "_save_contract_to_db",
+        "_existing_contract_id", "_save_driver_reference",
+        "_save_customer_reference", "_save_carrier_reference",
     ),
     "ui.main_window.load": (
         "_on_open_db_manager", "_load_driver_from_db", "_load_customer_from_db",
         "_load_carrier_from_db", "_apply_party_type", "_sync_contract_form_type",
         "_party_entity_type",
+        # Журнал (08.12.2026): «Открыть в форме» — параметры договора
+        # возвращаются во все вкладки.
+        "_open_contract_in_form", "_confirm_replace_form", "_clear_form_tabs",
+        "_payload_from_contract", "_contract_driver_record",
+        "_contract_party_record",
     ),
     "ui.main_window.driver_match": (
         "_driver_carrier_id", "_carrier_form_is_empty", "_carrier_title",

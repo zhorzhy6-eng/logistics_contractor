@@ -24,6 +24,7 @@ import sqlite3
 from typing import Any, Dict, List, Optional
 
 from core import audit
+from core.utils.fuzzy import case_variants, normalize_term
 
 from db import fts
 from db.connection import get_connection
@@ -225,6 +226,100 @@ def update_driver(driver_id: int, driver_data: Dict[str, Any]) -> bool:
     finally:
         if conn:
             conn.close()
+
+
+def find_driver_id(
+    full_name: Any,
+    passport_number: Any = "",
+    passport_series: Any = "",
+) -> Optional[int]:
+    """
+    ID водителя с тем же ФИО и (если задан) тем же паспортом.
+
+    Зачем: до 08.12.2026 «Сохранить в базу» вызывал `save_driver()` всегда, а
+    он только вставляет строку. В рабочей базе оператора из-за этого 77
+    водителей при ~59 сохранениях: один и тот же человек заводился заново.
+    Функция даёт возможность НАЙТИ запись перед вставкой.
+
+    Опознание идёт в два шага:
+
+      1. отбор кандидатов по фамилии в SQL (LIKE не понимает кириллицу в
+         нижнем регистре, поэтому проверяются варианты регистра через
+         `case_variants`), затем точное сравнение нормализованных ФИО в Python
+         (`core.utils.fuzzy.normalize_term`: регистр, «ё», лишние пробелы);
+      2. проверка паспорта. Если в форме есть номер — запись без такого
+         паспорта не подходит: однофамилец с другим паспортом это другой
+         человек. Если паспорта в форме нет и тёзок несколько (разные
+         паспорта) — не угадываем (None): привязать договор к чужой карточке
+         хуже, чем завести видимый дубль.
+
+    Пустое ФИО не ищется: подставлять случайную запись нельзя. ФИО в лог не
+    пишется (ПДн, AGENTS.md § 4).
+
+    :return: ID записи (в том числе мягко удалённой) или None.
+    """
+    name = " ".join(str(full_name or "").split())
+    if not name:
+        return None
+    target = normalize_term(name)
+    number = _digits_only(passport_number)
+    series = _digits_only(passport_series)
+
+    first_word = target.split()[0]
+    patterns = [first_word, *case_variants(first_word)]
+
+    conn = get_connection()
+    try:
+        cursor = conn.cursor()
+        conditions = " OR ".join("full_name LIKE ?" for _ in patterns)
+        cursor.execute(
+            f"SELECT id, full_name, passport_series, passport_number, is_deleted "
+            f"FROM drivers WHERE ({conditions}) ORDER BY is_deleted, id DESC",
+            tuple(f"%{pattern}%" for pattern in patterns),
+        )
+        candidates = cursor.fetchall()
+    finally:
+        conn.close()
+
+    matches = [
+        {
+            "id": int(row[0]),
+            "series": _digits_only(row[2]),
+            "number": _digits_only(row[3]),
+            "deleted": int(row[4] or 0),
+        }
+        for row in candidates
+        if normalize_term(row[1]) == target
+    ]
+    if not matches:
+        return None
+
+    if number:
+        matches = [row for row in matches if row["number"] == number]
+        if series:
+            matches = [row for row in matches if row["series"] == series]
+        if not matches:
+            return None
+    elif series:
+        matches = [row for row in matches if row["series"] == series]
+        if not matches:
+            return None
+    elif len({row["number"] for row in matches if row["number"]}) > 1:
+        # Тёзки с разными паспортами, а в форме паспорта нет — не угадываем.
+        logger.info(
+            "Водитель: найдено несколько тёзок без паспорта в форме — "
+            "запись не подставлена"
+        )
+        return None
+
+    # Не удалённая запись важнее удалённой, свежая — важнее старой.
+    matches.sort(key=lambda row: (row["deleted"] == 0, row["id"]), reverse=True)
+    return matches[0]["id"]
+
+
+def _digits_only(value: Any) -> str:
+    """Только цифры: «96 11» → «9611», «341836» → «341836»."""
+    return "".join(char for char in str(value or "") if char.isdigit())
 
 
 def load_driver(driver_id: int) -> Optional[Dict[str, Any]]:
@@ -764,6 +859,7 @@ def set_default_carrier(
 __all__ = [
     "ACTIVE_LINK_SQL",
     "delete_driver",
+    "find_driver_id",
     "get_all_drivers",
     "get_carrier_drivers",
     "get_driver_carriers",

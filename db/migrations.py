@@ -17,6 +17,7 @@ db/database.py: тесты подменяют их на уровне этого 
 import logging
 import os
 import sqlite3
+import time
 from typing import Callable, Optional
 
 from core import audit
@@ -81,6 +82,11 @@ def _needs_migration(cursor: sqlite3.Cursor) -> bool:
         # Ключ типа договора (шаг «журнал договоров», 04.12.2026): без него
         # журнал не мог показать вид договора и отфильтровать список.
         ("contracts", "contract_type"),
+        # Папка рейса и снимок формы (шаг «журнал: восстановление и чистка»,
+        # 08.12.2026): журнал открывал папку по пересчитанному имени, а оно
+        # расходилось с настоящим — маршрут в базу попадал позже генерации.
+        ("contracts", "ride_folder"),
+        ("contracts", "form_data"),
         # Вид лица и основание полномочий стороны (ШАГ «Полные стороны +
         # склонение с учётом рода»). В форме редактирования заказчика и
         # перевозчика поля были, а в базе их не было: после сохранения вид
@@ -271,6 +277,39 @@ def run(
             logger.info("Добавлена колонка contracts.contract_type")
         except Exception as e:
             logger.warning(f"Не удалось добавить contracts.contract_type: {e}")
+
+    # ── Миграция: contracts.ride_folder и contracts.form_data (шаг «журнал:
+    # восстановление и чистка», 08.12.2026) ──
+    # ride_folder — настоящая папка рейса готового документа. До неё журнал
+    # пересчитывал имя папки из полей базы, и кнопка «Открыть папку рейса»
+    # не находила почти ни один договор: маршрут заполняется импортом таблицы
+    # УЖЕ ПОСЛЕ сохранения, поэтому в contracts.route было пусто.
+    # form_data — JSON-снимок формы: по нему журнал восстанавливает вкладки.
+    # ALTER TABLE ADD COLUMN не трогает строки: у старых договоров обе колонки
+    # пустые, журнал работает по прежнему правилу и ищет папку по номеру.
+    for column in ("ride_folder", "form_data"):
+        if _column_exists(cursor, "contracts", column):
+            continue
+        for attempt in (1, 2):
+            try:
+                cursor.execute(f"ALTER TABLE contracts ADD COLUMN {column} TEXT")
+                logger.info(f"Добавлена колонка contracts.{column}")
+                break
+            except Exception as e:
+                if attempt == 2:
+                    # Без колонки сохранение договора падает на каждой записи,
+                    # поэтому молчать нельзя: причина уходит в журнал как
+                    # ERROR, и окно диагностики её покажет.
+                    logger.error(
+                        f"Не удалось добавить contracts.{column}: {e}. "
+                        f"Сохранение договоров будет падать до починки базы."
+                    )
+                else:
+                    logger.warning(
+                        f"Добавление contracts.{column} не удалось ({e}), "
+                        f"повтор после паузы"
+                    )
+                    time.sleep(0.2)
 
     # ── Миграция: организации — вид лица и основание (ШАГ «Полные стороны
     # + склонение с учётом рода») ──
