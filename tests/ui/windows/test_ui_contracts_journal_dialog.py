@@ -27,8 +27,11 @@ import os
 from pathlib import Path
 
 import pytest
+from PyQt5.QtCore import QPoint
 from PyQt5.QtGui import QDesktopServices
-from PyQt5.QtWidgets import QDialog, QFileDialog, QMessageBox, QWidget
+from PyQt5.QtWidgets import (
+    QDialog, QFileDialog, QMenu, QMessageBox, QWidget,
+)
 
 from core import data_paths
 from core.contracts.paths import contract_folder_name
@@ -581,4 +584,115 @@ def test_clean_dialog_disables_row_action_without_selection(qt_app):
 
     assert dialog.radios["selected"].isEnabled() is False
     assert dialog.radios["duplicates"].isEnabled() is True
+
+
+# ─────────────────────────────────────────────────────────────
+# 8. Правая кнопка мыши на строке (08.12.2026)
+# ─────────────────────────────────────────────────────────────
+
+@pytest.fixture
+def context_menu(monkeypatch):
+    """
+    Подменяет показ меню: запоминает пункты и возвращает выбранный.
+
+    Модальный `QMenu.exec_` в offscreen останавливает прогон, поэтому тест
+    «нажимает» пункт: `pick` — имя пункта (objectName) или подпись.
+    """
+    state = {"menu": None, "pick": "", "by_label": False}
+
+    def fake_exec(menu, *args, **kwargs):
+        state["menu"] = menu
+        for action in menu.actions():
+            if state["by_label"] and action.text() == state["pick"]:
+                return action
+            if not state["by_label"] and action.objectName() == state["pick"]:
+                return action
+        return None
+
+    monkeypatch.setattr(QMenu, "exec_", fake_exec)
+    return state
+
+
+def _first_row_position(dialog):
+    """Точка внутри первой строки таблицы (для правого клика)."""
+    dialog.table.setGeometry(0, 0, 800, 400)
+    index = dialog.table.model().index(0, 0)
+    return dialog.table.visualRect(index).center()
+
+
+def test_context_menu_deletes_row(
+    qt_app, loader, context_menu, clean_calls, monkeypatch
+):
+    """Правая кнопка → «Удалить запись»: подтверждение и удаление строки."""
+    monkeypatch.setattr(
+        QMessageBox, "question",
+        staticmethod(lambda *a, **k: QMessageBox.Yes),
+    )
+    dialog = make_dialog(qt_app)
+    context_menu["pick"] = "journalDeleteAction"
+
+    dialog._on_table_context_menu(_first_row_position(dialog))
+
+    assert clean_calls == [("selected", ROWS[0]["id"])]
+    assert context_menu["menu"] is not None
+    labels = [
+        action.text()
+        for action in context_menu["menu"].actions()
+        if action.text()
+    ]
+    assert "Открыть в форме" in labels
+    assert "Открыть папку рейса" in labels
+    assert "Удалить запись" in labels
+
+
+def test_context_menu_delete_can_be_cancelled(
+    qt_app, loader, context_menu, clean_calls, monkeypatch
+):
+    """Отказ в подтверждении — строка остаётся."""
+    monkeypatch.setattr(
+        QMessageBox, "question",
+        staticmethod(lambda *a, **k: QMessageBox.No),
+    )
+    dialog = make_dialog(qt_app)
+    context_menu["pick"] = "journalDeleteAction"
+
+    dialog._on_table_context_menu(_first_row_position(dialog))
+
+    assert clean_calls == []
+
+
+def test_context_menu_opens_form(qt_app, loader, context_menu):
+    """Правая кнопка → «Открыть в форме» передаёт строку обработчику."""
+    calls = []
+    dialog = journal.ContractsJournalDialog(on_open_contract=calls.append)
+    context_menu["pick"] = "Открыть в форме"
+    context_menu["by_label"] = True
+
+    dialog._on_table_context_menu(_first_row_position(dialog))
+
+    assert len(calls) == 1
+    assert calls[0]["contract_number"] == "2026-002"
+
+
+def test_context_menu_ignores_empty_area(qt_app, loader, context_menu):
+    """Правый клик по пустому месту меню не открывает."""
+    dialog = make_dialog(qt_app)
+
+    dialog._on_table_context_menu(QPoint(2, 2000))
+
+    assert context_menu["menu"] is None
+
+
+def test_delete_row_without_confirmation_does_nothing(
+    qt_app, loader, clean_calls, monkeypatch
+):
+    """`delete_row` без согласия оператора запись не удаляет."""
+    monkeypatch.setattr(
+        QMessageBox, "question",
+        staticmethod(lambda *a, **k: QMessageBox.No),
+    )
+    dialog = make_dialog(qt_app)
+
+    assert dialog.delete_row(dict(ROWS[0])) == 0
+    assert clean_calls == []
 

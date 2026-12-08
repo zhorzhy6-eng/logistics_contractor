@@ -56,6 +56,7 @@ from PyQt5.QtWidgets import (
     QHeaderView,
     QLabel,
     QLineEdit,
+    QMenu,
     QMessageBox,
     QRadioButton,
     QTableWidget,
@@ -385,6 +386,8 @@ class ContractsJournalDialog(QDialog):
         self._rows: List[Dict[str, Any]] = []
         #: Обработчик «Открыть в форме» (см. docstring).
         self._on_open_contract = on_open_contract
+        #: Пункт «Удалить запись» последнего открытого меню строки (для тестов).
+        self._context_delete_action = None
         #: Найденные папки рейса по ID договора: поиск по файлам `output/`
         #: — это обход папок, и на каждое перемещение по таблице его повторять
         #: незачем. Кэш сбрасывается в `reload()`.
@@ -444,6 +447,10 @@ class ContractsJournalDialog(QDialog):
         # Двойной клик по строке — восстановить договор в форму (просьба
         # оператора 08.12.2026: «нажимаю — все параметры восстанавливаются»).
         self.table.doubleClicked.connect(self._on_open_contract_clicked)
+        # Правая кнопка мыши — меню строки: открыть в форме, открыть папку
+        # рейса, удалить запись (просьба оператора 08.12.2026).
+        self.table.setContextMenuPolicy(Qt.CustomContextMenu)
+        self.table.customContextMenuRequested.connect(self._on_table_context_menu)
         layout.addWidget(self.table, 1)
 
         bottom_row = QHBoxLayout()
@@ -586,6 +593,65 @@ class ContractsJournalDialog(QDialog):
     # ---------------------------------------------------------
     # Действия
     # ---------------------------------------------------------
+    def _on_table_context_menu(self, position) -> None:
+        """
+        Меню строки журнала по правой кнопке мыши.
+
+        Пункты: «Открыть в форме», «Открыть папку рейса», «Удалить запись».
+        Правый клик по пустому месту меню не показывает. Строка, на которой
+        нажали, сначала выделяется — дальше работают обычные действия окна.
+        """
+        index = self.table.indexAt(position)
+        if not index.isValid():
+            return
+        self.table.selectRow(index.row())
+        row = self.current_row()
+        if row is None:
+            return
+
+        menu = QMenu(self)
+        open_form = menu.addAction("Открыть в форме")
+        open_form.setEnabled(self._on_open_contract is not None)
+        open_folder = menu.addAction("Открыть папку рейса")
+        menu.addSeparator()
+        delete_action = menu.addAction("Удалить запись")
+        # Ссылка для тестов и для единообразного поиска пункта.
+        delete_action.setObjectName("journalDeleteAction")
+        self._context_delete_action = delete_action
+
+        chosen = menu.exec_(self.table.viewport().mapToGlobal(position))
+        if chosen is open_form:
+            self._on_open_contract_clicked()
+        elif chosen is open_folder:
+            self._on_open_folder_clicked()
+        elif chosen is delete_action:
+            self.delete_row(row)
+
+    def delete_row(self, row: Dict[str, Any]) -> int:
+        """
+        Удаляет одну запись журнала после подтверждения.
+
+        Удаляется только строка базы: файл договора в папке рейса остаётся
+        (поэтому в вопросе это сказано прямо). Отменить удаление нельзя.
+
+        :return: 1 — запись удалена, 0 — отказ или ошибка.
+        """
+        number = str(row.get("contract_number") or "").strip()
+        date = str(row.get("contract_date") or "").strip()
+        title = " ".join(part for part in (number, date) if part) or "без номера"
+        answer = QMessageBox.question(
+            self,
+            "Удалить запись",
+            f"Удалить договор {title} из журнала?\n\n"
+            "Файл договора в папке рейса останется на месте. "
+            "Отменить это действие нельзя.",
+            QMessageBox.Yes | QMessageBox.No,
+            QMessageBox.No,
+        )
+        if answer != QMessageBox.Yes:
+            return 0
+        return self.clean_journal("selected", row)
+
     def _on_open_contract_clicked(self) -> None:
         """«Открыть в форме»: восстановить договор во вкладках главного окна."""
         row = self.current_row()
