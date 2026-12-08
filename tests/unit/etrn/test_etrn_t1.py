@@ -678,3 +678,32 @@ def test_empty_document_number_is_reported():
     data["document"]["number"] = "  "
 
     assert any("номер транспортной накладной" in p for p in validate(data))
+
+
+def test_lease_requires_document_number_and_date():
+    """
+    Аренда без номера и даты документа-основания — ошибка до сборки.
+
+    Правило Schematron внутри схемы требует НомерДок и ДатаДок, если
+    указано владение 3/4/5; наш XSD-валидатор его не исполняет, поэтому
+    проверка повторена в validate.
+    """
+    data = sample()
+    data["vehicle"]["owner_type"] = "3"
+    data["vehicle"]["lease"] = {"doc_name": "Договор аренды"}
+
+    problems = validate(data)
+
+    assert any("номер документа-основания" in problem for problem in problems)
+    assert any("дата документа-основания" in problem for problem in problems)
+
+
+def test_owner_in_property_has_no_lease_problems():
+    """Собственность не требует документа-основания."""
+    data = sample()
+    data["vehicle"]["owner_type"] = "1"
+    data["vehicle"].pop("lease", None)
+
+    problems = validate(data)
+
+    assert not any("документа-основания" in problem for problem in problems)

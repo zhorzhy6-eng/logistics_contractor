@@ -60,6 +60,7 @@ from core.etrn.format import (
     COUNTRY_CODE,
     DEFAULT_CARGO_STATE,
     DEFAULT_LEASE_DOC,
+    OWNERSHIP_WITH_DOCUMENT,
     DEFAULT_MASS_METHOD,
     DEFAULT_OWNER_TYPE,
     DEFAULT_PACKAGING,
@@ -282,6 +283,22 @@ def validate(data: Dict[str, Any]) -> List[str]:
         problems.append(
             f"транспорт: государственный номер длиннее 9 символов ({plate})"
         )
+    # Аренда (3), лизинг (4) и безвозмездное пользование (5) требуют
+    # документа-основания: в нём номер и дата обязательны (правило
+    # Schematron внутри схемы, которое наш XSD-валидатор не исполняет).
+    owner_type = text(vehicle.get("owner_type"))
+    if owner_type in OWNERSHIP_WITH_DOCUMENT:
+        lease = vehicle.get("lease") or {}
+        if not text(lease.get("number")):
+            problems.append(
+                "транспорт: при аренде/лизинге не заполнен номер "
+                "документа-основания"
+            )
+        if not format_date(lease.get("date")):
+            problems.append(
+                "транспорт: при аренде/лизинге не заполнена дата "
+                "документа-основания"
+            )
 
     trailer = data.get("trailer") or {}
     if trailer:
@@ -297,6 +314,19 @@ def validate(data: Dict[str, Any]) -> List[str]:
                 f"прицеп: государственный номер длиннее 9 символов "
                 f"({trailer_plate})"
             )
+        trailer_owner = text(trailer.get("owner_type"))
+        if trailer_owner in OWNERSHIP_WITH_DOCUMENT:
+            lease = trailer.get("lease") or {}
+            if not text(lease.get("number")):
+                problems.append(
+                    "прицеп: при аренде/лизинге не заполнен номер "
+                    "документа-основания"
+                )
+            if not format_date(lease.get("date")):
+                problems.append(
+                    "прицеп: при аренде/лизинге не заполнена дата "
+                    "документа-основания"
+                )
 
     cargo = data.get("cargo") or {}
     items = cargo.get("items") or []
