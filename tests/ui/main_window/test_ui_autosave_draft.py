@@ -35,6 +35,25 @@ class TabStub:
         self.calls.append(args)
 
 
+class ContractTabStub(TabStub):
+    """
+    Вкладка «Договор» с селектором заказчика (09.12.2026).
+
+    Заказчик больше не отдельная вкладка: черновик ставит его селектором на
+    «Договоре», поэтому заглушка запоминает и такие вызовы.
+    """
+
+    def __init__(self):
+        super().__init__()
+        self.customers = []
+
+    def select_customer_record(self, record):
+        self.customers.append(dict(record or {}))
+
+    def clear_customer(self):
+        self.customers.append({})
+
+
 class WindowStub(SaveMixin, QMainWindow):
     """Заглушка главного окна: сбор данных и вкладки."""
 
@@ -43,7 +62,7 @@ class WindowStub(SaveMixin, QMainWindow):
         self.driver_tab = TabStub()
         self.customer_tab = TabStub()
         self.carrier_tab = TabStub()
-        self.contract_tab = TabStub()
+        self.contract_tab = ContractTabStub()
         self.vehicles_tab = TabStub()
         self.trailer_tab = TabStub()
         self.sync_calls = 0
@@ -190,7 +209,8 @@ def test_restore_on_yes(isolated_root, no_dialogs):
     assert SaveMixin._maybe_restore_draft(window) is True
 
     assert window.driver_tab.calls
-    assert window.customer_tab.calls
+    # Заказчик — через селектор на вкладке «Договор».
+    assert window.contract_tab.customers == [{"full_name": "ООО «Заказчик-Тест»"}]
     assert window.contract_tab.calls
     assert window.vehicles_tab.calls
     assert window.trailer_tab.calls

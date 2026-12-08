@@ -187,14 +187,15 @@ def test_customer_tab_has_no_file_import(window):
     """
     «Заказчик»: кнопки импорта нет, и главное окно сигнала с неё не ждёт.
 
-    Раньше файл заполнял и эту вкладку (реквизиты заказчика — такие же
-    реквизиты организации). С 06.12.2026 кнопка убрана вместе с сигналом
-    вкладки: `_on_requisites_finished` умеет заполнять её, но пути из UI
-    к этому больше нет — сервис импорта оставлен целиком.
+    С 09.12.2026 вкладки «Заказчик» в окне нет: заказчик выбирается
+    селектором на вкладке «Договор», реквизиты правятся карточкой
+    «Реквизиты…». Поэтому импорт файла к заказчику не относится вовсе —
+    объект остался только моделью данных для сборки договора.
     """
     assert not hasattr(window.customer_tab, "file_import_requested")
     assert not hasattr(window.customer_tab.recognition_panel, "btn_import")
-    assert window._is_party_tab(window.customer_tab)
+    assert not window._is_party_tab(window.customer_tab)
+    assert window._is_party_tab(window.carrier_tab)
 
 
 def test_other_tabs_receive_text_only(window, monkeypatch):

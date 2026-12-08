@@ -241,12 +241,14 @@ class LayoutMixin:
         """
         Вкладки, их сигналы и сайдбар.
 
-        Создаёт: `self.tabs`, шесть вкладок (`self.driver_tab`,
-        `self.customer_tab`, `self.carrier_tab`, `self.vehicles_tab`,
-        `self.trailer_tab`, `self.contract_tab`), `self.side_nav`.
+        Создаёт: `self.tabs`, пять вкладок (`self.driver_tab`,
+        `self.carrier_tab`, `self.vehicles_tab`, `self.trailer_tab`,
+        `self.contract_tab`), `self.side_nav` и модель данных заказчика
+        (`self.customer_tab`, без вкладки).
 
         Порядок вкладок на экране задан `addTab`: Перевозчик, Водитель,
-        Тягач и полуприцеп, Перевозимые авто, Договор, Заказчик. Верхние
+        Тягач и полуприцеп, Перевозимые авто, Договор. Заказчик (09.12.2026)
+        выбирается селектором в «Основных условиях» договора. Верхние
         ярлыки QTabWidget скрыты, но сам виджет остаётся: страницы, их
         порядок, сигналы и программные переходы (`setCurrentWidget`) не
         меняются — сайдбар лишь переключает те же страницы.
@@ -260,14 +262,19 @@ class LayoutMixin:
         self.tabs.setIconSize(QSize(24, 24))
 
         self.driver_tab = DriverTab()
+        # Заказчик — БЕЗ вкладки (09.12.2026): заказчиков в работе два,
+        # реквизиты выбираются селектором на вкладке «Договор». Этот объект —
+        # модель данных заказчика в форме (её читают сбор данных, зеркало,
+        # инструменты агента) и источник для карточки «Реквизиты…».
         self.customer_tab = CustomerTab()
+        self.customer_tab.setParent(self)
+        self.customer_tab.hide()
         self.carrier_tab = CarrierTab()
         self.vehicles_tab = VehiclesTab()
         self.trailer_tab = TrailerTab()
         self.contract_tab = ContractTab()
 
         self.driver_tab.recognize_requested.connect(self._on_tab_recognize_requested)
-        self.customer_tab.recognize_requested.connect(self._on_tab_recognize_requested)
         self.carrier_tab.recognize_requested.connect(self._on_tab_recognize_requested)
         self.vehicles_tab.recognize_requested.connect(self._on_tab_recognize_requested)
         self.trailer_tab.recognize_requested.connect(self._on_tab_recognize_requested)
@@ -298,7 +305,7 @@ class LayoutMixin:
         # создаёт цикл ссылок Python ↔ Qt и роняет процесс при выходе.
         for tab in (
             self.carrier_tab, self.driver_tab, self.trailer_tab,
-            self.vehicles_tab, self.contract_tab, self.customer_tab,
+            self.vehicles_tab, self.contract_tab,
         ):
             tab.create_contract_requested.connect(self._on_create_contract)
             tab.clear_requested.connect(self._on_tab_clear_requested)
@@ -306,12 +313,20 @@ class LayoutMixin:
         self.contract_tab.loadings_changed.connect(self._sync_loadings_to_vehicles)
         self.contract_tab.unloadings_changed.connect(self._sync_unloadings_to_vehicles)
 
+        # ── Заказчик (09.12.2026): селектор на вкладке «Договор» ──
+        # Выбор заполняет модель данных заказчика; «Реквизиты…» открывает
+        # карточку. Вкладки «Заказчик» больше нет — список и карточка вместо
+        # пятнадцати полей.
+        self.contract_tab.customer_selected.connect(self._on_customer_selected)
+        self.contract_tab.customer_details_requested.connect(
+            self._on_customer_details_requested
+        )
+
         self.tabs.addTab(self.carrier_tab, _tab_icon("carrier.svg"), "Перевозчик")
         self.tabs.addTab(self.driver_tab, _tab_icon("driver.svg"), "Водитель")
         self.tabs.addTab(self.trailer_tab, _tab_icon("trailer.svg"), "Тягач и полуприцеп")
         self.tabs.addTab(self.vehicles_tab, _tab_icon("vehicles.svg"), "Перевозимые авто")
         self.tabs.addTab(self.contract_tab, _tab_icon("contract.svg"), "Договор")
-        self.tabs.addTab(self.customer_tab, _tab_icon("customer.svg"), "Заказчик")
 
         # Углублённое логирование: переключения вкладок пользователем
         self.tabs.currentChanged.connect(self._on_tab_changed)
@@ -342,6 +357,11 @@ class LayoutMixin:
 
         self._sync_loadings_to_vehicles()
         self._sync_unloadings_to_vehicles()
+
+        # Список заказчиков — из справочника (без дублей), последний выбор
+        # запоминается: новый договор открывается с тем же заказчиком.
+        self.contract_tab.load_customers(preferred_id=self._last_customer_id())
+        self._on_customer_selected(self.contract_tab.current_customer_record())
 
         self.statusBar().showMessage("Готово")
 
@@ -698,7 +718,6 @@ class LayoutMixin:
         logger.info("Очистка формы")
         self._log_ui_action("нажата кнопка «Очистить вкладку»")
         self.driver_tab.clear()
-        self.customer_tab.clear()
         self.carrier_tab.clear()
         self.vehicles_tab.clear()
         self.trailer_tab.clear()

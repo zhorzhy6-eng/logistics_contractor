@@ -201,9 +201,11 @@ def test_tab_create_signal_is_connected_to_window(qt_app, monkeypatch):
 
     win = MainWindow()
     try:
+        # Заказчик (09.12.2026) — не вкладка: его модель данных в окно не
+        # подключена, кнопок действий у неё нет. Проверяются пять вкладок.
         for tab in (
             win.carrier_tab, win.driver_tab, win.trailer_tab,
-            win.vehicles_tab, win.contract_tab, win.customer_tab,
+            win.vehicles_tab, win.contract_tab,
         ):
             calls.clear()
             tab.btn_create_contract.click()

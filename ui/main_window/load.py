@@ -29,10 +29,13 @@ from core import draft_store
 from core.vat import split_carrier_type
 
 from db.database import (
+    find_organization_id,
     load_contract_bundle,
     load_driver,
     load_driver_vehicle,
     load_organization_by_id,
+    save_organization,
+    update_organization,
 )
 
 from ui.db_manager_dialog import DbManagerDialog
@@ -162,18 +165,20 @@ class LoadMixin:
             )
 
     def _load_customer_from_db(self, customer: Dict[str, Any]):
+        """
+        Заказчик из справочника — в форму (09.12.2026).
+
+        Вкладки «Заказчик» больше нет: заказчик выбирается селектором на
+        вкладке «Договор», а здесь синхронизируются селектор и модель
+        данных (реквизиты уходят в договор).
+        """
         logger.info(
             f"Загрузка заказчика из БД: ID={customer.get('id')}"
         )
         self._log_ui_action("загрузка заказчика из БД", id=customer.get("id"))
         try:
-            # Форма должна соответствовать записи из справочника, поэтому
-            # сначала очищаем вкладку: fill_data обновляет только те поля,
-            # которые пришли (это защищает ручной ввод при распознавании).
-            self.customer_tab.clear()
-            self.customer_tab.fill_data(customer)
-            self._apply_party_type(self.customer_tab, customer)
-            self.tabs.setCurrentWidget(self.customer_tab)
+            self.contract_tab.select_customer_record(dict(customer or {}))
+            self.tabs.setCurrentWidget(self.contract_tab)
             self.statusBar().showMessage(
                 f"Загружен заказчик: {customer.get('full_name', '')}", 5000
             )
@@ -183,6 +188,112 @@ class LoadMixin:
                 self, "Ошибка",
                 f"Не удалось загрузить заказчика:\n{e}"
             )
+
+    # ---------------------------------------------------------
+    # Заказчик: выбор селектором и карточка реквизитов (09.12.2026)
+    # ---------------------------------------------------------
+
+    def _last_customer_id(self) -> Any:
+        """Заказчик, выбранный в прошлый раз (для нового договора)."""
+        try:
+            saved = self.settings_service.get("ui_customer_id", "")
+        except Exception:  # noqa: BLE001 — настройки не важнее запуска
+            return ""
+        return str(saved or "")
+
+    def _remember_customer_id(self, customer_id: Any) -> None:
+        """Запоминает выбор заказчика между запусками программы."""
+        try:
+            self.settings_service.update({"ui_customer_id": str(customer_id or "")})
+        except Exception as error:  # noqa: BLE001
+            logger.warning(f"Заказчик: выбор не сохранён в настройках ({error})")
+
+    def _on_customer_selected(self, record: Any) -> None:
+        """
+        Селектор выбрал заказчика — заполняем модель данных формы.
+
+        `self.customer_tab` больше не показывается, но остаётся моделью:
+        из неё берут реквизиты сбор данных, зеркало и инструменты агента.
+        """
+        values = dict(record or {})
+        try:
+            self.customer_tab.clear()
+            if values:
+                self.customer_tab.fill_data(values)
+            customer_id = values.get("id")
+            if customer_id not in (None, ""):
+                self._remember_customer_id(customer_id)
+            logger.info(
+                "Договор: заказчик %r (ID=%s)",
+                values.get("short_name") or values.get("full_name") or "—",
+                customer_id,
+            )
+        except Exception as error:  # noqa: BLE001 — модель не важнее работы
+            logger.warning(f"Заказчик: модель данных не заполнена ({error})")
+
+    def _on_customer_details_requested(self, record: Any) -> None:
+        """
+        Кнопка «Реквизиты…»: карточка заказчика с сохранением в справочник.
+
+        Пустой словарь — завести нового заказчика: запись создаётся только по
+        явному нажатию «Сохранить» в карточке.
+        """
+        from ui.customer_details_dialog import CustomerDetailsDialog
+
+        values = dict(record or {})
+        self._log_ui_action("заказчик: карточка реквизитов", id=values.get("id"))
+        dialog = CustomerDetailsDialog(values, parent=self)
+        if dialog.exec_() != dialog.Accepted:
+            return
+
+        data = dialog.customer_data()
+        if not (data.get("full_name") or data.get("short_name")):
+            QMessageBox.warning(
+                self, "Заказчик",
+                "Не заполнено наименование заказчика — запись не сохранена.",
+            )
+            return
+
+        try:
+            customer_id = self._save_customer_card(values.get("id"), data)
+        except Exception as error:  # noqa: BLE001 — окно не должно падать
+            logger.exception("Заказчик: карточка не сохранена")
+            QMessageBox.critical(
+                self, "Ошибка",
+                f"Не удалось сохранить реквизиты заказчика:\n{error}",
+            )
+            return
+
+        self.contract_tab.load_customers(preferred_id=customer_id)
+        self._load_customer_from_db(
+            load_organization_by_id(int(customer_id), is_carrier=False) or data
+        )
+        self.statusBar().showMessage(
+            f"Реквизиты заказчика сохранены: {data.get('full_name', '')}", 6000
+        )
+
+    def _save_customer_card(self, customer_id: Any, data: Dict[str, Any]) -> int:
+        """
+        Сохраняет карточку заказчика: существующую обновляет, новую создаёт.
+
+        Поиск до создания — по ИНН/наименованию (`find_organization_id`):
+        иначе каждая правка карточки заводила бы дубль в справочнике.
+        """
+        if customer_id not in (None, ""):
+            if not update_organization(int(customer_id), data, is_carrier=False):
+                raise RuntimeError("запись не обновлена")
+            logger.info(f"Заказчик: карточка обновлена (ID={customer_id})")
+            return int(customer_id)
+
+        found = find_organization_id(data, is_carrier=False)
+        if found:
+            update_organization(int(found), data, is_carrier=False)
+            logger.info(f"Заказчик: карточка обновлена по реквизитам (ID={found})")
+            return int(found)
+
+        created = save_organization(data, is_carrier=False)
+        logger.info(f"Заказчик: заведена новая запись (ID={created})")
+        return int(created)
 
     def _load_carrier_from_db(self, carrier: Dict[str, Any]):
         logger.info(
@@ -399,6 +510,9 @@ class LoadMixin:
             clear = getattr(tab, "clear", None)
             if callable(clear):
                 clear()
+        # Заказчик — модель данных: после очистки синхронизируем её с
+        # выбранной записью селектора, иначе в договор ушёл бы старый заказчик.
+        self._on_customer_selected(self.contract_tab.current_customer_record())
         # Список перевозчиков у водителя мог пополниться, пока окно открыто.
         filler = getattr(getattr(self, "driver_tab", None), "fill_carriers", None)
         if callable(filler):

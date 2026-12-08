@@ -513,15 +513,23 @@ class RecognitionMixin:
 
             customer_data = filled_only(data.get("customer"))
             if customer_data:
-                self.customer_tab.fill_data(customer_data)
-                logger.info("Данные заказчика заполнены")
+                # С 09.12.2026 заказчик выбирается селектором: распознанные
+                # реквизиты ищутся в справочнике (по ИНН, затем наименованию).
+                # Не нашлись — остаются в форме строкой «(из документа)»,
+                # а завести их можно кнопкой «Реквизиты…».
+                self.contract_tab.select_customer_record(customer_data)
+                known = bool(self.contract_tab.current_customer_id())
+                logger.info(
+                    "Заказчик: распознанные реквизиты %s",
+                    "найдены в справочнике" if known
+                    else "в справочнике не найдены (строка «из документа»)",
+                )
                 logger.debug(
-                    f"Вкладка «Заказчик»: {filled_fields_summary(customer_data)}"
+                    f"Заказчик из документа: {filled_fields_summary(customer_data)}"
                 )
             else:
                 logger.info(
-                    "Вкладка «Заказчик»: в ответе нет данных — "
-                    "введённое вручную сохранено"
+                    "Заказчик: в ответе нет данных — выбранный сохранён"
                 )
 
             carrier_data = filled_only(data.get("carrier"))
@@ -677,8 +685,13 @@ class RecognitionMixin:
         return widget
 
     def _is_party_tab(self, tab) -> bool:
-        """Вкладка, где реквизиты организации имеют смысл."""
-        return tab is self.carrier_tab or tab is self.customer_tab
+        """
+        Вкладка, где реквизиты организации имеют смысл.
+
+        С 09.12.2026 это только «Перевозчик»: вкладки «Заказчик» нет,
+        реквизиты заказчика правятся карточкой «Реквизиты…».
+        """
+        return tab is self.carrier_tab
 
     def _on_requisites_finished(self, result, tab):
         """Результат импорта: заполняет вкладку и показывает отчёт."""

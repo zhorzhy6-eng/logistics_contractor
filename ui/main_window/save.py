@@ -166,9 +166,10 @@ class SaveMixin:
         значения они пропускают, а маршрут и машины пересобираются после
         заполнения (списки точек должны знать про точки маршрута).
         """
+        # Заказчик (09.12.2026) — не вкладка, а селектор: его данные
+        # ставятся отдельно, ниже.
         sections = (
             ("driver", "driver_tab"),
-            ("customer", "customer_tab"),
             ("carrier", "carrier_tab"),
             ("contract", "contract_tab"),
         )
@@ -177,6 +178,14 @@ class SaveMixin:
             tab = getattr(self, tab_name, None)
             if values and tab is not None:
                 tab.fill_data(dict(values))
+
+        customer = payload.get("customer") or {}
+        contract_tab = getattr(self, "contract_tab", None)
+        if contract_tab is not None:
+            if customer:
+                contract_tab.select_customer_record(dict(customer))
+            else:
+                contract_tab.clear_customer()
 
         vehicles = payload.get("vehicles") or []
         vehicles_tab = getattr(self, "vehicles_tab", None)
@@ -620,8 +629,8 @@ class SaveMixin:
         организации всего 2, автосоздание плодит дубли. НО найденная
         по ИНН/наименованию запись ОБНОВЛЯЕТСЯ данными формы — иначе
         правки оператора (адрес, банк, руководитель) терялись бы молча.
-        Не нашли — договор сохраняется без ссылки; пользователь
-        добавит заказчика вручную через «База данных», если нужно.
+        Не нашли — договор сохраняется без ссылки; пользователь заведёт
+        заказчика кнопкой «Реквизиты…» на вкладке «Договор» (09.12.2026).
 
         :param write: False — только поиск существующей записи (генерация
             документа не должна править справочник).
@@ -648,7 +657,7 @@ class SaveMixin:
         else:
             logger.info(
                 "Заказчик не найден в справочнике — запись не создана, "
-                "договор сохранится без ссылки. Добавьте заказчика "
+                "договор сохранится без ссылки. Заведите его кнопкой "
                 "через «База данных», если нужно связать."
             )
         return customer_id

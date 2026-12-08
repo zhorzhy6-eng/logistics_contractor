@@ -166,6 +166,10 @@ METHOD_HOMES = {
         "_on_open_db_manager", "_load_driver_from_db", "_load_customer_from_db",
         "_load_carrier_from_db", "_apply_party_type", "_sync_contract_form_type",
         "_party_entity_type",
+        # Заказчик (09.12.2026): выбор селектором и карточка реквизитов
+        # вместо отдельной вкладки.
+        "_on_customer_selected", "_on_customer_details_requested",
+        "_last_customer_id", "_remember_customer_id", "_save_customer_card",
         # Журнал (08.12.2026): «Открыть в форме» — параметры договора
         # возвращаются во все вкладки.
         "_open_contract_in_form", "_confirm_replace_form", "_clear_form_tabs",

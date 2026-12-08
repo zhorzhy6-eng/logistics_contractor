@@ -149,11 +149,18 @@ def test_create_contract_button_still_in_header(window):
 
 
 def test_tabs_and_side_nav_unchanged(window):
-    assert window.tabs.count() == 6
-    assert window.side_nav.count() == 6
-    assert [window.tabs.tabText(i) for i in range(6)] == [
+    """
+    Пять вкладок: «Заказчик» убран в селектор на вкладке «Договор».
+
+    Заказчиков в работе два, пятнадцать полей реквизитов на каждый договор
+    были лишней работой — вкладка заменена селектором и карточкой
+    «Реквизиты…» (09.12.2026).
+    """
+    assert window.tabs.count() == 5
+    assert window.side_nav.count() == 5
+    assert [window.tabs.tabText(i) for i in range(5)] == [
         "Перевозчик", "Водитель", "Тягач и полуприцеп",
-        "Перевозимые авто", "Договор", "Заказчик",
+        "Перевозимые авто", "Договор",
     ]
 
 

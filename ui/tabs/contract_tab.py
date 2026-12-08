@@ -49,7 +49,10 @@ from ui.widgets.table_helpers import (
 )
 from ui import theme
 from ui.address_book_dialog import AddressBookDialog
-from db.database import get_addresses
+from ui.customer_selection import (
+    customer_title, find_customer, unique_customers,
+)
+from db.database import get_addresses, get_all_organizations, load_organization_by_id
 
 logger = logging.getLogger("ui.tabs.contract_tab")
 
@@ -216,6 +219,14 @@ class ContractTab(TabMixin, QWidget):
     loadings_changed = pyqtSignal()
     unloadings_changed = pyqtSignal()
 
+    # ── Заказчик (09.12.2026): выбор на этой вкладке вместо отдельной ──
+    #: Выбран другой заказчик (словарь записи справочника или None).
+    #: Главное окно по нему заполняет модель данных договора.
+    customer_selected = pyqtSignal(object)
+    #: Нажата «Реквизиты…»: окно открывает карточку заказчика
+    #: (пустой словарь — завести нового).
+    customer_details_requested = pyqtSignal(object)
+
     def __init__(self):
         super().__init__()
 
@@ -265,6 +276,34 @@ class ContractTab(TabMixin, QWidget):
         self.date.setCalendarPopup(True)
         self.date.setDate(QDate.currentDate())
         main_layout.addRow("Дата заключения *", self.date)
+
+        # ── Заказчик: выбор из справочника вместо отдельной вкладки ──
+        # Заказчиков в работе два (ООО «ТЕХНОЛОГИСТИКА», ИП Хейгетян), и
+        # пятнадцать полей реквизитов на каждый договор не нужны: выбираем
+        # запись, а правим её в карточке по кнопке.
+        self.customer_combo = NoWheelComboBox()
+        self.customer_combo.setMinimumWidth(340)
+        self.customer_combo.setToolTip(
+            "Заказчик договора. Список — из справочника заказчиков без "
+            "дублей (одна запись на организацию). Реквизиты правятся "
+            "кнопкой «Реквизиты…»."
+        )
+        self.customer_combo.currentIndexChanged.connect(
+            self._on_customer_combo_changed
+        )
+        self.btn_customer_details = theme.secondary_button(
+            "Реквизиты…",
+            tooltip="Открыть и изменить реквизиты выбранного заказчика",
+        )
+        self.btn_customer_details.clicked.connect(
+            self._on_customer_details_clicked
+        )
+        customer_row = QHBoxLayout()
+        customer_row.setContentsMargins(0, 0, 0, 0)
+        customer_row.setSpacing(6)
+        customer_row.addWidget(self.customer_combo, 1)
+        customer_row.addWidget(self.btn_customer_details)
+        main_layout.addRow("Заказчик", customer_row)
 
         layout.addWidget(main_group)
 
@@ -625,6 +664,11 @@ class ContractTab(TabMixin, QWidget):
         self._plan_unloading_auto = True
         self._plan_syncing = False
 
+        # Заказчик: записи справочника (без дублей) и «из документа» —
+        # заказчик, которого в справочнике нет (пришёл из распознавания).
+        self._customer_records: List[Dict[str, Any]] = []
+        self._pending_customer: Optional[Dict[str, Any]] = None
+
         self._generate_contract_number()
         self._calculate_price()
         self._apply_prepayment_mode("amount")
@@ -951,6 +995,155 @@ class ContractTab(TabMixin, QWidget):
         """Подсказка «что вводить» видна, пока в таблице нет заполненных точек."""
         self.loadings_hint.setVisible(not self.get_loadings())
         self.unloadings_hint.setVisible(not self.get_unloadings())
+
+    # ─────────────────────────────────────────────────────────
+    # Заказчик: выбор из справочника и карточка реквизитов
+    # ─────────────────────────────────────────────────────────
+    # До 09.12.2026 у заказчика была своя вкладка с 15 полями. Заказчиков в
+    # работе два, поля заполнялись из справочника и почти никогда не правились
+    # вручную — вкладка занимала место и требовала прокрутки. Теперь здесь
+    # селектор: реквизиты выбираются одной строкой, а карточка правится в
+    # диалоге (открывает главное окно).
+
+    def load_customers(self, preferred_id: Any = None) -> None:
+        """
+        Перечитывает список заказчиков из справочника.
+
+        Дубли схлопываются (одна организация — одна строка), остаётся самая
+        полная запись. Выбирается `preferred_id` (например, заказчик текущего
+        договора), иначе — прежний выбор, иначе первый в списке.
+        """
+        try:
+            records = get_all_organizations(is_carrier=False)
+        except Exception as error:  # noqa: BLE001 — список не должен ронять вкладку
+            logger.warning(f"Заказчики: справочник не прочитан ({error})")
+            records = []
+        self._customer_records = unique_customers(records)
+
+        current_id = preferred_id
+        if current_id in (None, ""):
+            current_id = self.current_customer_id()
+
+        blocked = self.customer_combo.blockSignals(True)
+        try:
+            self.customer_combo.clear()
+            for record in self._customer_records:
+                self.customer_combo.addItem(
+                    customer_title(record) or "(без наименования)",
+                    record.get("id"),
+                )
+            if self._pending_customer:
+                # Заказчик из документа, которого нет в справочнике: показываем
+                # отдельной строкой, чтобы оператор видел, что это не запись
+                # справочника, и мог завести её кнопкой «Реквизиты…».
+                self.customer_combo.addItem(
+                    self._pending_customer_title(), None
+                )
+            self._select_index_by_id(current_id)
+        finally:
+            self.customer_combo.blockSignals(blocked)
+        logger.info(
+            f"Заказчики: записей в справочнике {len(records)}, "
+            f"в списке {len(self._customer_records)}"
+        )
+
+    def _has_pending_item(self) -> bool:
+        """Есть ли в списке строка «заказчик из документа»."""
+        return any(
+            self.customer_combo.itemData(index) is None
+            for index in range(self.customer_combo.count())
+        )
+
+    def _pending_customer_title(self) -> str:
+        """Подпись строки «заказчик из документа, не из справочника»."""
+        title = customer_title(self._pending_customer) or "без наименования"
+        return f"{title} (из документа)"
+
+    def _select_index_by_id(self, customer_id: Any) -> None:
+        """Ставит выбор на запись с этим id (нет такой — первая строка)."""
+        if customer_id not in (None, ""):
+            for index in range(self.customer_combo.count()):
+                if str(self.customer_combo.itemData(index)) == str(customer_id):
+                    self.customer_combo.setCurrentIndex(index)
+                    return
+        if self.customer_combo.count():
+            self.customer_combo.setCurrentIndex(0)
+
+    def current_customer_id(self) -> Any:
+        """ID выбранного заказчика (None — заказчик из документа)."""
+        return self.customer_combo.currentData()
+
+    def current_customer_record(self) -> Dict[str, Any]:
+        """
+        Запись выбранного заказчика целиком (все реквизиты).
+
+        Для заказчика «из документа» возвращается то, что пришло с данными;
+        пустой словарь — если ничего не выбрано.
+        """
+        customer_id = self.current_customer_id()
+        if customer_id in (None, ""):
+            return dict(self._pending_customer or {})
+        record = find_customer(
+            self._customer_records, {"id": customer_id}
+        )
+        if record is not None:
+            return dict(record)
+        # Справочник перечитали и запись пропала — берём из базы напрямую.
+        try:
+            loaded = load_organization_by_id(int(customer_id), is_carrier=False)
+        except Exception as error:  # noqa: BLE001
+            logger.warning(f"Заказчик ID={customer_id} не прочитан: {error}")
+            loaded = None
+        return dict(loaded or {})
+
+    def select_customer_record(self, record: Optional[Dict[str, Any]]) -> None:
+        """
+        Ставит выбор на запись справочника по пришедшим данным.
+
+        Используется распознаванием, «Открыть в форме» и загрузкой из базы:
+        ищет по id, затем по ИНН, затем по наименованию. Не находит — держит
+        данные «из документа» отдельной строкой списка.
+        """
+        record = dict(record or {})
+        found = find_customer(self._customer_records, record)
+        if found is not None:
+            self._pending_customer = None
+            if self._has_pending_item():
+                # Строка «(из документа)» от прошлого выбора больше не нужна:
+                # перечитываем список, иначе в нём останется чужой заказчик.
+                self.load_customers(preferred_id=found.get("id"))
+            else:
+                self._select_index_by_id(found.get("id"))
+        else:
+            self._pending_customer = record if record else None
+            self.load_customers(preferred_id=self.current_customer_id())
+            last = self.customer_combo.count() - 1
+            if self._pending_customer is not None and last >= 0 and \
+                    self.customer_combo.itemData(last) is None:
+                blocked = self.customer_combo.blockSignals(True)
+                try:
+                    self.customer_combo.setCurrentIndex(last)
+                finally:
+                    self.customer_combo.blockSignals(blocked)
+        self.customer_selected.emit(self.current_customer_record())
+
+    def clear_customer(self) -> None:
+        """Сбрасывает выбор заказчика (очистка формы)."""
+        self._pending_customer = None
+        self.load_customers()
+        self.customer_selected.emit(self.current_customer_record())
+
+    def _on_customer_combo_changed(self, _index: int = 0) -> None:
+        """Оператор выбрал другого заказчика."""
+        logger.info(
+            "Договор: выбран заказчик %r",
+            customer_title(self.current_customer_record()),
+        )
+        self.customer_selected.emit(self.current_customer_record())
+
+    def _on_customer_details_clicked(self) -> None:
+        """Кнопка «Реквизиты…»: окно откроет карточку выбранного заказчика."""
+        self.customer_details_requested.emit(self.current_customer_record())
 
     # ─────────────────────────────────────────────────────────
     # Номер договора

@@ -126,7 +126,6 @@ class ThemeMixin:
             getattr(self, "trailer_tab", None),
             getattr(self, "vehicles_tab", None),
             getattr(self, "contract_tab", None),
-            getattr(self, "customer_tab", None),
         ):
             if tab is None:
                 continue
