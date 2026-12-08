@@ -307,7 +307,15 @@ def test_full_cycle_soft_deleted_carrier_still_pulls(
 
 
 def test_full_cycle_save_keeps_carrier_link(window, isolated_db, carrier_a):
-    """После загрузки из дерева договор ссылается на ту же запись перевозчика."""
+    """
+    После загрузки из дерева договор ссылается на ту же запись перевозчика.
+
+    С 08.12.2026 «Сохранить в базу» ещё и НЕ плодит дубль водителя: запись
+    ищется по ФИО и паспорту (`find_driver_id`), поэтому договор ссылается
+    на ту самую карточку, которую оператор выбрал в дереве, а не на её
+    копию. До шага здесь ожидалась НОВАЯ запись — то есть тест закреплял
+    дефект «77 водителей при ~59 сохранениях».
+    """
     driver_id = _add_driver(isolated_db, GALUSHKIN_NAME, carrier_a)
     window.contract_tab.number.setText("TREE-CYCLE-1")
 
@@ -325,7 +333,10 @@ def test_full_cycle_save_keeps_carrier_link(window, isolated_db, carrier_a):
     number, saved_driver_id, saved_carrier_id = rows[0]
     assert number == "TREE-CYCLE-1"
     assert saved_carrier_id == carrier_a, "ссылка на справочник, а не копия"
-    assert saved_driver_id != driver_id, "в базу ушла новая запись водителя"
+    assert saved_driver_id == driver_id, (
+        "договор ссылается на ту же запись водителя, а не на дубль"
+    )
+    assert len(isolated_db.get_all_drivers()) == 1, "водитель сохранён дважды"
     assert len(isolated_db.get_all_organizations(is_carrier=True)) == 1
 
 
