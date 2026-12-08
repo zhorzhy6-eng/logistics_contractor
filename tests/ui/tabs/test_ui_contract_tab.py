@@ -621,6 +621,7 @@ EXPECTED_PRICE_ROWS = (
     "НДС в том числе",
     "Без НДС (расчёт)",
     "Оплата в течение, дней *",
+    "Предоплата",
 )
 
 #: Требуемый список ставок (с 01.01.2026, ФЗ от 28.11.2025 № 425-ФЗ).
@@ -651,12 +652,8 @@ def _price_rows(tab: ContractTab):
     labels = []
     for row in range(layout.rowCount()):
         item = layout.itemAt(row, QFormLayout.LabelRole)
-        widget = layout.itemAt(row, QFormLayout.FieldRole)
-        if widget is None or widget.widget() is None:
-            # Строка без поля (например, layout радиокнопок) — это уже не
-            # форма из одних полей: пропускать её нельзя.
-            labels.append("")
-            continue
+        # Поле строки может быть контейнером (предоплата: переключатель +
+        # поле) — подпись всё равно берём, иначе строка выпадает из проверки.
         labels.append(item.widget().text() if item and item.widget() else "")
     return [text for text in labels if text]
 

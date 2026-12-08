@@ -57,7 +57,11 @@ def point_city(address: Any) -> str:
         return city
 
     if not _looks_like_address(text):
-        return ""
+        # Короткий адрес без цифр и улицы: «Москва», «Белый Раст»,
+        # «Санкт-Петербург». Городом считается короткая строка из 1–2 слов
+        # с заглавной, если это не служебное слово («Склад», «ТЛЦ»).
+        short = _short_city(text)
+        return short
 
     city = extract_city(text)
     if not city:
@@ -77,6 +81,32 @@ _ADDRESS_PART_RE = re.compile(
 def _looks_like_address(text: str) -> bool:
     """Есть ли в строке признаки почтового адреса (цифры + структура)."""
     return bool(re.search(r"\d", text)) and bool(_ADDRESS_PART_RE.search(text))
+
+
+#: Служебные слова, которые городом не считаются («Склад», «ТЛЦ», «База»).
+_NOT_CITY_WORDS = frozenset({
+    "склад", "тлц", "терминал", "база", "площадка", "зона", "офис", "цех",
+    "гараж", "порт", "аэропорт", "станция", "филиал",
+})
+
+
+def _short_city(text: str) -> str:
+    """
+    Город из короткой строки: «Москва», «Белый Раст», «Санкт-Петербург».
+
+    Оператор иногда пишет в адрес только город. Отличать его от мусора
+    помогают три условия: 1–2 слова, каждое с заглавной, и ни одно не
+    служебное. «Склад», «ТЛЦ "Белый Раст"» городом не станут.
+    """
+    words = text.strip().split()
+    if not 1 <= len(words) <= 2:
+        return ""
+    for word in words:
+        if not word[:1].isupper():
+            return ""
+        if word.strip(",.").lower() in _NOT_CITY_WORDS:
+            return ""
+    return " ".join(word.strip(",.") for word in words)
 
 
 def _cities(points: Iterable[Dict[str, Any]]) -> List[str]:

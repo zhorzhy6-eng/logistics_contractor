@@ -25,7 +25,7 @@ import re
 from typing import Dict, Any, List, Optional
 
 from PyQt5.QtWidgets import (
-    QWidget, QVBoxLayout, QFormLayout, QLineEdit,
+    QApplication, QWidget, QVBoxLayout, QFormLayout, QLineEdit,
     QDateEdit, QTimeEdit, QDoubleSpinBox, QComboBox, QTextEdit,
     QLabel, QGroupBox, QHBoxLayout, QScrollArea,
     QMessageBox, QTableWidget, QTableWidgetItem,
@@ -119,17 +119,43 @@ def normalize_point_date(text: str) -> str:
     return parsed.strftime("%d.%m.%Y")
 
 
+#: Ячейка времени целиком: одно время или окно «08:00-20:00».
+FULL_TIME_RE = re.compile(
+    r"^\s*(\d{1,2})\s*[:.]\s*(\d{2})"
+    r"(?:\s*[–—−-]\s*(\d{1,2})\s*[:.]\s*(\d{2}))?\s*$"
+)
+
+
 def normalize_point_time(text: str) -> str:
-    """Время точки: «8:00-20:00» → «08:00-20:00», «08.00» → «08:00»."""
-    normalized = _TIME_TOKEN_RE.sub(_two_digit_time, text)
-    return _TIME_RANGE_RE.sub("-", normalized) if normalized.count(":") >= 2 else normalized
+    """
+    Время точки: «8:00-20:00» → «08:00-20:00», «08.00» → «08:00».
+
+    Нормализуется ТОЛЬКО ячейка, целиком похожая на время или окно времени.
+    Иначе «08.12.2026», введённая не в ту колонку, превратилась бы в
+    «08:12.2026» (проверено ревью 08.12.2026) — дата должна остаться датой,
+    даже если её вводят не туда.
+    """
+    match = FULL_TIME_RE.match(text)
+    if not match:
+        return text
+    from_hour, from_minute, to_hour, to_minute = match.groups()
+    window = f"{int(from_hour):02d}:{from_minute}"
+    if to_hour is not None and to_minute is not None:
+        window += f"-{int(to_hour):02d}:{to_minute}"
+    return window
 
 #: Нижняя граница ВЫСОТЫ таблиц точек: 120 пикселей — это шапка (около 21)
 #: и две полные строки по 40 (ROW_HEIGHT_TWO_LINES). Было 80: видно было
-#: полторы строки, и адрес второй точки оператор не читал. Минимум не мешает
-#: растяжению: политика Expanding отдаёт таблице свободное место, а 120 —
-#: это пол, ниже которого она не сжимается.
+#: полторы строки, и адрес второй точки оператор не читал.
 POINT_TABLE_MIN_HEIGHT = 120
+
+#: Верхний предел высоты таблицы точек. Дальше — прокрутка внутри таблицы:
+#: больше десяти строк (MAX_POINTS) не бывает, поэтому предел только
+#: страховка от разъехавшейся вёрстки.
+POINT_TABLE_MAX_HEIGHT = 560
+
+#: Сколько пикселей добавлять к посчитанной высоте (рамка и запас).
+POINT_TABLE_PADDING = 10
 
 #: Ключи QSettings для раскладки колонок (у таблиц она своя).
 LOADINGS_WIDTHS_KEY = "ui/contract_tab/loadings_columns"
@@ -196,6 +222,8 @@ class ContractTab(TabMixin, QWidget):
         scroll = QScrollArea()
         scroll.setWidgetResizable(True)
         scroll.setFrameShape(QScrollArea.NoFrame)
+        # Нужна фильтру колеса: таблица без своей прокрутки отдаёт колесо ей.
+        self._scroll_area = scroll
 
         content_widget = QWidget()
         layout = QVBoxLayout(content_widget)
@@ -762,8 +790,8 @@ class ContractTab(TabMixin, QWidget):
         → «08:00-20:00», «08:00». Неразобранный текст остаётся как есть:
         стирать ввод оператора из-за формата нельзя, об этом скажет валидатор.
         """
-        text = item.text().strip()
-        if not text:
+        text = item.text()
+        if not text.strip():
             return
         if item.column() == COL_DATE:
             normalized = normalize_point_date(text)
@@ -789,10 +817,36 @@ class ContractTab(TabMixin, QWidget):
     # автозаполнение не трогает.
 
     def _refresh_auto_fields(self) -> None:
-        """Пересобирает маршрут и плановые даты по текущим точкам."""
+        """Пересобирает маршрут, плановые даты, подсказки и высоту таблиц."""
         self._refresh_route()
         self._refresh_plan_dates()
         self._update_points_hints()
+        self._sync_points_heights()
+
+    def _sync_points_heights(self) -> None:
+        """
+        Высота таблиц точек под число строк: добавил точку — таблица выросла.
+
+        Раньше обе таблицы стояли в 120 пикселях независимо от числа точек:
+        при трёх-пяти местах появлялась внутренняя прокрутка — маленькое окно
+        внутри страницы, и колесо мыши крутило то таблицу, то страницу.
+        Теперь таблица показывает все строки (до MAX_POINTS), а прокручивается
+        только сама вкладка. Ровно одна строка остаётся высотой 120, чтобы
+        пустая таблица не схлопывалась в полоску.
+        """
+        for table in (self.loadings_table, self.unloadings_table):
+            rows = max(1, table.rowCount())
+            header = max(table.horizontalHeader().sizeHint().height(), 24)
+            row_height = table.verticalHeader().defaultSectionSize()
+            height = max(
+                POINT_TABLE_MIN_HEIGHT,
+                header + rows * row_height + POINT_TABLE_PADDING,
+            )
+            height = min(height, POINT_TABLE_MAX_HEIGHT)
+            if table.minimumHeight() == height and table.maximumHeight() == height:
+                continue
+            table.setMinimumHeight(height)
+            table.setMaximumHeight(height)
 
     def _refresh_route(self) -> None:
         """Маршрут по городам точек — только если его не правили руками."""
@@ -808,13 +862,19 @@ class ContractTab(TabMixin, QWidget):
         self._route_auto = False
 
     def _on_route_from_points_clicked(self) -> None:
-        """Кнопка «По точкам»: принудительно собрать маршрут из точек."""
+        """
+        Кнопка «По точкам»: принудительно собрать маршрут из точек.
+
+        Пустая сборка (в адресах нет городов) НЕ стирает введённый маршрут:
+        оператор нажал кнопку, чтобы получить текст, а не потерять свой.
+        """
+        route = route_from_points(self.get_loadings(), self.get_unloadings())
+        if not route:
+            logger.info("Маршрут: в точках нет городов — строка оставлена как есть")
+            return
         self._route_auto = True
-        self._refresh_route()
-        if not self.route.text().strip():
-            logger.info("Маршрут: в точках нет городов — строка не собрана")
-        else:
-            logger.info("Маршрут собран по точкам погрузки и выгрузки")
+        self.route.setText(route)
+        logger.info("Маршрут собран по точкам погрузки и выгрузки")
 
     def _refresh_plan_dates(self) -> None:
         """
@@ -924,7 +984,17 @@ class ContractTab(TabMixin, QWidget):
                 self.prepayment_mode.blockSignals(blocked)
 
     def _prepayment_mode_from_data(self, data: Dict[str, Any]) -> str:
-        """Какой режим показать по данным: процент, если он задан."""
+        """
+        Какой режим предоплаты показать по данным.
+
+        Приоритет — сохранённый режим (`prepayment_mode` в снимке формы или
+        черновике): оператор, вводивший сумму, должен снова увидеть сумму, а
+        не пересчитанный процент. У старых записей ключа нет — тогда режим
+        угадывается по тому, что задано.
+        """
+        saved = str(data.get("prepayment_mode") or "").strip()
+        if saved in ("amount", "percent"):
+            return saved
         try:
             percent = float(data.get("prepayment_percent") or 0)
         except (TypeError, ValueError):
@@ -933,19 +1003,34 @@ class ContractTab(TabMixin, QWidget):
 
     def eventFilter(self, obj, event):
         """
-        Delete в таблице точек удаляет выбранную строку.
+        Клавиатура и колесо мыши на таблицах точек.
 
-        Кнопка удаления на панели осталась, но привычное действие — клавиша.
-        Ограничения, чтобы не удалить лишнее:
+        Колесо над таблицей, у которой нет своей прокрутки (все строки видны),
+        листает СТРАНИЦУ: иначе событие «съедала» таблица, и вкладка стояла
+        на месте.
+
+        Delete в таблице удаляет выбранную строку. Кнопка удаления на панели
+        осталась, но привычное действие — клавиша. Ограничения, чтобы не
+        удалить лишнее:
           * только Delete (НЕ Backspace: им чистят текст в ячейке);
           * только когда таблица не в режиме редактирования ячейки —
             иначе клавиша должна работать по тексту, а не по строке;
           * только при выбранной строке (иначе — то же предупреждение,
             что и у кнопки).
         """
+        if event.type() == QEvent.Wheel and obj in (
+            self.loadings_table, self.unloadings_table
+        ):
+            bar = obj.verticalScrollBar()
+            if bar is None or bar.maximum() <= bar.minimum():
+                scroll = getattr(self, "_scroll_area", None)
+                if scroll is not None:
+                    QApplication.sendEvent(scroll.viewport(), event)
+                    return True
+            return super().eventFilter(obj, event)
+
         if event.type() == QEvent.KeyPress and event.key() == Qt.Key_Delete:
-            editing = getattr(QAbstractItemView, "EditingState", None)
-            if editing is not None and obj.state() == editing:
+            if self._points_table_is_editing(obj):
                 return super().eventFilter(obj, event)
             if obj is self.loadings_table:
                 self._on_remove_loading()
@@ -954,6 +1039,20 @@ class ContractTab(TabMixin, QWidget):
                 self._on_remove_unloading()
                 return True
         return super().eventFilter(obj, event)
+
+    @staticmethod
+    def _points_table_is_editing(table) -> bool:
+        """
+        Открыт ли в таблице редактор ячейки.
+
+        Отдельный метод, а не проверка на месте: в тестах его можно подменить
+        (Python-уровень), не трогая C++ метод `QAbstractItemView.state` —
+        подмена последнего роняет процесс нативным падением (проверено).
+        """
+        editor = getattr(QAbstractItemView, "EditingState", None)
+        if editor is None:
+            return False
+        return table.state() == editor
 
     # ─────────────────────────────────────────────────────────
     # Подтягивание наименования салона из справочника
@@ -1563,12 +1662,11 @@ class ContractTab(TabMixin, QWidget):
         loadings = self._read_table(self.loadings_table)
         unloadings = self._read_table(self.unloadings_table)
 
-        # Маршрут: что ввёл оператор, а если пусто — собранный по городам
-        # точек. Ошибка «Не заполнен маршрут перевозки» больше не возникает
-        # у того, кто заполнил точки (08.12.2026).
+        # Маршрут — ровно то, что видит оператор: поле заполняется по точкам
+        # автоматически (`_refresh_route`), а если его очистили руками —
+        # остаётся пустым, и валидатор скажет об этом. Подставлять в обход
+        # поля собранный текст нельзя: оператор такого текста не видел.
         route_text = self.route.text().strip()
-        if not route_text:
-            route_text = route_from_points(loadings, unloadings)
 
         loading_address = loadings[0]["address"] if loadings else ""
         loading_date = loadings[0]["date"] if loadings else ""
@@ -1613,12 +1711,27 @@ class ContractTab(TabMixin, QWidget):
             "payment_days": payment_days,
             "prepayment_amount": prepay_amount,
             "prepayment_percent": getattr(self, "_prepayment_percent", 0.0),
+            # Чем предоплата задана: суммой или процентом. Без этого ключа
+            # после «Открыть в форме» оператор видел поле процента (он всегда
+            # пересчитан и > 0), хотя вводил сумму.
+            "prepayment_mode": str(
+                self.prepayment_mode.currentData() or "amount"
+            ),
             "special_conditions": self.special_conditions.toPlainText().strip(),
             "loading_plan_date": loading_plan_date_iso,
             "loading_plan_time_from": loading_plan_time_from_str,
             "loading_plan_time_to": loading_plan_time_to_str,
             "loading_plan_time_full": f"с {loading_plan_time_from_str} по {loading_plan_time_to_str}",
             "unloading_plan_date": unloading_plan_date_iso,
+            # Признаки «поле заполнено автоматически»: по ним восстановленный
+            # из журнала/черновика договор продолжает следовать за точками,
+            # как обещает подсказка. В колонки базы эти ключи не попадают
+            # (save_contract пишет только свои поля), живут в снимке формы.
+            "route_auto": bool(getattr(self, "_route_auto", True)),
+            "loading_plan_auto": bool(getattr(self, "_plan_loading_auto", True)),
+            "unloading_plan_auto": bool(
+                getattr(self, "_plan_unloading_auto", True)
+            ),
         }
 
     # ─────────────────────────────────────────────────────────
@@ -1736,7 +1849,6 @@ class ContractTab(TabMixin, QWidget):
         try:
             if plan_loading_date:
                 self._set_date(self.loading_plan_date, plan_loading_date)
-                self._plan_loading_auto = False
             elif loadings:
                 first_loading_date = loadings[0].get("date", "")
                 if first_loading_date:
@@ -1765,7 +1877,6 @@ class ContractTab(TabMixin, QWidget):
         try:
             if plan_unloading_date:
                 self._set_date(self.unloading_plan_date, plan_unloading_date)
-                self._plan_unloading_auto = False
             elif unloadings:
                 last_unloading_date = unloadings[-1].get("date", "")
                 if last_unloading_date:
@@ -1781,8 +1892,26 @@ class ContractTab(TabMixin, QWidget):
 
         # Маршрут из данных — это ручное значение: автозаполнение от точек
         # его не перетирает. Пустой маршрут в данных — наоборот, собираем
-        # по точкам (поля могли прийти отдельно, без маршрута).
-        self._route_auto = not bool(str(data.get("route") or "").strip())
+        # по точкам (поля могли прийти отдельно, без маршрута). Если данные
+        # принесли признак «поле было автоматическим» (снимок формы журнала
+        # или черновик) — уважаем его, иначе маршрут «замирает» после
+        # восстановления, хотя его собирала вкладка.
+        data_route_auto = data.get("route_auto")
+        if data_route_auto is None:
+            self._route_auto = not bool(str(data.get("route") or "").strip())
+        else:
+            self._route_auto = bool(data_route_auto)
+
+        data_loading_auto = data.get("loading_plan_auto")
+        self._plan_loading_auto = (
+            bool(data_loading_auto) if data_loading_auto is not None
+            else not bool(plan_loading_date)
+        )
+        data_unloading_auto = data.get("unloading_plan_auto")
+        self._plan_unloading_auto = (
+            bool(data_unloading_auto) if data_unloading_auto is not None
+            else not bool(plan_unloading_date)
+        )
 
         # Точки заменены целиком — маршрут, даты и подсказки пересобираем.
         self._refresh_auto_fields()
@@ -1801,12 +1930,14 @@ class ContractTab(TabMixin, QWidget):
         """
         Очищает вкладку для нового договора.
 
-        Номер договора НЕ перегенерируется (08.12.2026): очистка часто нужна,
-        чтобы переписать тот же договор заново, а новый номер печатался бы в
-        журнале второй раз. Другой номер — кнопкой «Новый» рядом с полем.
+        Номер договора перегенерируется: «Очистить вкладку» начинает НОВЫЙ
+        договор, а старый номер уже ушёл в журнал и в документ. Второй договор
+        с тем же номером и датой журнал считает дублем (JOURNAL-1) и при
+        чистке слил бы две настоящие записи в одну. Номер восстановленного
+        договора приходит из данных (`fill_data`) и очисткой не меняется,
+        потому что его там нет.
         """
-        if not self.number.text().strip():
-            self._generate_contract_number()
+        self._generate_contract_number()
         self.date.setDate(QDate.currentDate())
         self.route.clear()
         self._route_auto = True
@@ -1875,10 +2006,15 @@ class ContractTab(TabMixin, QWidget):
 
         Счётчик «N из M» считал служебные ключи (`carrier_type`,
         `price_input`, `unloading_address_2`), и по нему нельзя было понять,
-        что именно мешает создать договор. Здесь — только те поля, без
-        которых «Создать договор» выдаст ошибку (проверки общего валидатора).
+        что именно мешает создать договор. Здесь — только ОШИБКИ общего
+        валидатора (`core/validation/validator.py::_check_contract`): срок
+        оплаты там предупреждение, поэтому в список не входит. Машины живут
+        на другой вкладке, их добавляет окно (`LayoutMixin`), иначе подсказка
+        обещала бы «Готово» при пустом списке ТС.
         """
         missing: List[str] = []
+        if not self.number.text().strip():
+            missing.append("номер")
         if not self.get_data().get("route"):
             missing.append("маршрут")
         if not self.get_loadings():
@@ -1891,12 +2027,6 @@ class ContractTab(TabMixin, QWidget):
             price = 0.0
         if price <= 0:
             missing.append("стоимость")
-        try:
-            payment_days = int(self.payment_days.text().strip() or 0)
-        except (ValueError, TypeError):
-            payment_days = 0
-        if payment_days <= 0:
-            missing.append("срок оплаты")
 
         if not missing:
             return "Готово к созданию"

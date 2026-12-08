@@ -38,7 +38,7 @@ os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 from PyQt5.QtCore import QEvent, Qt  # noqa: E402
 from PyQt5.QtGui import QKeyEvent  # noqa: E402
 from PyQt5.QtWidgets import (  # noqa: E402
-    QApplication, QLabel, QTabWidget, QTableWidgetItem,
+    QAbstractItemView, QApplication, QLabel, QTabWidget, QTableWidgetItem,
 )
 
 import pytest  # noqa: E402
@@ -118,10 +118,38 @@ def test_route_button_rebuilds_manual_route(tab):
     assert tab.route.text() == "Мурманск - Пятигорск"
 
 
+def test_route_button_keeps_manual_text_without_cities(tab):
+    """
+    Точек с городами нет — кнопка «По точкам» не стирает введённый маршрут.
+    """
+    tab.route.setText("Мой маршрут")
+    tab._on_route_edited(tab.route.text())
+    tab.loadings_table.setItem(0, COL_ADDRESS, QTableWidgetItem("Склад №1"))
+
+    tab.btn_route_from_points.click()
+
+    assert tab.route.text() == "Мой маршрут"
+
+
 def test_route_survives_without_points(tab):
     """Точек нет — маршрут пуст, а не «Москва» наугад."""
     assert tab.route.text() == ""
     assert tab.get_data()["route"] == ""
+
+
+def test_cleared_route_is_not_silently_restored(tab):
+    """
+    Оператор очистил маршрут — в данные уходит пусто, а не собранный текст.
+
+    Иначе в договор попадал бы маршрут, которого оператор не видел, а статус
+    «Осталось: …» про него молчал (ревью 08.12.2026).
+    """
+    _fill_points(tab)
+    tab.route.clear()
+    tab._on_route_edited("")
+
+    assert tab.get_data()["route"] == ""
+    assert "маршрут" in tab.status_hint()
 
 
 # ─────────────────────────────────────────────────────────────
@@ -175,14 +203,24 @@ def test_plan_note_says_date_missing(tab):
 # 3. Номер договора
 # ─────────────────────────────────────────────────────────────
 
-def test_clear_keeps_contract_number(tab):
-    """Очистка вкладки номер НЕ меняет: тот же договор перезаполняют заново."""
+def test_clear_generates_new_number(tab, monkeypatch):
+    """
+    Очистка вкладки даёт НОВЫЙ номер: начинается другой договор.
+
+    Иначе второй договор того же дня получил бы тот же номер и дату, а журнал
+    считает такую пару дублем (JOURNAL-1) и при чистке слил бы две настоящие
+    записи в одну (ревью 08.12.2026).
+    """
     number = tab.number.text()
     assert number
+    monkeypatch.setattr(
+        tab, "_generate_contract_number",
+        lambda: tab.number.setText("01012027-99"),
+    )
 
     tab.clear()
 
-    assert tab.number.text() == number
+    assert tab.number.text() == "01012027-99"
 
 
 def test_new_number_button_regenerates(tab, monkeypatch):
@@ -215,6 +253,18 @@ def test_point_time_is_normalized(tab):
     tab.loadings_table.setItem(0, COL_TIME, QTableWidgetItem("8:00 - 20:00"))
 
     assert tab.loadings_table.item(0, COL_TIME).text() == "08:00-20:00"
+
+
+def test_date_in_time_column_is_not_turned_into_time(tab):
+    """
+    «08.12.2026» в колонке «Время» остаётся датой.
+
+    Раньше нормализатор считал точку разделителем времени и делал
+    «08:12.2026» — молча портил введённое (ревью 08.12.2026).
+    """
+    tab.loadings_table.setItem(0, COL_TIME, QTableWidgetItem("08.12.2026"))
+
+    assert tab.loadings_table.item(0, COL_TIME).text() == "08.12.2026"
 
 
 def test_unparsed_point_date_is_kept(tab):
@@ -258,6 +308,25 @@ def test_prepayment_percent_mode_computes_amount(tab):
     assert tab.prepayment_amount.value() == pytest.approx(30000.0)
 
 
+def test_prepayment_mode_is_restored_from_data(tab):
+    """
+    Режим предоплаты восстанавливается из данных, а не угадывается.
+
+    Оператор вводил сумму — после «Открыть в форме» должно быть видно поле
+    суммы, даже если процент пересчитан и больше нуля (ревью 08.12.2026).
+    """
+    tab.fill_data({
+        "prepayment_amount": 30000.0,
+        "prepayment_percent": 30.0,
+        "prepayment_mode": "amount",
+    })
+
+    assert tab.prepayment_mode.currentData() == "amount"
+    assert tab.prepayment_amount.isHidden() is False
+    assert tab.prepayment_percent.isHidden() is True
+    assert tab.get_data()["prepayment_mode"] == "amount"
+
+
 # ─────────────────────────────────────────────────────────────
 # 6. Удаление точки клавишей
 # ─────────────────────────────────────────────────────────────
@@ -278,8 +347,117 @@ def test_delete_key_removes_point_row(tab):
     assert tab.loadings_table.rowCount() == rows_before - 1
 
 
+def test_backspace_does_not_delete_row(tab):
+    """Backspace — «стереть текст», а не «удалить точку»."""
+    rows_before = tab.loadings_table.rowCount()
+
+    handled = tab.eventFilter(
+        tab.loadings_table,
+        QKeyEvent(QEvent.KeyPress, Qt.Key_Backspace, Qt.NoModifier),
+    )
+
+    assert handled is False
+    assert tab.loadings_table.rowCount() == rows_before
+
+
+def test_delete_key_is_ignored_while_editing_cell(tab, monkeypatch):
+    """Пока ячейка редактируется, Delete работает по тексту, а не по строке."""
+    tab.loadings_table.insertRow(1)
+    rows_before = tab.loadings_table.rowCount()
+    # Состояние «редактор открыт» подменяем на уровне Python-помощника:
+    # трогать C++ метод QAbstractItemView.state нельзя — процесс падает.
+    monkeypatch.setattr(tab, "_points_table_is_editing", lambda table: True)
+
+    handled = tab.eventFilter(
+        tab.loadings_table,
+        QKeyEvent(QEvent.KeyPress, Qt.Key_Delete, Qt.NoModifier),
+    )
+
+    assert handled is False
+    assert tab.loadings_table.rowCount() == rows_before
+
+
+def test_event_filter_is_installed_on_point_tables(tab):
+    """
+    Фильтр клавиш установлен на обеих таблицах, иначе Delete не дойдёт.
+
+    Проверяется доставкой события: если фильтра нет, sendEvent не удалит
+    строку (QTableWidget сам Delete не обрабатывает).
+    """
+    for table, fill in (
+        (tab.loadings_table, _fill_points),
+        (tab.unloadings_table, _fill_points),
+    ):
+        table.insertRow(table.rowCount())
+        table.setCurrentCell(0, COL_ADDRESS)
+        rows_before = table.rowCount()
+
+        QApplication.sendEvent(
+            table, QKeyEvent(QEvent.KeyPress, Qt.Key_Delete, Qt.NoModifier)
+        )
+
+        assert table.rowCount() == rows_before - 1, "фильтр Delete не установлен"
+
+
 # ─────────────────────────────────────────────────────────────
-# 7. Подсказки и статус-бар
+# 7. Высота таблиц точек и колесо мыши
+# ─────────────────────────────────────────────────────────────
+
+def test_points_table_grows_with_rows(tab):
+    """
+    Таблица точек растёт под число строк — без внутренней прокрутки.
+
+    Оператор просил: «добавляю 3 места погрузки — пусть расширяется».
+    """
+    tab.loadings_table.removeRow(0)
+    one_row = tab.loadings_table.minimumHeight()
+    for _ in range(3):
+        row = tab.loadings_table.rowCount()
+        tab.loadings_table.insertRow(row)
+        tab.loadings_table.setItem(row, COL_ADDRESS, QTableWidgetItem(
+            f"г. Москва, ул. Тестовая, {row + 1}"
+        ))
+        tab._refresh_auto_fields()
+
+    grown = tab.loadings_table.minimumHeight()
+
+    assert grown > one_row, "таблица не выросла"
+    assert grown == tab.loadings_table.maximumHeight(), "высота не фиксирована"
+    assert tab.loadings_table.verticalScrollBar().maximum() == 0 or grown >= 120
+
+
+def test_points_table_height_is_capped(tab):
+    """Больше десяти строк не бывает, выше предела таблица не растёт."""
+    from ui.tabs.contract_tab import POINT_TABLE_MAX_HEIGHT
+
+    for row in range(9):
+        tab.loadings_table.insertRow(tab.loadings_table.rowCount())
+    tab._refresh_auto_fields()
+
+    assert tab.loadings_table.minimumHeight() <= POINT_TABLE_MAX_HEIGHT
+
+
+def test_wheel_over_short_table_scrolls_page(tab):
+    """
+    Колесо над таблицей без своей прокрутки уходит странице, а не «съедается».
+
+    Иначе вкладка стоит на месте, пока таблица прокручивается внутри себя.
+    """
+    from PyQt5.QtCore import QPoint, QPointF
+    from PyQt5.QtGui import QWheelEvent
+
+    event = QWheelEvent(
+        QPointF(5, 5), QPointF(5, 5), QPoint(0, 0), QPoint(0, -120),
+        Qt.NoButton, Qt.NoModifier, Qt.NoScrollPhase, False,
+    )
+
+    handled = tab.eventFilter(tab.loadings_table, event)
+
+    assert handled is True
+
+
+# ─────────────────────────────────────────────────────────────
+# 8. Подсказки и статус-бар
 # ─────────────────────────────────────────────────────────────
 
 def test_points_hint_is_visible_until_point_added(tab):
@@ -308,12 +486,29 @@ def test_status_hint_ready_when_filled(tab):
     assert tab.status_hint() == "Готово к созданию"
 
 
-class _WindowStub:
-    """Минимум для `LayoutMixin._refresh_status_fields`: вкладки и подпись."""
+class _VehiclesStub:
+    """Заглушка вкладки «Перевозимые авто»: только `get_data`."""
 
-    def __init__(self, tab: ContractTab):
+    def __init__(self, vehicles):
+        self._vehicles = list(vehicles)
+
+    def get_data(self):
+        return list(self._vehicles)
+
+
+class _WindowStub(LayoutMixin):
+    """
+    Минимум для `_refresh_status_fields`: вкладки и подпись.
+
+    Наследуется от LayoutMixin, потому что метод зовёт и свой
+    `_add_window_missing` — без миксина в заглушке его нет.
+    """
+
+    def __init__(self, tab: ContractTab, vehicles=()):
         self.tabs = QTabWidget()
         self.tabs.addTab(tab, "Договор")
+        self.contract_tab = tab
+        self.vehicles_tab = _VehiclesStub(vehicles)
         self._status_fields_label = QLabel()
 
 
@@ -325,3 +520,34 @@ def test_status_bar_uses_tab_hint(qapp, isolated_db):
     LayoutMixin._refresh_status_fields(window)
 
     assert window._status_fields_label.text().startswith("Осталось:")
+
+
+def test_status_bar_lists_missing_vehicles(qapp, isolated_db):
+    """
+    Без машин статус «Готово» не показывается.
+
+    «Добавьте хотя бы одно транспортное средство» — ошибка общего валидатора,
+    но живёт она на другой вкладке, поэтому список дополняет окно.
+    """
+    tab = ContractTab()
+    _fill_points(tab, loading_date="05.12.2026", unloading_date="09.12.2026")
+    tab.price_input.setValue(100000.0)
+    assert tab.status_hint() == "Готово к созданию"
+
+    window = _WindowStub(tab, vehicles=[])
+    LayoutMixin._refresh_status_fields(window)
+    assert "машины" in window._status_fields_label.text()
+
+    window.vehicles_tab = _VehiclesStub([{"vin": "X" * 17}])
+    LayoutMixin._refresh_status_fields(window)
+    assert window._status_fields_label.text() == "Готово к созданию"
+
+
+def test_status_bar_does_not_require_payment_days(qapp, isolated_db):
+    """Срок оплаты — предупреждение валидатора, а не препятствие печати."""
+    tab = ContractTab()
+    _fill_points(tab, loading_date="05.12.2026", unloading_date="09.12.2026")
+    tab.price_input.setValue(100000.0)
+    tab.payment_days.setText("")
+
+    assert "срок" not in tab.status_hint().lower()

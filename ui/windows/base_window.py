@@ -7,7 +7,7 @@
     Экспедиторства» (у типов-целей, ШАГ FIX-4) и «Выход»;
   * body: SideNav слева + QTabWidget справа (по образцу MainWindow);
   * вкладки размечены в TAB_CONFIGS подкласса;
-  * панель действий «Создать договор» / «Очистить форму» внизу каждой вкладки;
+  * панель действий «Создать договор» / «Очистить вкладку» внизу каждой вкладки;
   * селектор эмитит switch_to_type_requested(str), main.py ловит и переключает.
 
 Что НЕ делает:
@@ -499,7 +499,7 @@ class BaseContractWindow(DiagnosticsMenuMixin, QMainWindow):
 
     def _build_tab_actions(self, tab: QWidget) -> QFrame:
         """
-        Панель «Создать договор» + «Очистить форму» (заглушки).
+        Панель «Создать договор» + «Очистить вкладку» (заглушки).
 
         Кнопки, как и у вкладок MainWindow (ЭТАП 2B), сохраняются атрибутами
         самой вкладки: btn_create_contract, btn_clear_form, btn_recognize.
@@ -520,8 +520,8 @@ class BaseContractWindow(DiagnosticsMenuMixin, QMainWindow):
         layout.addWidget(tab.btn_create_contract)
 
         tab.btn_clear_form = theme.secondary_button(
-            "Очистить форму",
-            tooltip="Очистить поля только этой вкладки",
+            "Очистить вкладку",
+            tooltip="Очистить поля только этой вкладки (остальные не трогаются)",
         )
         tab.btn_clear_form.setIcon(action_icon("clear.svg"))
         tab.btn_clear_form.setIconSize(QSize(18, 18))
@@ -1054,7 +1054,7 @@ class BaseContractWindow(DiagnosticsMenuMixin, QMainWindow):
         tab = self._sender_tab()
         tab_title = self.tabs.tabText(self.tabs.indexOf(tab)) if tab is not None else ""
         logger.info(
-            "UI: «Очистить форму» для типа %s, вкладка %r — ещё не реализовано",
+            "UI: «Очистить вкладку» для типа %s, вкладка %r — ещё не реализовано",
             self.CONTRACT_TYPE, tab_title,
         )
         QMessageBox.information(

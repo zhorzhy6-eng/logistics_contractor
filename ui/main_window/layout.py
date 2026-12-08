@@ -229,7 +229,7 @@ class LayoutMixin:
         self.btn_settings.clicked.connect(self._on_open_settings)
         top_bar.addWidget(self.btn_settings)
 
-        # «Очистить форму» из шапки убрана (ЭТАП 2B): теперь у каждой вкладки
+        # «Очистить вкладку» из шапки убрана (ЭТАП 2B): теперь у каждой вкладки
         # своя кнопка, и очищается только она (см. _on_clear_tab). Кнопка
         # «Создать договор» осталась в шапке — она действует на всё окно.
 
@@ -292,7 +292,7 @@ class LayoutMixin:
 
         # ── Действия вкладок (ЭТАП 2B) ──
         # Кнопка «Создать договор» есть и на вкладках, и в шапке: она собирает
-        # данные со ВСЕХ вкладок — документ один. «Очистить форму» очищает
+        # данные со ВСЕХ вкладок — документ один. «Очистить вкладку» очищает
         # только свою вкладку; вкладку слот берёт у отправителя сигнала
         # (sender()), а не из замыкания: lambda, захватывающая вкладку,
         # создаёт цикл ссылок Python ↔ Qt и роняет процесс при выходе.
@@ -458,7 +458,9 @@ class LayoutMixin:
                 logger.debug(f"Статус-бар: подсказка вкладки не получена: {e}")
                 text = ""
             if text:
-                self._status_fields_label.setText(text)
+                self._status_fields_label.setText(
+                    self._add_window_missing(text, widget)
+                )
                 return
 
         counter = getattr(widget, "count_filled_fields", None)
@@ -473,6 +475,34 @@ class LayoutMixin:
             return
 
         self._status_fields_label.setText(f"Заполнено {filled} из {total}")
+
+    def _add_window_missing(self, text: str, widget) -> str:
+        """
+        Добавляет к подсказке вкладки ошибки, которые видны только окну.
+
+        Вкладка «Договор» не знает про «Перевозимые авто», а общий валидатор
+        без машины печатать не даёт («Добавьте хотя бы одно транспортное
+        средство», core/validation/validator.py). Без этого статус-бар писал
+        бы «Готово к созданию» при пустом списке ТС — ровно тот сценарий, от
+        которого подсказку и делали.
+        """
+        if widget is not getattr(self, "contract_tab", None):
+            return text
+        if text.startswith("Готово"):
+            missing: list = []
+        else:
+            tail = text.split(":", 1)[-1]
+            missing = [part.strip() for part in tail.split(",") if part.strip()]
+        try:
+            vehicles = self.vehicles_tab.get_data()
+        except Exception as e:  # noqa: BLE001 — подсказка не важнее работы
+            logger.debug(f"Статус-бар: список ТС не получен: {e}")
+            return text
+        if not vehicles and "машины" not in missing:
+            missing.append("машины")
+        if not missing:
+            return "Готово к созданию"
+        return "Осталось: " + ", ".join(missing)
 
     # --------------------------------------------------------
     # СИНХРОНИЗАЦИЯ ТОЧЕК МАРШРУТА С ТАБЛИЦЕЙ ТС
@@ -666,7 +696,7 @@ class LayoutMixin:
     # --------------------------------------------------------
     def _on_clear_form(self):
         logger.info("Очистка формы")
-        self._log_ui_action("нажата кнопка «Очистить форму»")
+        self._log_ui_action("нажата кнопка «Очистить вкладку»")
         self.driver_tab.clear()
         self.customer_tab.clear()
         self.carrier_tab.clear()
@@ -681,7 +711,7 @@ class LayoutMixin:
 
     def _on_tab_clear_requested(self) -> None:
         """
-        Слот кнопки «Очистить форму» на вкладке (ЭТАП 2B).
+        Слот кнопки «Очистить вкладку» на вкладке (ЭТАП 2B).
 
         Вкладка берётся у отправителя сигнала: держать её в замыкании
         (lambda t=tab: ...) нельзя — получается цикл ссылок Python ↔ Qt,
@@ -697,14 +727,14 @@ class LayoutMixin:
         """
         Очищает ТОЛЬКО указанную вкладку (ЭТАП 2B).
 
-        Раньше кнопка «Очистить форму» в шапке чистила все вкладки сразу.
+        Раньше кнопка «Очистить вкладку» в шапке чистила все вкладки сразу.
         Теперь у каждой вкладки своя кнопка: пользователь очищает только то,
         что ему нужно. Старый _on_clear_form остаётся (для совместимости),
         но из UI больше не вызывается.
         """
         logger.info("Очистка вкладки: %s", type(tab).__name__)
         self._log_ui_action(
-            "нажата кнопка «Очистить форму» на вкладке",
+            "нажата кнопка «Очистить вкладку» на вкладке",
             tab=type(tab).__name__,
         )
         tab.clear()
