@@ -55,6 +55,10 @@ ROLE_PLATE = "plate"
 #: справочника адресов — из-за этого в договор попадало чужое юрлицо.
 ROLE_UNLOADING_NAME = "unloading_name"
 
+#: Наименование места ПОГРУЗКИ (салон, откуда забирают машины). Появляется,
+#: когда погрузка — адрес салона, а не код нашего склада.
+ROLE_LOADING_NAME = "loading_name"
+
 #: Вторая дата. В файлах встречаются ДВЕ: дата заявки и дата выгрузки
 #: по строке. Роль «Дата» — первая (левее), эта — вторая.
 ROLE_UNLOADING_DATE = "unloading_date"
@@ -66,14 +70,15 @@ ROLE_SALON_INN = "salon_inn"
 #: Порядок ролей в интерфейсе (и в подписи раскладки).
 ROLES: Tuple[str, ...] = (
     ROLE_VIN, ROLE_MODEL, ROLE_TRIM, ROLE_LOADING, ROLE_UNLOADING, ROLE_DATE,
-    ROLE_DRIVER, ROLE_PLATE, ROLE_UNLOADING_NAME, ROLE_UNLOADING_DATE,
-    ROLE_SALON_INN,
+    ROLE_DRIVER, ROLE_PLATE, ROLE_LOADING_NAME, ROLE_UNLOADING_NAME,
+    ROLE_UNLOADING_DATE, ROLE_SALON_INN,
 )
 
 #: Роли, которые попадают в план импорта (их можно выбрать в диалоге).
 IMPORT_ROLES: Tuple[str, ...] = (
     ROLE_VIN, ROLE_MODEL, ROLE_TRIM, ROLE_LOADING, ROLE_UNLOADING, ROLE_DATE,
-    ROLE_UNLOADING_NAME, ROLE_UNLOADING_DATE, ROLE_SALON_INN,
+    ROLE_LOADING_NAME, ROLE_UNLOADING_NAME, ROLE_UNLOADING_DATE,
+    ROLE_SALON_INN,
 )
 
 #: Человекочитаемые названия ролей (для диалога и замечаний).
@@ -86,6 +91,7 @@ ROLE_TITLES: Dict[str, str] = {
     ROLE_DATE: "Дата",
     ROLE_DRIVER: "Водитель",
     ROLE_PLATE: "Госномер",
+    ROLE_LOADING_NAME: "Отправитель (салон)",
     ROLE_UNLOADING_NAME: "Получатель (салон)",
     ROLE_UNLOADING_DATE: "Дата выгрузки",
     ROLE_SALON_INN: "ИНН салона",
@@ -287,6 +293,8 @@ CHECKS: Dict[str, object] = {
     "vin": is_vin,
     "address": is_address,
     "place": is_place,
+    "warehouse": is_warehouse_code,
+    "salon": is_salon_code,
     "date": is_date,
     "plate": is_plate,
     "fio": is_fio,
@@ -377,6 +385,118 @@ def _best(columns: Sequence[ColumnProfile], taken: Sequence[int],
     return best_index
 
 
+def _columns_with(profiles: Sequence[ColumnProfile], taken: Sequence[int],
+                  name: str) -> List[int]:
+    """Колонки с признаком `name`, ещё не занятые другими ролями."""
+    return [
+        column.index for column in profiles
+        if column.index not in taken and column.filled
+        and column.score(name) >= ROLE_THRESHOLD
+    ]
+
+
+def _assign_places(profiles: Sequence[ColumnProfile], roles: Dict[str, int],
+                   taken: List[int]) -> None:
+    """
+    Роли мест: адреса главнее кодов, но код склада — это погрузка.
+
+    Правила (проверены на файлах оператора):
+
+      * адресные колонки решают: левая — погрузка, правая — выгрузка
+        («слева грузим, справа выгружаем»), буквы колонок в файлах разные;
+      * код нашего склада («Chekhov 1 Osnovnoy sklad (avto)» — заказчик
+        пишет его латиницей) это МЕСТО ПОГРУЗКИ, где бы колонка ни стояла;
+      * код салона (JMR-A203) — это НЕ погрузка: салон стоит на стороне
+        выгрузки (в справочнике такие коды у салонов выгрузки);
+      * прочий код (VR-139) местом не считается вовсе.
+
+    Из-за смешения этих кодов в рейсе Турбина погрузкой становился
+    «JMR-A203», а настоящий адрес погрузки (колонка F) уезжал в выгрузку.
+    """
+    addresses = _columns_with(profiles, taken, "address")
+    places = _columns_with(profiles, taken, "place")
+    warehouses = _columns_with(profiles, taken, "warehouse")
+    salons = [index for index in _columns_with(profiles, taken, "salon")
+              if index not in warehouses]
+    codes = [index for index in places if index not in addresses
+             and index not in warehouses and index not in salons]
+
+    if len(addresses) >= 2:
+        loading, unloading = addresses[0], addresses[-1]
+    elif len(addresses) == 1:
+        address = addresses[0]
+        # Колонка «смешанного места»: в одной строке адрес склада, в другой —
+        # его код (так устроен файл (1): первая строка адресом, остальные
+        # кодом «Chekhov 1 …»). Это тот же склад — значит погрузка.
+        mixed_left = [
+            index for index in codes if index < address
+            and (profiles[index].score("address") > 0
+                 or profiles[index].score("warehouse") > 0)
+        ]
+        if warehouses:
+            # Наш склад — это всегда начало маршрута, даже если адрес левее.
+            loading, unloading = warehouses[0], address
+        elif mixed_left:
+            loading, unloading = mixed_left[-1], address
+        elif salons:
+            # Код салона — сторона выгрузки: адрес из файла — погрузка.
+            loading, unloading = address, salons[0]
+        else:
+            # Код непонятного вида (VR-139) местом не считается: решает адрес.
+            loading, unloading = address, -1
+    else:
+        loading = warehouses[0] if warehouses else (
+            codes[0] if codes else -1
+        )
+        unloading = salons[0] if salons else (
+            codes[1] if len(codes) > 1 else -1
+        )
+
+    if loading < 0:
+        return
+    roles[ROLE_LOADING] = loading
+    taken.append(loading)
+    if unloading >= 0 and unloading != loading:
+        roles[ROLE_UNLOADING] = unloading
+        taken.append(unloading)
+
+
+def _assign_point_names(profiles: Sequence[ColumnProfile], roles: Dict[str, int],
+                        taken: List[int]) -> None:
+    """
+    Наименования мест (салоны) по СОСЕДСТВУ с адресом.
+
+    Колонка-юрлицо стоит между адресами в обоих типах файлов, но смысл
+    разный: если погрузка — АДРЕС салона, это название погрузки; если
+    погрузка — код нашего склада, между адресами стоит ПОЛУЧАТЕЛЬ
+    (рейс Бондарева: «Мэйджор Авто Комплекс» при нашем складе в Чехове).
+    """
+    loading = roles.get(ROLE_LOADING, -1)
+    unloading = roles.get(ROLE_UNLOADING, -1)
+    loading_is_address = (
+        0 <= loading < len(profiles)
+        and profiles[loading].score("address") >= ROLE_THRESHOLD
+    )
+    org_columns = _columns_with(profiles, taken, "org")
+    for index in org_columns:
+        if unloading >= 0 and index > unloading:
+            roles[ROLE_UNLOADING_NAME] = index
+        elif loading_is_address:
+            roles[ROLE_LOADING_NAME] = index
+        elif unloading >= 0 and index < unloading:
+            roles[ROLE_UNLOADING_NAME] = index
+        else:
+            continue
+        taken.append(index)
+        return
+
+    # Запасной путь: юрлицо есть, но лежит не рядом с точками маршрута.
+    if org_columns:
+        role = ROLE_LOADING_NAME if loading_is_address else ROLE_UNLOADING_NAME
+        roles[role] = org_columns[0]
+        taken.append(org_columns[0])
+
+
 def detect_roles(profiles: Sequence[ColumnProfile]) -> Dict[str, int]:
     """
     Роли колонок по содержимому.
@@ -388,11 +508,10 @@ def detect_roles(profiles: Sequence[ColumnProfile]) -> Dict[str, int]:
          в «дату» или в мусор;
       4. даты: первая (левее) — «Дата» (заявка/рейс), вторая — «Дата
          выгрузки». Раньше роль была одна, и в неё попадала дата заявки;
-      5. места: первые две «точечные» колонки слева направо — это погрузка,
-         затем выгрузка. Порядок колонок в файлах заказчиков совпадает с
-         порядком маршрута (сначала завод/склад, потом салон);
-      6. получатель (салон) — колонка юрлица: раньше её не читали вовсе, и
-         наименование точки бралось из справочника;
+      5. места — по АДРЕСАМ: левый адрес погрузка, правый выгрузка. Коды
+         складов и салонов роли места не получают, если есть адреса
+         (`_assign_places`);
+      6. наименования салонов — по соседству с адресом (`_assign_point_names`);
       7. марка/модель: колонка РЯДОМ с VIN (слева или справа) и
          комплектация — следующая за ней.
 
@@ -413,27 +532,16 @@ def detect_roles(profiles: Sequence[ColumnProfile]) -> Dict[str, int]:
 
     # Две даты — две роли. Порядок слева направо: «Дата» (заявка/рейс),
     # затем «Дата выгрузки». При одной дате вторая роль просто не появляется.
-    dates = [
-        column.index for column in profiles
-        if column.index not in taken and column.filled
-        and column.score("date") >= ROLE_THRESHOLD
-    ]
+    dates = _columns_with(profiles, taken, "date")
     if dates:
         assign(ROLE_DATE, dates[0])
     if len(dates) > 1:
         assign(ROLE_UNLOADING_DATE, dates[1])
 
-    places = [
-        column.index for column in profiles
-        if column.index not in taken and column.filled
-        and column.score("place") >= ROLE_THRESHOLD
-    ]
-    if places:
-        assign(ROLE_LOADING, places[0])
-    if len(places) > 1:
-        assign(ROLE_UNLOADING, places[1])
-
-    assign(ROLE_UNLOADING_NAME, _best(profiles, taken, "org", ROLE_THRESHOLD))
+    # Места и наименования салонов — после дат: иначе «дата» могла бы
+    # занять колонку, которая выглядит и как место.
+    _assign_places(profiles, roles, taken)
+    _assign_point_names(profiles, roles, taken)
 
     vin_index = roles.get(ROLE_VIN, -1)
     if vin_index >= 0:
@@ -504,6 +612,7 @@ __all__ = [
     "ROLE_DATE",
     "ROLE_DRIVER",
     "ROLE_LOADING",
+    "ROLE_LOADING_NAME",
     "ROLE_MODEL",
     "ROLE_PLATE",
     "ROLE_SALON_INN",

@@ -20,6 +20,8 @@
 import pytest
 
 from core.utils.address_utils import (
+    city_for_document,
+    extract_city,
     settlement_from_address,
     short_place_label,
     split_salon_name,
@@ -235,3 +237,32 @@ def test_short_place_label_empty():
     assert short_place_label("") == ""
     assert short_place_label("", "") == ""
     assert short_place_label(None, None) == ""
+
+
+# ── Город для договора: дефисные названия ──────────────────────────────────
+
+@pytest.mark.parametrize(
+    "address, city",
+    [
+        ("РФ,197701, г. Санкт-Петербург, вн. тер. г. город Сестрорецк, "
+         "Левашовское шоссе, дом 20", "Санкт-Петербург"),
+        ("197730, Город Санкт-Петербург, п Белоостров, ш Новое, Дом 49",
+         "Санкт-Петербург"),
+        ("г. Ростов-на-Дону, ул. Текучёва, д. 1", "Ростов-На-Дону"),
+        ("432032, Ульяновская область, г.о. город Ульяновск, "
+         "ул. Октябрьская, Дом 51", "Ульяновск"),
+    ],
+)
+def test_city_for_document_keeps_hyphenated_names(address, city):
+    """
+    «Санкт-Петербург» не режется до «Санкт-».
+
+    В договоре шапка печатает «г. {{city}}»: с обрезанным названием выходило
+    «г. Санкт-», и документ уходил заказчику с ошибкой.
+    """
+    assert city_for_document(address) == city
+
+
+def test_extract_city_lowercase_with_hyphen():
+    assert extract_city("г. Санкт-Петербург, Невский пр-т, д. 1") == \
+        "санкт-петербург"

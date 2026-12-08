@@ -45,6 +45,7 @@ from typing import Any, Dict, Iterable, List, Mapping, Optional, Sequence, Tuple
 from services.table_import.columns import (
     ROLE_DATE,
     ROLE_LOADING,
+    ROLE_LOADING_NAME,
     ROLE_MODEL,
     ROLE_SALON_INN,
     ROLE_TRIM,
@@ -420,6 +421,12 @@ def build_plan(sheet: Sheet, roles: Mapping[str, int],
         if unloading_name and not is_org(unloading_name):
             unloading_name = ""
 
+        # Наименование отправителя — для файлов, где погрузка салон, а не
+        # наш склад (рейс Турбина: адрес в Сестрорецке + «МТМ-АВТО»).
+        loading_name = _cell(row, roles.get(ROLE_LOADING_NAME)).strip()
+        if loading_name and not is_org(loading_name):
+            loading_name = ""
+
         salon_inn = _cell(row, roles.get(ROLE_SALON_INN)).strip()
         if salon_inn and not is_inn(salon_inn):
             salon_inn = ""
@@ -454,7 +461,8 @@ def build_plan(sheet: Sheet, roles: Mapping[str, int],
             else:
                 unloading_raw = ""
 
-        loading_point = resolve_point(loading_raw, directory, POINT_LOADING)
+        loading_point = resolve_point(loading_raw, directory, POINT_LOADING,
+                                      name_hint=loading_name)
         unloading_point = resolve_point(unloading_raw, directory, POINT_UNLOADING,
                                         name_hint=unloading_name)
         if loading_point.raw and unloading_point.raw \

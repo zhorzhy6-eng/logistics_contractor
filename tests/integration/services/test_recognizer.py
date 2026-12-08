@@ -14,6 +14,7 @@ import sqlite3
 import pytest
 
 from core.address_utils import extract_city, city_for_document
+from core.address_utils import clean_address_from_index
 from core.recognizer import DataMapper
 
 VIN_1 = "EC3TEUMB0T0002608"
@@ -543,9 +544,17 @@ def test_extract_city_on_real_addresses(real_db_path):
             continue
         extracted = extract_city(address)
         assert extracted, f"город не извлечён из адреса: {address!r}"
-        if city:
-            # city в базе заполнялся этой же функцией, поэтому значения совпадают
-            assert extracted == city, f"{address!r}: {extracted!r} != {city!r}"
+        if not city or extracted == city:
+            continue
+        # Город в старых записях заполняла ПРЕЖНЯЯ версия функции, у которой
+        # было две грубых ветки: обрезок дефисного названия («йошкар-» вместо
+        # «Йошкар-Ола») и первые 20 символов адреса («22 км мкад, владение»).
+        # Оба случая новая версия разбирает точнее — расхождение ожидаемо.
+        legacy_crude = clean_address_from_index(address)[:20].lower()
+        legacy_hyphen = str(city).endswith("-")
+        assert city in (legacy_crude,) or legacy_hyphen, (
+            f"{address!r}: {extracted!r} != {city!r}"
+        )
 
 
 def test_extract_city_never_empty_for_addresses_with_letters():

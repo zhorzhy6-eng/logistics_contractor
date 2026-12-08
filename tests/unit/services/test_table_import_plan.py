@@ -13,6 +13,7 @@ from __future__ import annotations
 from services.table_import.columns import (
     ROLE_DATE,
     ROLE_LOADING,
+    ROLE_LOADING_NAME,
     ROLE_MODEL,
     ROLE_SALON_INN,
     ROLE_TRIM,
@@ -320,3 +321,34 @@ def test_city_on_skiy_suffix_is_kept_for_route():
 
     assert plan.unloadings[0].city == "Березовский"
     assert plan.route == "Чехов - Березовский"
+
+
+# ── Погрузка-салон: имя места из файла (рейс Турбина) ─────────────────────
+
+SPB_LOADING = ("РФ,197701, г. Санкт-Петербург, вн. тер. г. город Сестрорецк, "
+               "Левашовское шоссе, дом 20, строение 1")
+ULYANOVSK_UNLOADING = ("432032, Ульяновская область, г.о. город Ульяновск, "
+                       "г. Ульяновск, ул. Октябрьская, Дом 51")
+
+ROLES_TURBA = {
+    ROLE_DATE: 0, ROLE_VIN: 1, ROLE_MODEL: 2, ROLE_LOADING: 3,
+    ROLE_LOADING_NAME: 4, ROLE_UNLOADING: 5, ROLE_UNLOADING_DATE: 6,
+}
+
+
+def test_loading_name_is_taken_from_file():
+    """
+    Погрузка — салон: его название берётся из файла (колонка рядом).
+
+    Раньше юрлицо рядом с адресом считалось получателем, и в договоре
+    «ООО "МТМ-АВТО"» оказывалось в выгрузке вместо погрузки.
+    """
+    row = ("07.12.2026", VIN_1, "VOTOUR V6 1.6Т", SPB_LOADING,
+           'ООО "МТМ-АВТО"', ULYANOVSK_UNLOADING, "08.12.2026")
+    plan = build_plan(sheet([row]), ROLES_TURBA, [])
+
+    assert plan.loadings[0].name == 'ООО "МТМ-АВТО"'
+    assert plan.unloadings[0].name == "", "имени выгрузки в файле нет"
+    assert plan.route == "Санкт-Петербург - Ульяновск"
+    assert plan.loading_date == "08.12.2026"
+    assert plan.unloading_date == "08.12.2026"

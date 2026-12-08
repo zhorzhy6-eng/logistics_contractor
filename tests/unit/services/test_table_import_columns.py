@@ -17,6 +17,7 @@ from services.table_import.columns import (
     ROLE_DATE,
     ROLE_DRIVER,
     ROLE_LOADING,
+    ROLE_LOADING_NAME,
     ROLE_MODEL,
     ROLE_PLATE,
     ROLE_SALON_INN,
@@ -307,6 +308,128 @@ def test_inn_predicate_checks_control_digits():
     assert not is_inn("1234567890")
     assert not is_inn("ООО Ромашка")
     assert not is_inn("7707654321/770701001")
+
+
+# ── Три «похожих на место» колонки: код + адрес погрузки + адрес выгрузки ──
+
+def turba_layout() -> Sheet:
+    """
+    Файл рейса Турбина: код SVO, адрес погрузки, юрлицо, адрес выгрузки.
+
+    Слева код («VR-139», «JMR-A203»), потом адрес погрузки (колонка F),
+    юрлицо отправителя, адрес выгрузки (колонка H). Импорт считал погрузкой
+    КОД, а адрес погрузки уезжал в выгрузку.
+    """
+    return sheet_of([
+        ["07.12.2026", "Заявка на перевозку LTL № 433 от 19.11.2026",
+         "VOTOUR V6 1.6Т 8 АКП Престиж", VIN_1, "VR-139",
+         "РФ,197701, г. Санкт-Петербург, вн. тер. г. город Сестрорецк, "
+         "Левашовское шоссе, дом 20, строение 1", 'ООО "МТМ-АВТО"',
+         "432032, Ульяновская область, г.о. город Ульяновск, г. Ульяновск, "
+         "ул. Октябрьская, Дом 51", "Турбин Алексей Юрьевич",
+         "Hyundai HD-500", "к843мр147", "08.12.2026", "ООО Технологистика"],
+        ["07.12.2026", "Заявка на перевозку LTL № 16620 от 03.12.2026",
+         "JETOUR T1 2.0Т 8AT Престиж", VIN_2, "JMR-A108",
+         "197730, Город Санкт-Петербург, п Белоостров, ш Новое, Дом 49, "
+         "Литера А", 'ООО "ТД АРМАДА-АВТО"',
+         "432071, Ульяновская область, г Ульяновск, ул Урицкого, д. 39",
+         "Турбин Алексей Юрьевич", "Hyundai HD-500", "к843мр147",
+         "08.12.2026", "ООО Технологистика"],
+    ])
+
+
+def test_address_columns_win_over_codes():
+    """
+    Погрузка — ЛЕВЫЙ адрес, выгрузка — ПРАВЫЙ; код местом не считается.
+
+    Это правило оператора: «адреса левее — погрузка, правее — разгрузка».
+    """
+    roles = detect_roles(profile_columns(turba_layout()))
+    assert roles[ROLE_VIN] == 3
+    assert roles[ROLE_LOADING] == 5, "колонка F — адрес погрузки"
+    assert roles[ROLE_UNLOADING] == 7, "колонка H — адрес выгрузки"
+    assert roles[ROLE_LOADING_NAME] == 6, "юрлицо рядом — отправитель"
+    assert ROLE_UNLOADING_NAME not in roles
+    assert roles[ROLE_LOADING] != 4, "код VR-139 погрузкой быть не должен"
+    assert roles[ROLE_LOADING] != 4
+
+
+def test_code_column_keeps_name_role_for_our_warehouse_layout():
+    """
+    Погрузка кодом нашего склада: юрлицо между адресами — получатель.
+
+    Так было в рейсе Бондарева («Chekhov 1 Osnovnoy sklad (avto)» + адрес
+    выгрузки и «Мэйджор Авто Комплекс» между ними).
+    """
+    roles = detect_roles(profile_columns(real_layout()))
+    assert roles[ROLE_LOADING] == 4
+    assert roles[ROLE_UNLOADING] == 6
+    assert roles[ROLE_UNLOADING_NAME] == 5
+    assert ROLE_LOADING_NAME not in roles
+
+
+def test_places_are_found_regardless_of_column_letter():
+    """
+    «Левее — погрузка, правее — выгрузка» не зависит от букв колонок.
+
+    Здесь адреса стоят в других местах (B и E), между ними код салона и
+    юрлицо — раскладка не совпадает ни с файлом Турбина, ни с Бондарева.
+    """
+    sheet = sheet_of([
+        [VIN_1, ADDRESS_LOADING, "JMR-A203", 'ООО "Альфа"', ADDRESS_UNLOADING,
+         "04.12.2026"],
+        [VIN_2, ADDRESS_LOADING, "JMR-A204", 'ООО "Бета"', ADDRESS_UNLOADING,
+         "04.12.2026"],
+    ])
+    roles = detect_roles(profile_columns(sheet))
+    assert roles[ROLE_VIN] == 0
+    assert roles[ROLE_LOADING] == 1
+    assert roles[ROLE_UNLOADING] == 4
+    assert roles[ROLE_LOADING_NAME] == 3
+
+
+def test_warehouse_code_is_loading_even_to_the_right_of_address():
+    """
+    Код нашего склада — это ПОГРУЗКА, где бы колонка ни стояла.
+
+    Заказчик пишет склад латиницей («Chekhov 1 Osnovnoy sklad (avto)») —
+    это место, откуда забирают машины.
+    """
+    sheet = sheet_of([
+        [ADDRESS_UNLOADING, WAREHOUSE, VIN_1],
+        [ADDRESS_UNLOADING, WAREHOUSE, VIN_2],
+    ])
+    roles = detect_roles(profile_columns(sheet))
+    assert roles[ROLE_LOADING] == 1, "код склада — погрузка"
+    assert roles[ROLE_UNLOADING] == 0, "единственный адрес — выгрузка"
+
+
+def test_salon_code_is_not_loading():
+    """
+    Код салона (JMR-A203) погрузкой не становится.
+
+    Это не место начала маршрута: в файле Турбина такой код стоял слева от
+    адресов, и импорт делал его погрузкой. Теперь адрес из файла — погрузка,
+    а код салона относится к стороне выгрузки.
+    """
+    sheet = sheet_of([
+        [VIN_1, "JMR-A203", ADDRESS_UNLOADING],
+        [VIN_2, "JMR-A204", ADDRESS_UNLOADING],
+    ])
+    roles = detect_roles(profile_columns(sheet))
+    assert roles[ROLE_LOADING] == 2, "погрузка — адрес из файла"
+    assert roles[ROLE_UNLOADING] == 1, "код салона — сторона выгрузки"
+
+
+def test_unknown_code_is_not_a_place_at_all():
+    """Код «VR-139» местом не считается: остаётся адрес из файла."""
+    sheet = sheet_of([
+        [VIN_1, "VR-139", ADDRESS_UNLOADING],
+        [VIN_2, "VR-140", ADDRESS_UNLOADING],
+    ])
+    roles = detect_roles(profile_columns(sheet))
+    assert roles[ROLE_LOADING] == 2
+    assert ROLE_UNLOADING not in roles
 
 
 # ── Проверка сохранённой раскладки ──────────────────────────────────────────
