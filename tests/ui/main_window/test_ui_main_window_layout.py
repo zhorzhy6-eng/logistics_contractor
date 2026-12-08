@@ -119,6 +119,9 @@ METHOD_HOMES = {
         # накладной; справочник адресов читается один раз на открытие.
         "_on_open_etrn", "_etrn_address_of",
         "_on_clear_form", "_on_tab_clear_requested", "_on_clear_tab",
+        # UX-1 (08.12.2026): к подсказке вкладки «Договор» окно добавляет
+        # ошибки, которые видит только оно (пустой список «Перевозимые авто»).
+        "_add_window_missing",
     ),
     "ui.main_window.settings": ("_init_gigachat_client", "_on_open_settings"),
     "ui.main_window.theme": (
