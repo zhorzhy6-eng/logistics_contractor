@@ -78,7 +78,6 @@ from services.table_import.layout_ai import (
     suggest_roles,
 )
 from services.table_import.layout_store import (
-    LAYOUT_VERSION,
     find_layout,
     remember_layout,
 )
@@ -351,12 +350,12 @@ class TableImportDialog(QDialog):
 
         saved = find_layout(self._signature, sheet.width, self._storage_path)
         saved_roles = dict(saved.get("roles") or {}) if saved else {}
-        saved_is_old = bool(saved_roles) and (
-            int((saved or {}).get("version") or 0) < LAYOUT_VERSION
-        )
-        stale = bool(saved_is_old and saved_layout_is_stale(
+        # Проверяем ЛЮБУЮ сохранённую раскладку, не только старую по версии:
+        # ошибочные роли могла сохранить и версия 2 (подсказка ИИ на адресных
+        # колонках, 08.12.2026). Противоречие содержимому — пересчитываем.
+        stale = bool(saved_roles) and saved_layout_is_stale(
             saved_roles, self._profiles
-        ))
+        )
         if saved is not None and not stale and roles_are_valid(
             saved_roles, sheet.width
         ):

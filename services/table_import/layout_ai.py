@@ -36,8 +36,9 @@ from typing import Any, Dict, List, Optional, Sequence
 
 from services.table_import.columns import (
     IMPORT_ROLES,
-    ROLE_TITLES,
     ROLE_THRESHOLD,
+    ROLE_TITLES,
+    profile_columns,
 )
 from services.table_import.reader import Sheet
 
@@ -81,12 +82,56 @@ PROMPT = (
 )
 
 
+#: Каким признаком содержимого ОБЯЗАНА обладать колонка той или иной роли.
+#: Ответ модели, нарушающий это, отбрасывается: GigaChat умеет назвать
+#: наименование на адресной колонке, и без проверки такие роли вытесняли
+#: верные места погрузки/выгрузки (рейс Турбина, 08.12.2026).
+ROLE_EVIDENCE: Dict[str, str] = {
+    "vin": "vin",
+    "model": "model",
+    "trim": "model",
+    "loading": "place",
+    "unloading": "place",
+    "loading_name": "org",
+    "unloading_name": "org",
+    "date": "date",
+    "unloading_date": "date",
+    "salon_inn": "inn",
+}
+
+
 @dataclass(frozen=True)
 class AiLayout:
     """Подсказка модели: роли (номера колонок 0-based) и пояснение."""
 
     roles: Dict[str, int]
     note: str = ""
+
+
+def validate_roles(roles: Dict[str, int], profiles: Sequence[Any]) -> Dict[str, int]:
+    """
+    Оставляет только роли, которые не противоречат СОДЕРЖИМОМУ колонки.
+
+    Модель может ошибиться (например, назвать адрес «наименованием салона»),
+    поэтому каждая роль проверяется своим признаком. Такие роли просто
+    отбрасываются — остальные из ответа остаются.
+    """
+    valid: Dict[str, int] = {}
+    for role, index in roles.items():
+        if not isinstance(index, int) or not 0 <= index < len(profiles):
+            continue
+        evidence = ROLE_EVIDENCE.get(role)
+        if evidence:
+            score = profiles[index].score(evidence)
+            if score < ROLE_THRESHOLD:
+                logger.info(
+                    "GigaChat: роль %s на колонке %s отброшена "
+                    "(содержимое не подходит)",
+                    role, index + 1,
+                )
+                continue
+        valid[role] = index
+    return valid
 
 
 def layout_ambiguity(profiles: Sequence[Any]) -> str:
@@ -190,17 +235,19 @@ def parse_roles(payload: Any, width: int) -> Dict[str, int]:
 def merge_roles(heuristic: Dict[str, int],
                 suggested: Dict[str, int]) -> Dict[str, int]:
     """
-    Слияние: подсказка ИИ важнее правила, но не оставляет дублей колонок.
+    Слияние: подсказка ИИ только ДОПОЛНЯЕТ правила.
 
-    Роли, которые модель не назвала, остаются из правил: подсказка дополняет,
-    а не стирает уверенный разбор.
+    Правило, уже назначенное эвристикой, не перетирается — иначе ошибка
+    модели (например, «наименование» на адресной колонке) вытеснила бы
+    верную погрузку. Колонка, занятая другой ролью, второй роли не отдаётся.
     """
     merged = dict(heuristic)
+    used = set(merged.values())
     for role, index in suggested.items():
-        for other, current in list(merged.items()):
-            if current == index and other != role:
-                del merged[other]
+        if role in merged or index in used:
+            continue
         merged[role] = index
+        used.add(index)
     return merged
 
 
@@ -233,6 +280,12 @@ def suggest_roles(sheet: Sheet, client: Any = None,
     roles = parse_roles(payload, sheet.width)
     if not roles:
         logger.info("GigaChat: подсказка отброшена — ответ не проверен")
+        return None
+    roles = validate_roles(roles, profile_columns(sheet))
+    if not roles:
+        logger.info(
+            "GigaChat: подсказка отброшена — роли противоречат содержимому"
+        )
         return None
     logger.info(
         "GigaChat: подсказано ролей %s из %s",

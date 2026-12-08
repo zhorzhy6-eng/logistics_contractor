@@ -16,6 +16,7 @@ from services.table_import.columns import (
     ROLE_LOADING,
     ROLE_LOADING_NAME,
     ROLE_UNLOADING,
+    ROLE_UNLOADING_NAME,
     ROLE_VIN,
     profile_column,
 )
@@ -158,14 +159,73 @@ def test_parse_roles_rejects_bad_answers(payload):
     assert parse_roles(payload, width=3) == {}
 
 
-def test_merge_roles_keeps_heuristics_and_overrides():
+def test_merge_roles_only_complements_rules():
+    """
+    Подсказка ИИ НЕ перетирает правило.
+
+    В рейсе Турбина модель назвала адресные колонки «наименованиями», и
+    прежнее слияние вытеснило погрузку/выгрузку — в таблице машин появился
+    JMR-A203. Теперь правило сильнее.
+    """
     heuristic = {ROLE_VIN: 0, ROLE_LOADING: 1, ROLE_UNLOADING: 3}
-    suggested = {ROLE_LOADING: 2, ROLE_LOADING_NAME: 1}
+    suggested = {ROLE_LOADING_NAME: 1, ROLE_UNLOADING_NAME: 3,
+                 ROLE_LOADING: 2}
     merged = merge_roles(heuristic, suggested)
-    assert merged[ROLE_VIN] == 0
+
+    assert merged[ROLE_LOADING] == 1, "погрузка правила не перетёрта"
+    assert merged[ROLE_UNLOADING] == 3
+    assert ROLE_LOADING_NAME not in merged, "адресная колонка не стала именем"
+    assert ROLE_UNLOADING_NAME not in merged
+
+
+def test_merge_roles_adds_missing_role():
+    heuristic = {ROLE_VIN: 0, ROLE_LOADING: 2}
+    merged = merge_roles(heuristic, {ROLE_LOADING_NAME: 3})
+    assert merged[ROLE_LOADING_NAME] == 3
+
+
+def test_merge_roles_does_not_give_column_to_two_roles():
+    heuristic = {ROLE_VIN: 0}
+    merged = merge_roles(heuristic, {ROLE_LOADING: 2, ROLE_UNLOADING: 2})
     assert merged[ROLE_LOADING] == 2
-    assert merged[ROLE_LOADING_NAME] == 1
-    assert ROLE_LOADING_NAME not in heuristic
+    assert ROLE_UNLOADING not in merged
+
+
+# ── Проверка ролей по содержимому ──────────────────────────────────────────
+
+def test_validate_roles_drops_name_on_address_column():
+    """Наименование салона на адресной колонке — противоречие, отбрасываем."""
+    sheet = sheet_of([[VIN_1, ADDRESS_A, 'ООО "Альфа"', ADDRESS_B]])
+    profiles = profiles_of(sheet)
+    from services.table_import.layout_ai import validate_roles
+
+    roles = validate_roles(
+        {ROLE_LOADING_NAME: 1, ROLE_UNLOADING_NAME: 3},
+        profiles,
+    )
+    assert roles == {}
+
+
+def test_validate_roles_keeps_org_on_org_column():
+    sheet = sheet_of([[VIN_1, ADDRESS_A, 'ООО "Альфа"', ADDRESS_B]])
+    profiles = profiles_of(sheet)
+    from services.table_import.layout_ai import validate_roles
+
+    roles = validate_roles(
+        {ROLE_LOADING: 1, ROLE_LOADING_NAME: 2, ROLE_UNLOADING: 3},
+        profiles,
+    )
+    assert roles[ROLE_LOADING] == 1
+    assert roles[ROLE_LOADING_NAME] == 2
+    assert roles[ROLE_UNLOADING] == 3
+
+
+def test_validate_roles_drops_place_on_plain_text_column():
+    sheet = sheet_of([[VIN_1, "VOTOUR V6", ADDRESS_A]])
+    profiles = profiles_of(sheet)
+    from services.table_import.layout_ai import validate_roles
+
+    assert validate_roles({ROLE_LOADING: 1}, profiles) == {}
 
 
 # ── Вызов модели ───────────────────────────────────────────────────────────

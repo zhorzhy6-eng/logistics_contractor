@@ -598,6 +598,20 @@ def saved_layout_is_stale(roles: Mapping[str, int],
         for column in profiles
     )
 
+    # Раскладка без мест при адресах в файле бесполезна: так выглядела
+    # сохранённая раскладка, где подсказка ИИ назвала адреса
+    # «наименованиями» и вытеснила погрузку/выгрузку.
+    if has_addresses and ROLE_LOADING not in roles and ROLE_UNLOADING not in roles:
+        return True
+
+    # «Наименование» на адресной колонке — та же ошибка, но частичная.
+    for name_role in (ROLE_LOADING_NAME, ROLE_UNLOADING_NAME):
+        target = column(name_role)
+        if (target is not None
+                and target.score("address") >= ROLE_THRESHOLD
+                and target.score("org") < ROLE_THRESHOLD):
+            return True
+
     def weak(column: Optional[ColumnProfile]) -> bool:
         if column is None:
             return False

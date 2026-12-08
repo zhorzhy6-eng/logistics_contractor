@@ -22,7 +22,9 @@ from PyQt5.QtWidgets import QMessageBox
 
 from services.table_import.columns import (
     ROLE_LOADING,
+    ROLE_LOADING_NAME,
     ROLE_UNLOADING,
+    ROLE_UNLOADING_NAME,
     ROLE_VIN,
     layout_signature,
     profile_columns,
@@ -558,4 +560,31 @@ def test_clear_layout_does_not_ask_ai(qt_app, address_book, work_file,
 
     assert called == [], "понятную раскладку ИИ не спрашиваем"
     assert "подсказана ИИ" not in dialog.file_label.text()
+    dialog.deleteLater()
+
+
+def test_bad_version2_layout_is_still_recomputed(qt_app, address_book, work_file):
+    """
+    Раскладка с версией 2, но без мест, тоже пересчитывается.
+
+    Так выглядела сохранённая раскладка 08.12.2026: подсказка ИИ назвала
+    адреса «наименованиями» и вытеснила погрузку/выгрузку — в таблице машин
+    появлялся JMR-A203 в погрузке.
+    """
+    path = _make_three_address_file(work_file("amb.xlsx"))
+    sheet = read_xlsx(path)
+    signature = layout_signature(profile_columns(sheet))
+    storage = work_file("layouts.json")
+    remember_layout(
+        signature, sheet.width,
+        {ROLE_VIN: 1, ROLE_LOADING_NAME: 4, ROLE_UNLOADING_NAME: 5},
+        path=storage,
+    )
+
+    dialog = dialog_for(qt_app, storage=storage)
+    assert dialog.load_file(path) is True
+
+    assert "устарела" in dialog.file_label.text()
+    assert dialog._map_combos[4].currentData() == ROLE_LOADING
+    assert dialog._map_combos[6].currentData() == ROLE_UNLOADING
     dialog.deleteLater()

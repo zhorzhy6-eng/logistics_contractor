@@ -482,7 +482,29 @@ def test_saved_layout_with_warehouse_code_is_not_stale():
     assert not saved_layout_is_stale(saved, profiles)
 
 
-def test_saved_layout_without_place_roles_is_not_stale():
-    """Если мест в раскладке нет вовсе, проверять нечего."""
+def test_saved_layout_without_place_roles_is_stale():
+    """
+    Раскладка без погрузки/выгрузки при адресах в файле — бесполезна.
+
+    Так выглядела сохранённая раскладка 08.12.2026: подсказка ИИ назвала
+    адреса «наименованиями» и вытеснила места, и в таблице машин появился
+    JMR-A203 в погрузке.
+    """
+    profiles = profile_columns(turba_layout())
+    saved = {ROLE_VIN: 3, ROLE_LOADING_NAME: 5, ROLE_UNLOADING_NAME: 7}
+    assert saved_layout_is_stale(saved, profiles)
+
+
+def test_saved_layout_with_name_on_address_is_stale():
+    profiles = profile_columns(turba_layout())
+    saved = {ROLE_VIN: 3, ROLE_LOADING: 5, ROLE_UNLOADING: 7,
+             ROLE_UNLOADING_NAME: 7}
+    assert saved_layout_is_stale(saved, profiles)
+
+
+def test_saved_layout_with_one_place_role_is_not_stale():
+    """Место хотя бы одной стороны назначено — раскладка рабочая."""
     profiles = profile_columns(real_layout())
-    assert not saved_layout_is_stale({ROLE_VIN: 1}, profiles)
+    assert not saved_layout_is_stale(
+        {ROLE_VIN: 1, ROLE_LOADING: 4}, profiles
+    )
