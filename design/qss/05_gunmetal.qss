@@ -1,0 +1,43 @@
+/* ─────────────────────────────────────────────────────────────
+   05 · Gunmetal
+
+   Вариант кнопок для тёмной темы Logistics Contractor.
+   Вставлять в ui/theme.py → qss(), вместо блока «── Кнопки ──».
+   Значения даны готовыми hex/градиентами для DARK_PRO;
+   для архитектуры проекта каждый цвет лучше вынести в
+   ui/theme_palettes.py отдельным ключом палитры и подставить
+   в шаблон через {ключ} (theme.py собирает QSS f-строкой).
+
+   Идея: Металл: вертикальный градиент, светлая верхняя грань, тёмная нижняя. Кнопка ведёт себя как физическая клавиша.
+   Внимание: При десяти кнопках подряд тяжеловато; стопы нужно подбирать под цвет панели.
+   ───────────────────────────────────────────────────────────── */
+
+/* primary — главное действие вкладки */
+QPushButton#primary { background: qlineargradient(x1:0, y1:0, x2:0, y2:1, stop:0 #34445F, stop:0.5 #22304A, stop:1 #18233A); color: #EAF1FB; border: 1px solid #44597F; border-radius: 8px; font-size: 10.5pt; font-weight: 600; padding: 8px 18px; }
+QPushButton#primary:hover { background: qlineargradient(x1:0, y1:0, x2:0, y2:1, stop:0 #3D5070, stop:0.5 #2A3A57, stop:1 #1E2B44); }
+QPushButton#primary:pressed { background: qlineargradient(x1:0, y1:0, x2:0, y2:1, stop:0 #18233A, stop:0.5 #1D2A42, stop:1 #22304A); }
+QPushButton#primary:focus { border: 2px solid #7CF2E1; }
+QPushButton#primary:disabled { background: #1A2334; color: #5A708C; }
+
+/* secondary — второстепенные действия, панель инструментов */
+QPushButton#secondary { background: qlineargradient(x1:0, y1:0, x2:0, y2:1, stop:0 #1E2A44, stop:1 #16213C); color: #C9D6E8; border: 1px solid #2C3D59; border-radius: 8px; font-size: 10.5pt; font-weight: 400; padding: 8px 16px; }
+QPushButton#secondary:hover { background: #26344F; border: 1px solid #44597F; }
+QPushButton#secondary:pressed { background: #142038; }
+QPushButton#secondary:focus { border: 1px solid #2DD4BF; }
+QPushButton#secondary:disabled { background: #141C2B; color: #5A708C; border: 1px solid #1E2A44; }
+
+/* accent — финальное действие («Создать договор») */
+QPushButton#accent { background: qlineargradient(x1:0, y1:0, x2:0, y2:1, stop:0 #F4F7FC, stop:1 #C9D6E8); color: #0B1220; border: none; border-radius: 8px; font-size: 10.5pt; font-weight: 700; padding: 9px 20px; }
+QPushButton#accent:hover { background: qlineargradient(x1:0, y1:0, x2:0, y2:1, stop:0 #FFFFFF, stop:1 #DCE4EF); }
+QPushButton#accent:pressed { background: qlineargradient(x1:0, y1:0, x2:0, y2:1, stop:0 #B9C6D8, stop:1 #D5DEEA); }
+QPushButton#accent:focus { border: 2px solid #7CF2E1; }
+QPushButton#accent:disabled { background: #2A3348; color: #5A708C; }
+
+/* danger — опасное действие («Удалить», «Очистить») */
+QPushButton#danger { background: #111C33; color: #FB7185; border: 1px solid #7A3145; border-radius: 10px; font-size: 10.5pt; font-weight: 400; padding: 8px 16px; }
+QPushButton#danger:hover { background: #2A1622; border: 1px solid #FB7185; }
+QPushButton#danger:pressed { background: #2A1622; }
+QPushButton#danger:focus { border: 1px solid #FB7185; }
+QPushButton#danger:disabled { color: #5A708C; border: 1px solid #1E2A44; }
+
+

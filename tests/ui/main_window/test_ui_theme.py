@@ -321,12 +321,13 @@ def test_apply_theme_without_name_stays_classic(qt_app):
 
 
 def test_theme_names_and_aliases():
-    """Тем ровно две, названия — «Светлая тема» и «Тёмная тема»."""
+    """Три темы: светлая, тёмная и Material Tonal; названия и синонимы стабильны."""
     from ui import theme_palettes
 
-    assert theme.theme_names() == ["classic", "dark_pro"]
+    assert theme.theme_names() == ["classic", "dark_pro", "material_tonal"]
     assert theme.theme_label("classic") == "Светлая тема"
     assert theme.theme_label("dark_pro") == "Тёмная тема"
+    assert theme.theme_label("material_tonal") == "Material Tonal"
 
     # ID тем не менялись: сохранённый выбор в settings.json продолжает работать
     assert theme.normalize("classic") == "classic"
@@ -337,13 +338,58 @@ def test_theme_names_and_aliases():
     assert theme.normalize("fluent_light") == "classic"
     assert theme.normalize("fluent_dark") == "dark_pro"
 
+    # новая тема узнаёт свои варианты записи
+    assert theme.normalize("material_tonal") == "material_tonal"
+    assert theme.normalize("Material Tonal") == "material_tonal"
+    assert theme.normalize("m3") == "material_tonal"
+
     assert theme.normalize("неизвестная тема") == theme_palettes.DEFAULT_THEME
     assert theme.normalize("") == theme_palettes.DEFAULT_THEME
 
     assert dict(theme.available_themes()) == {
         "classic": "Светлая тема",
         "dark_pro": "Тёмная тема",
+        "material_tonal": "Material Tonal",
     }
+
+
+def test_button_tokens_keep_look_of_existing_themes():
+    """
+    Введение токенов button_* не перекрашивает старые темы.
+
+    Светлая и тёмная темы должны остаться прежними: их кнопки смотрятся так
+    же, как до появления Material Tonal.
+    """
+    classic = theme.palette("classic")
+    dark = theme.palette("dark_pro")
+
+    assert classic["button_primary_bg"] == classic["primary"]
+    assert classic["button_primary_text"] == classic["primary_text"]
+    assert classic["button_secondary_bg"] == classic["surface"]
+    assert dark["button_primary_bg"] == dark["primary"]
+    assert dark["button_primary_text"] == dark["primary_text"]
+    assert dark["button_secondary_bg"] == dark["surface"]
+    assert dark["button_radius"] == "10px"
+
+
+def test_material_tonal_theme_is_tonal_and_round():
+    """Material Tonal: тональная плашка главного действия и «пилюли»."""
+    material = theme.palette("material_tonal")
+    stylesheet = theme.qss("material_tonal")
+
+    # главное действие — не заливка акцента, а отдельная тональная плашка
+    assert material["button_primary_bg"] != material["button_accent_bg"]
+    assert material["button_primary_bg"] in stylesheet
+    assert material["button_primary_text"] in stylesheet
+
+    # кнопки-«пилюли»: радиус 18px, у меню слева нет жёлоба-полосы
+    assert material["button_radius"] == "18px"
+    assert "border-radius: 18px" in stylesheet
+    assert material["nav_indicator_width"] == "0px"
+
+    # тема тёмная: набор иконок и палитра Qt выбираются как у dark_pro
+    assert theme.is_dark("material_tonal") is True
+    assert material["window_bg"] != theme.palette("classic")["window_bg"]
 
 
 def test_two_themes_differ_by_palette():

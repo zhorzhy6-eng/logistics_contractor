@@ -1,0 +1,62 @@
+КОНТРАСТЫ (WCAG 2.1: текст 4.5:1, крупный 3.0:1)
+тема                       роль        контраст  вывод
+T01                       primary      8.84     ок 
+T01                       secondary   17.01     ок 
+T01                       accent      17.11     ок 
+T01                       danger       6.99     ок 
+T02                       primary      9.10     ок 
+T02                       secondary   13.72     ок 
+T02                       accent      11.99     ок 
+T02                       danger       5.22     ок 
+T03                       primary     15.91     ок 
+T03                       secondary   19.19     ок 
+T03                       accent      17.95     ок 
+T03                       danger       6.54     ок 
+T04                       primary     10.32     ок 
+T04                       secondary   12.76     ок 
+T04                       accent       6.73     ок градиент
+T04                       danger       6.65     ок 
+T05                       primary      7.36     ок 
+T05                       secondary   14.85     ок 
+T05                       accent      15.04     ок 
+T05                       danger       6.36     ок 
+T06                       primary      7.21     ок градиент
+T06                       secondary   14.48     ок полупрозрачный
+T06                       accent       9.35     ок 
+T06                       danger       7.16     ок 
+T07                       primary      5.83     ок 
+T07                       secondary    8.40     ок градиент
+T07                       accent      13.01     ок 
+T07                       danger       6.26     ок 
+T08                       primary      7.57     ок 
+T08                       secondary   11.41     ок 
+T08                       accent      12.30     ок 
+T08                       danger       7.12     ок 
+T09                       primary      8.41     ок 
+T09                       secondary   18.51     ок 
+T09                       accent       8.41     ок 
+T09                       danger       5.67     ок 
+T10                       primary     10.21     ок 
+T10                       secondary   16.16     ок 
+T10                       accent      16.18     ок 
+T10                       danger       5.98     ок 
+T11                       primary      7.10     ок градиент
+T11                       secondary   14.62     ок полупрозрачный
+T11                       accent       9.35     ок 
+T11                       danger       6.94     ок 
+T12                       primary      8.42     ок 
+T12                       secondary    8.79     ок градиент
+T12                       accent      16.28     ок 
+T12                       danger       6.88     ок 
+T13                       primary      8.83     ок 
+T13                       secondary   16.92     ок 
+T13                       accent      15.66     ок 
+T13                       danger       6.80     ок 
+T14                       primary     16.02     ок 
+T14                       secondary   21.00     ок 
+T14                       accent      21.00     ок 
+T14                       danger       8.32     ок 
+T15                       primary      8.30     ок 
+T15                       secondary   14.81     ок 
+T15                       accent      13.96     ок 
+T15                       danger       6.29     ок 

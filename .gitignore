@@ -100,6 +100,9 @@ __pycache__/
 .pytest_cache/
 tests/_tmp/*
 !tests/_tmp/baseline.txt
+# Служебная папка предпросмотра тем: design/preview_app_window.py кладёт сюда
+# базу, настройки и логи, чтобы не трогать рабочие данные.
+design/_tmp_data/
 _pytest_tmp/
 .mypy_cache/
 .ruff_cache/

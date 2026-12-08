@@ -1,0 +1,48 @@
+/* ─────────────────────────────────────────────────────────────
+   S03 · Technical Drawing
+
+   Чертёж: миллиметровка, волосяные контуры, уголки-засечки, моноширинные подписи.
+
+   Что выражается штатным QSS: Рамка и цвета — QSS; уголки-засечки и сетка фона — отрисовка.
+   Значения — для тёмной палитры стиля; в проекте их место занимают
+   ключи палитры (см. design/themes/palettes/).
+   ───────────────────────────────────────────────────────────── */
+
+/* primary — главное действие */
+QPushButton#primary {
+    background: #56B4F4; color: #04121F; border: 1px solid #326C97;
+    border-radius: 0px; padding: 8px 18px; font-family: Consolas; font-size: 9.5pt; font-weight: 700; }
+QPushButton#primary:hover { background: #62B9F5; color: #04121F; }
+QPushButton#primary:pressed { background: #4897CD; }
+QPushButton#primary:focus { border: 2px solid #56B4F4; }
+QPushButton#primary:disabled { background: #08172A; color: #3D5169; }
+
+/* secondary — второстепенные действия */
+QPushButton#secondary {
+    background: #0A1B30; color: #D9E8F7; border: 1px solid #2B527C;
+    border-radius: 0px; padding: 8px 18px; font-family: Consolas; font-size: 9.5pt; font-weight: 700; }
+QPushButton#secondary:hover { background: #1F3248; color: #D9E8F7; }
+QPushButton#secondary:pressed { background: #1C3047; }
+QPushButton#secondary:focus { border: 2px solid #56B4F4; }
+QPushButton#secondary:disabled { background: #08172A; color: #3D5169; }
+
+/* cta — финальное действие */
+QPushButton#accent {
+    background: #D9E8F7; color: #0B1B2B; border: 1px solid #8593A3;
+    border-radius: 0px; padding: 8px 18px; font-family: Consolas; font-size: 9.5pt; font-weight: 700; }
+QPushButton#accent:hover { background: #DCEAF8; color: #0B1B2B; }
+QPushButton#accent:pressed { background: #B6C3CF; }
+QPushButton#accent:focus { border: 2px solid #56B4F4; }
+QPushButton#accent:disabled { background: #08172A; color: #3D5169; }
+
+/* danger — опасное действие */
+QPushButton#danger {
+    background: #0A1B30; color: #E2725B; border: 1px solid #814B48;
+    border-radius: 0px; padding: 8px 18px; font-family: Consolas; font-size: 9.5pt; font-weight: 700; }
+QPushButton#danger:hover { background: #2A2836; color: #E5836F; }
+QPushButton#danger:pressed { background: #46333C; }
+QPushButton#danger:focus { border: 2px solid #56B4F4; }
+QPushButton#danger:disabled { background: #08172A; color: #3D5169; }
+
+/* Орнамент стиля в QSS не выражается — рисуется кодом:
+   см. draw_tech() в design/render_style_mockups.py. */

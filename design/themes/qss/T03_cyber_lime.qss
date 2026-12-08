@@ -1,0 +1,48 @@
+/* ─────────────────────────────────────────────────────────────
+   T03 · Cyber Lime
+
+   Кислотный лайм на почти чёрном, свечение по контуру. Техно-инструмент, ночной режим.
+
+   Вставлять в ui/theme.py → qss(), блок «── Кнопки ──» (и ниже —
+   поля и меню). Цвета — конкретные значения темы; в проекте их
+   место занимают ключи палитры из palettes/cyber_lime.py.
+   ───────────────────────────────────────────────────────────── */
+
+/* primary */
+QPushButton#primary { background: #C6FF00; color: #0A1400; border: 1px solid #6F8F04; border-radius: 8px; font-size: 10.5pt; font-weight: 600; padding: 8px 18px; }
+QPushButton#primary:hover { background: #CDFF1F; }
+QPushButton#primary:pressed { background: #A6D600; }
+QPushButton#primary:focus { border: 2px solid #D4FF40; }
+QPushButton#primary:disabled { background: #080C0F; color: #455650; }
+
+/* secondary */
+QPushButton#secondary { background: transparent; color: #E8FFEF; border: 1px solid #BCD0C5; border-radius: 8px; font-size: 10.5pt; font-weight: 400; padding: 8px 16px; }
+QPushButton#secondary:hover { background: #1A2123; border: 1px solid #93A69F; }
+QPushButton#secondary:pressed { background: #1E2812; }
+QPushButton#secondary:focus { border: 1px solid #C6FF00; }
+QPushButton#secondary:disabled { color: #3C4A44; border: 1px solid #1E2A31; }
+
+/* accent */
+QPushButton#accent { background: #E8FFEF; color: #0A1400; border: 1px solid #8D9C93; border-radius: 8px; font-size: 10.5pt; font-weight: 700; padding: 9px 20px; }
+QPushButton#accent:hover { background: #EBFFF1; }
+QPushButton#accent:pressed { background: #C8DBCE; }
+QPushButton#accent:focus { border: 2px solid #D4FF40; }
+QPushButton#accent:disabled { background: #080C0F; color: #455650; }
+
+/* danger */
+QPushButton#danger { background: #0B1014; color: #FF5F7C; border: 1px solid #852E40; border-radius: 8px; font-size: 10.5pt; font-weight: 400; padding: 8px 16px; }
+QPushButton#danger:hover { background: #DA4460; border: 1px solid #FF4D6D; }
+QPushButton#danger:pressed { background: #CE415B; }
+QPushButton#danger:focus { border: 1px solid #FF4D6D; }
+QPushButton#danger:disabled { color: #455650; border: 1px solid #1E2A31; }
+
+/* Поля ввода */
+QLineEdit { background: #080B0E; color: #E8FFEF; border: 1px solid #182228; border-radius: 8px; padding: 6px 10px; font-family: "Segoe UI"; font-size: 10.5pt; }
+QLineEdit:focus { background: #080B0E; color: #E8FFEF; border: 1px solid #C6FF00; border-radius: 8px; padding: 6px 10px; font-family: "Segoe UI"; font-size: 10.5pt; }
+
+/* Меню слева */
+QPushButton#navItem { background: transparent; color: #7F9B8B; border: none; border-radius: 8px; padding: 8px 12px; text-align: left; font-family: "Segoe UI"; font-size: 10.5pt; }
+QPushButton#navItem:checked { background: #C6FF00; color: #0A1400; border: none; border-radius: 8px; padding: 8px 12px; text-align: left; font-family: "Segoe UI"; font-size: 10.5pt; }
+
+/* Окно — только если нужен свой фон (для градиента) */
+QFrame#window { background: #05070A; border: 1px solid #1E2A31; }

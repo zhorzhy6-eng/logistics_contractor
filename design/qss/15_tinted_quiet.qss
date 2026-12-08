@@ -1,0 +1,43 @@
+/* ─────────────────────────────────────────────────────────────
+   15 · Tinted Quiet
+
+   Вариант кнопок для тёмной темы Logistics Contractor.
+   Вставлять в ui/theme.py → qss(), вместо блока «── Кнопки ──».
+   Значения даны готовыми hex/градиентами для DARK_PRO;
+   для архитектуры проекта каждый цвет лучше вынести в
+   ui/theme_palettes.py отдельным ключом палитры и подставить
+   в шаблон через {ключ} (theme.py собирает QSS f-строкой).
+
+   Идея: Только тинты: плашки едва видны, цвет остаётся в тексте. Самый тихий вариант — интерфейс не спорит с содержимым.
+   Внимание: Самые низкие контрасты из всех вариантов: на дешёвых матрицах плашки пропадают.
+   ───────────────────────────────────────────────────────────── */
+
+/* primary — главное действие вкладки */
+QPushButton#primary { background: rgba(45,212,191,10%); color: #5EEAD4; border: none; border-radius: 10px; font-size: 10.5pt; font-weight: 600; padding: 8px 18px; }
+QPushButton#primary:hover { background: rgba(45,212,191,18%); color: #A7F3E8; }
+QPushButton#primary:pressed { background: rgba(45,212,191,26%); }
+QPushButton#primary:focus { border: 1px solid #5EEAD4; }
+QPushButton#primary:disabled { background: rgba(255,255,255,3%); color: #4E6580; }
+
+/* secondary — второстепенные действия, панель инструментов */
+QPushButton#secondary { background: rgba(255,255,255,3%); color: #8FA3BF; border: none; border-radius: 10px; font-size: 10.5pt; padding: 8px 16px; }
+QPushButton#secondary:hover { background: rgba(255,255,255,7%); color: #E2E8F0; }
+QPushButton#secondary:pressed { background: rgba(255,255,255,11%); }
+QPushButton#secondary:focus { border: 1px solid #4A628A; }
+QPushButton#secondary:disabled { color: #4E6580; }
+
+/* accent — финальное действие («Создать договор») */
+QPushButton#accent { background: rgba(163,230,53,14%); color: #D9F99D; border: none; border-radius: 10px; font-size: 10.5pt; font-weight: 700; padding: 9px 20px; }
+QPushButton#accent:hover { background: rgba(163,230,53,22%); color: #ECFCCB; }
+QPushButton#accent:pressed { background: rgba(163,230,53,28%); }
+QPushButton#accent:focus { border: 1px solid #D9F99D; }
+QPushButton#accent:disabled { background: rgba(255,255,255,3%); color: #4E6580; }
+
+/* danger — опасное действие («Удалить», «Очистить») */
+QPushButton#danger { background: #111C33; color: #FB7185; border: 1px solid #7A3145; border-radius: 10px; font-size: 10.5pt; font-weight: 400; padding: 8px 16px; }
+QPushButton#danger:hover { background: #2A1622; border: 1px solid #FB7185; }
+QPushButton#danger:pressed { background: #2A1622; }
+QPushButton#danger:focus { border: 1px solid #FB7185; }
+QPushButton#danger:disabled { color: #5A708C; border: 1px solid #1E2A44; }
+
+

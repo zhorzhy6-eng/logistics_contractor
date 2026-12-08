@@ -1,0 +1,48 @@
+/* ─────────────────────────────────────────────────────────────
+   T01 · Arctic Blue
+
+   Холодная сталь и лёд: диспетчерская, зимние рейсы, аэропорт.
+
+   Вставлять в ui/theme.py → qss(), блок «── Кнопки ──» (и ниже —
+   поля и меню). Цвета — конкретные значения темы; в проекте их
+   место занимают ключи палитры из palettes/arctic_blue.py.
+   ───────────────────────────────────────────────────────────── */
+
+/* primary */
+QPushButton#primary { background: #38BDF8; color: #04121C; border: 1px solid #226D91; border-radius: 6px; font-size: 10.5pt; font-weight: 600; padding: 8px 18px; }
+QPushButton#primary:hover { background: #50C5F9; }
+QPushButton#primary:pressed { background: #2F9FD0; }
+QPushButton#primary:focus { border: 2px solid #6ACEFA; }
+QPushButton#primary:disabled { background: #0A131E; color: #516274; }
+
+/* secondary */
+QPushButton#secondary { background: transparent; color: #E6F0FA; border: 1px solid #BBC8D6; border-radius: 6px; font-size: 10.5pt; font-weight: 400; padding: 8px 16px; }
+QPushButton#secondary:hover { background: #1E2936; border: 1px solid #94A4B6; }
+QPushButton#secondary:pressed { background: #132A3C; }
+QPushButton#secondary:focus { border: 1px solid #38BDF8; }
+QPushButton#secondary:disabled { color: #455362; border: 1px solid #223A57; }
+
+/* accent */
+QPushButton#accent { background: #F1F5FB; color: #0B1220; border: 1px solid #93989F; border-radius: 6px; font-size: 10.5pt; font-weight: 700; padding: 9px 20px; }
+QPushButton#accent:hover { background: #F3F6FB; }
+QPushButton#accent:pressed { background: #CFD3D8; }
+QPushButton#accent:focus { border: 2px solid #6ACEFA; }
+QPushButton#accent:disabled { background: #0A131E; color: #516274; }
+
+/* danger */
+QPushButton#danger { background: #0F1A27; color: #F97F7F; border: 1px solid #84464C; border-radius: 6px; font-size: 10.5pt; font-weight: 400; padding: 8px 16px; }
+QPushButton#danger:hover { background: #D56466; border: 1px solid #F87171; }
+QPushButton#danger:pressed { background: #C96062; }
+QPushButton#danger:focus { border: 1px solid #F87171; }
+QPushButton#danger:disabled { color: #516274; border: 1px solid #223A57; }
+
+/* Поля ввода */
+QLineEdit { background: #0A121B; color: #E6F0FA; border: 1px solid #1C3049; border-radius: 6px; padding: 6px 10px; font-family: "Segoe UI"; font-size: 10.5pt; }
+QLineEdit:focus { background: #0A121B; color: #E6F0FA; border: 1px solid #38BDF8; border-radius: 6px; padding: 6px 10px; font-family: "Segoe UI"; font-size: 10.5pt; }
+
+/* Меню слева */
+QPushButton#navItem { background: transparent; color: #93A9C2; border: none; border-radius: 6px; padding: 8px 12px; text-align: left; font-family: "Segoe UI"; font-size: 10.5pt; }
+QPushButton#navItem:checked { background: #38BDF8; color: #04121C; border: none; border-radius: 6px; padding: 8px 12px; text-align: left; font-family: "Segoe UI"; font-size: 10.5pt; }
+
+/* Окно — только если нужен свой фон (для градиента) */
+QFrame#window { background: #060C14; border: 1px solid #223A57; }

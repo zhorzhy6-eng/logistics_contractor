@@ -11,7 +11,9 @@
 ----
   * ``classic``  — «Светлая тема»: светлый фон, спокойные синие акценты;
   * ``dark_pro`` — «Тёмная тема»: тёмная студия из макета «02-dark-pro»,
-    фон #0F172A, бирюзовый акцент #2DD4BF.
+    фон #0F172A, бирюзовый акцент #2DD4BF;
+  * ``material_tonal`` — «Material Tonal»: макет «S07» из design/styles,
+    тональные плашки, крупные скругления, спокойный синий #A8C7FA.
 
 Ключи тем (``classic``/``dark_pro``) — часть формата настроек: они лежат
 в ``config/settings.json`` (``ui_theme``), поэтому меняются только
@@ -166,6 +168,25 @@ CLASSIC: Dict[str, Any] = {
     "menu_text": "#1F2937",
     "menu_hover_bg": "#EEF2F7",
     "dup_row_text": "#B42318",
+
+    # Кнопки: отдельные роли, чтобы вид кнопки не выводился жёстко из акцента.
+    # Понадобились для темы Material Tonal: там главное действие — тональная
+    # плашка, а не сплошная заливка акцента.
+    "button_radius": "6px",
+    "button_primary_bg": "#1E5FA8",
+    "button_primary_text": "#FFFFFF",
+    "button_primary_border": "none",
+    "button_secondary_bg": "#FFFFFF",
+    "button_secondary_text": "#1E3A5F",
+    "button_secondary_border": "1px solid #AEBCCC",
+    "button_accent_bg": "#2F855A",
+    "button_accent_text": "#FFFFFF",
+    "button_accent_border": "none",
+    "button_danger_bg": "#FFFFFF",
+    "button_danger_text": "#B42318",
+    "button_danger_border": "1px solid #F1C0BB",
+    "button_focus": "1px solid #1E5FA8",
+    "nav_indicator_width": "3px",
 }
 
 
@@ -289,6 +310,168 @@ DARK_PRO: Dict[str, Any] = {
     "menu_text": "#E2E8F0",
     "menu_hover_bg": "#1D2B4A",
     "dup_row_text": "#FB7185",
+
+    # Кнопки (см. CLASSIC): у тёмной темы пока прежний вид.
+    "button_radius": "10px",
+    "button_primary_bg": "#2DD4BF",
+    "button_primary_text": "#06231F",
+    "button_primary_border": "none",
+    "button_secondary_bg": "#111C33",
+    "button_secondary_text": "#F1F5FB",
+    "button_secondary_border": "1px solid #26344F",
+    "button_accent_bg": "#A3E635",
+    "button_accent_text": "#16240A",
+    "button_accent_border": "none",
+    "button_danger_bg": "#111C33",
+    "button_danger_text": "#FB7185",
+    "button_danger_border": "1px solid #7A3145",
+    "button_focus": "1px solid #2DD4BF",
+    "nav_indicator_width": "3px",
+}
+
+
+# ─────────────────────────────────────────────────────────────
+# 3. Material Tonal — макет «S07 Material Tonal»
+#
+# Тональные плашки вместо сплошных заливок: главное действие — плашка из
+# акцента на 20 %, финальное — единственная сплошная кнопка. Крупные
+# скругления: кнопки 18px, поля 10px, панели 16px. Дерево ключей такое же,
+# как у остальных тем (это проверяет tests/ui/main_window/test_ui_theme.py).
+# ─────────────────────────────────────────────────────────────
+
+MATERIAL_TONAL: Dict[str, Any] = {
+    "key": "material_tonal",
+    "label": "Material Tonal",
+    "hint": "Тональные плашки, крупные скругления, спокойный синий",
+    "dark": True,
+
+    "font_family": '"Segoe UI"',
+    "font_size": "10.5pt",
+    "font_size_small": "9pt",
+    "radius": "16px",
+    "radius_input": "10px",
+    "radius_small": "10px",
+    "nav_width": 232,
+
+    "window_bg": "#101418",
+    "surface": "#151A20",
+    "surface_alt": "#131920",
+    "surface_header": "#1B222A",
+    "bar_bg": "#151A20",
+    "hover_bg": "#262C33",
+    "disabled_bg": "#13161B",
+
+    "border": "#28323C",
+    "border_input": "#454E57",
+    "border_strong": "#626A72",
+
+    "text": "#E8EDF2",
+    "text_muted": "#98A5B3",
+    "text_disabled": "#56616C",
+    "heading": "#F1F5FA",
+    "heading_hover": "#A8C7FA",
+
+    "primary": "#33405A",
+    "primary_hover": "#3D4C6B",
+    "primary_pressed": "#2B3446",
+    "primary_text": "#ACCAFA",
+    "primary_disabled_bg": "#2B3441",
+    "primary_disabled_text": "#56616C",
+
+    "accent": "#A8C7FA",
+    "accent_hover": "#BBD5FB",
+    "accent_pressed": "#93B4EC",
+    "accent_text": "#04121F",
+    "accent_disabled_bg": "#2B3441",
+    "accent_disabled_text": "#56616C",
+
+    "danger": "#F2B8B5",
+    "danger_hover_bg": "#363236",
+    "danger_border": "#8E7172",
+
+    "clipboard_bg": "#1B222A",
+    "clipboard_text": "#E8EDF2",
+    "clipboard_border": "#454E57",
+    "clipboard_hover_bg": "#262C33",
+    "clipboard_hover_border": "#A8C7FA",
+    "clipboard_pressed_bg": "#2F3947",
+
+    "warn_bg": "#2E2716",
+    "warn_border": "#E8C15A",
+    "warn_text": "#F0D58C",
+    "ok_text": "#86D8B5",
+    "err_text": "#F2B8B5",
+
+    "header_bg": "#151A20",
+    "header_border": "#28323C",
+    "header_text": "#F1F5FA",
+    "header_sub_text": "#98A5B3",
+    "action_bar_bg": "#151A20",
+    "panel_bg": "#151A20",
+    "panel_border": "#28323C",
+    "recog_bg": "#1F262F",
+    "recog_border": "#5E708D",
+    "recog_title": "#B9D2FB",
+
+    "nav_bg": "#151A20",
+    "nav_border": "#28323C",
+    "nav_item_text": "#98A5B3",
+    "nav_item_hover_bg": "#262C33",
+    "nav_item_hover_text": "#E8EDF2",
+    "nav_item_active_bg": "#2F3947",
+    "nav_item_active_text": "#B7D1FB",
+    "nav_item_active_border": "#2F3947",
+    "nav_indicator": "#A8C7FA",
+
+    "tab_text": "#98A5B3",
+    "tab_hover_bg": "#262C33",
+    "tab_selected_text": "#B7D1FB",
+    "tab_selected_bg": "#151A20",
+    "tab_indicator": "#A8C7FA",
+
+    "input_bg": "#0D1013",
+    "input_text": "#E8EDF2",
+    "placeholder_text": "#6B7887",
+    "focus_border": "#A8C7FA",
+
+    "table_bg": "#12161B",
+    "table_alt_bg": "#12161B",
+    "table_header_bg": "#151A20",
+    "table_header_text": "#98A5B3",
+    "table_grid": "#28323C",
+    "table_row_hover": "#26303C",
+
+    "scroll_track": "#101418",
+    "scroll_handle": "#3A4653",
+    "scroll_handle_hover": "#A8C7FA",
+
+    "tooltip_bg": "#1B222A",
+    "tooltip_text": "#E8EDF2",
+    "selection_bg": "#A8C7FA",
+    "selection_text": "#04121F",
+    "progress_bg": "#0D1013",
+    "progress_chunk": "#A8C7FA",
+    "menu_bg": "#1B222A",
+    "menu_text": "#E8EDF2",
+    "menu_hover_bg": "#262C33",
+    "dup_row_text": "#F2B8B5",
+
+    # Кнопки: тональные плашки и «пилюли».
+    "button_radius": "18px",
+    "button_primary_bg": "#33405A",
+    "button_primary_text": "#ACCAFA",
+    "button_primary_border": "none",
+    "button_secondary_bg": "#1B222A",
+    "button_secondary_text": "#E8EDF2",
+    "button_secondary_border": "none",
+    "button_accent_bg": "#A8C7FA",
+    "button_accent_text": "#04121F",
+    "button_accent_border": "none",
+    "button_danger_bg": "#151A20",
+    "button_danger_text": "#F2B8B5",
+    "button_danger_border": "1px solid #8E7172",
+    "button_focus": "2px solid #A8C7FA",
+    "nav_indicator_width": "0px",
 }
 
 
@@ -299,10 +482,11 @@ DARK_PRO: Dict[str, Any] = {
 THEMES: Dict[str, Dict[str, Any]] = {
     CLASSIC["key"]: CLASSIC,
     DARK_PRO["key"]: DARK_PRO,
+    MATERIAL_TONAL["key"]: MATERIAL_TONAL,
 }
 
 #: Порядок тем в переключателе.
-THEME_ORDER: List[str] = ["classic", "dark_pro"]
+THEME_ORDER: List[str] = ["classic", "dark_pro", "material_tonal"]
 
 #: Дружественные варианты записи (settings.json, аргументы командной строки).
 #: Значения прежних версий (fluent_light/fluent_dark) приводятся к светлой и
@@ -330,6 +514,14 @@ _ALIASES: Dict[str, str] = {
     "темная_тема": "dark_pro",
     "fluent_dark": "dark_pro",
     "fluent-dark": "dark_pro",
+    "material": "material_tonal",
+    "material_tonal": "material_tonal",
+    "material-tonal": "material_tonal",
+    "material3": "material_tonal",
+    "m3": "material_tonal",
+    "tonal": "material_tonal",
+    "материал": "material_tonal",
+    "материальная": "material_tonal",
 }
 
 
@@ -388,6 +580,7 @@ __all__ = [
     "THEME_ORDER",
     "CLASSIC",
     "DARK_PRO",
+    "MATERIAL_TONAL",
     "normalize",
     "get_palette",
     "theme_names",

@@ -304,7 +304,7 @@ QPushButton#navItem {{
     background: transparent;
     color: {nav_item_text};
     border: none;
-    border-left: 3px solid transparent;
+    border-left: {nav_indicator_width} solid transparent;
     border-radius: {radius_small};
     padding: 9px 12px;
     text-align: left;
@@ -314,7 +314,7 @@ QPushButton#navItem:hover {{ background: {nav_item_hover_bg}; color: {nav_item_h
 QPushButton#navItem:checked {{
     background: {nav_item_active_bg};
     color: {nav_item_active_text};
-    border-left: 3px solid {nav_indicator};
+    border-left: {nav_indicator_width} solid {nav_indicator};
     font-weight: 600;
 }}
 QFrame#navSeparator {{ background: {nav_border}; border: none; }}
@@ -397,59 +397,71 @@ QComboBox QAbstractItemView {{
     selection-color: {menu_text};
 }}
 
-/* ── Кнопки ── */
+/* ── Кнопки ──
+   Вид кнопки задаётся отдельными токенами (button_*), а не выводится из
+   акцента: у Material Tonal главное действие — тональная плашка, а не
+   сплошная заливка. Для классической и тёмной тем значения прежние. */
 QPushButton#primary {{
-    background: {primary}; color: {primary_text}; font-weight: 600;
-    padding: 8px 18px; border: none; border-radius: {radius_input}; min-height: 24px;
+    background: {button_primary_bg}; color: {button_primary_text}; font-weight: 600;
+    padding: 8px 18px; border: {button_primary_border};
+    border-radius: {button_radius}; min-height: 24px;
 }}
 QPushButton#primary:hover {{ background: {primary_hover}; }}
 QPushButton#primary:pressed {{ background: {primary_pressed}; }}
+QPushButton#primary:focus {{ border: {button_focus}; }}
 QPushButton#primary:disabled {{ background: {primary_disabled_bg}; color: {primary_disabled_text}; }}
 
 QPushButton#accent {{
-    background: {accent}; color: {accent_text}; font-weight: 600;
-    padding: 8px 18px; border: none; border-radius: {radius_input}; min-height: 24px;
+    background: {button_accent_bg}; color: {button_accent_text}; font-weight: 600;
+    padding: 8px 18px; border: {button_accent_border};
+    border-radius: {button_radius}; min-height: 24px;
 }}
 QPushButton#accent:hover {{ background: {accent_hover}; }}
 QPushButton#accent:pressed {{ background: {accent_pressed}; }}
+QPushButton#accent:focus {{ border: {button_focus}; }}
 QPushButton#accent:disabled {{ background: {accent_disabled_bg}; color: {accent_disabled_text}; }}
 
 QPushButton#secondary {{
-    background: {surface}; color: {heading};
-    border: 1px solid {border_input}; border-radius: {radius_input};
+    background: {button_secondary_bg}; color: {button_secondary_text};
+    border: {button_secondary_border}; border-radius: {button_radius};
     padding: 7px 14px; min-height: 20px;
 }}
 QPushButton#secondary:hover {{ background: {hover_bg}; }}
 QPushButton#secondary:pressed {{ background: {nav_item_active_bg}; }}
+QPushButton#secondary:focus {{ border: {button_focus}; }}
 QPushButton#secondary:disabled {{ color: {text_disabled}; border-color: {border}; }}
 
 QPushButton#clipboard {{
     background: {clipboard_bg}; color: {clipboard_text};
-    border: 1px solid {clipboard_border}; border-radius: {radius_input};
+    border: 1px solid {clipboard_border}; border-radius: {button_radius};
     padding: 7px 14px; min-height: 20px;
 }}
 QPushButton#clipboard:hover {{ background: {clipboard_hover_bg}; border-color: {clipboard_hover_border}; }}
 QPushButton#clipboard:pressed {{ background: {clipboard_pressed_bg}; }}
+QPushButton#clipboard:focus {{ border: {button_focus}; }}
 
 QPushButton#danger {{
-    background: {surface}; color: {danger};
-    border: 1px solid {danger_border}; border-radius: {radius_input};
+    background: {button_danger_bg}; color: {button_danger_text};
+    border: {button_danger_border}; border-radius: {button_radius};
     padding: 7px 16px; min-height: 20px;
 }}
-QPushButton#danger:hover {{ background: {danger_hover_bg}; }}
+QPushButton#danger:hover {{ background: {danger_hover_bg}; border-color: {danger}; }}
 QPushButton#danger:pressed {{ background: {danger_hover_bg}; border-color: {danger}; }}
+QPushButton#danger:focus {{ border: {button_focus}; }}
 
 QPushButton#ghost {{
     background: transparent; border: none; color: {text_muted};
     padding: 2px 4px;
 }}
 QPushButton#ghost:hover {{ background: {hover_bg}; border-radius: 4px; }}
+QPushButton#ghost:focus {{ border: {button_focus}; }}
 
 /* Кнопки, которые создаются без objectName (диалоги, таблицы) */
-QPushButton {{ background: {surface}; color: {text}; border: 1px solid {border_input};
-    padding: 6px 14px; border-radius: {radius_input}; }}
+QPushButton {{ background: {button_secondary_bg}; color: {button_secondary_text};
+    border: {button_secondary_border}; padding: 6px 14px; border-radius: {button_radius}; }}
 QPushButton:hover {{ background: {hover_bg}; }}
 QPushButton:pressed {{ background: {nav_item_active_bg}; }}
+QPushButton:focus {{ border: {button_focus}; }}
 QPushButton:disabled {{ color: {text_disabled}; border-color: {border}; }}
 
 /* ── Таблицы ── */

@@ -1,0 +1,46 @@
+/* ─────────────────────────────────────────────────────────────
+   S02 · Corporate Formal
+
+   Корпоративный формализм: сдержанный графит, тонкая рамка, строчные подписи, средняя плотность.
+
+   Что выражается штатным QSS: Всё выражается QSS: заливка, рамка, радиус, цвета состояний.
+   Значения — для тёмной палитры стиля; в проекте их место занимают
+   ключи палитры (см. design/themes/palettes/).
+   ───────────────────────────────────────────────────────────── */
+
+/* primary — главное действие */
+QPushButton#primary {
+    background: #2563EB; color: #FFFFFF; border: 1px solid #1D418E;
+    border-radius: 2px; padding: 8px 18px; font-family: Segoe UI; font-size: 10.5pt; font-weight: 600; }
+QPushButton#primary:hover { background: #346EEC; color: #FFFFFF; }
+QPushButton#primary:pressed { background: #1F53C5; }
+QPushButton#primary:focus { border: 2px solid #2563EB; }
+QPushButton#primary:disabled { background: #171A20; color: #50565F; }
+
+/* secondary — второстепенные действия */
+QPushButton#secondary {
+    background: #20252C; color: #E7EBF0; border: 1px solid #31373F;
+    border-radius: 2px; padding: 8px 18px; font-family: Segoe UI; font-size: 10.5pt; font-weight: 600; }
+QPushButton#secondary:hover { background: #32363D; color: #E7EBF0; }
+QPushButton#secondary:pressed { background: #30353C; }
+QPushButton#secondary:focus { border: 2px solid #2563EB; }
+QPushButton#secondary:disabled { background: #171A20; color: #50565F; }
+
+/* cta — финальное действие */
+QPushButton#accent {
+    background: #E7EBF0; color: #14171C; border: 1px solid #93969B;
+    border-radius: 2px; padding: 8px 18px; font-family: Segoe UI; font-size: 10.5pt; font-weight: 600; }
+QPushButton#accent:hover { background: #E9ECF1; color: #14171C; }
+QPushButton#accent:pressed { background: #C2C5CA; }
+QPushButton#accent:focus { border: 2px solid #2563EB; }
+QPushButton#accent:disabled { background: #171A20; color: #50565F; }
+
+/* danger — опасное действие */
+QPushButton#danger {
+    background: #1A1E24; color: #F05252; border: 1px solid #903B3D;
+    border-radius: 2px; padding: 8px 18px; font-family: Segoe UI; font-size: 10.5pt; font-weight: 600; }
+QPushButton#danger:hover { background: #3A262B; color: #F26767; }
+QPushButton#danger:pressed { background: #562D31; }
+QPushButton#danger:focus { border: 2px solid #2563EB; }
+QPushButton#danger:disabled { background: #171A20; color: #50565F; }
+

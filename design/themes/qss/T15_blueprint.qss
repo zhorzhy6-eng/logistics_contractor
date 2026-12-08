@@ -1,0 +1,48 @@
+/* ─────────────────────────────────────────────────────────────
+   T15 · Blueprint
+
+   Чертёж: миллиметровка на синем, тонкие линии, моноширинные подписи. Инженерная эстетика.
+
+   Вставлять в ui/theme.py → qss(), блок «── Кнопки ──» (и ниже —
+   поля и меню). Цвета — конкретные значения темы; в проекте их
+   место занимают ключи палитры из palettes/blueprint.py.
+   ───────────────────────────────────────────────────────────── */
+
+/* primary */
+QPushButton#primary { background: #56B4F4; color: #04121F; border: 1px solid #326C97; border-radius: 0px; font-size: 10.5pt; font-weight: 600; padding: 8px 18px; }
+QPushButton#primary:hover { background: #6ABDF5; }
+QPushButton#primary:pressed { background: #4897CD; }
+QPushButton#primary:focus { border: 2px solid #80C7F7; }
+QPushButton#primary:disabled { background: #08182B; color: #445C76; }
+
+/* secondary */
+QPushButton#secondary { background: transparent; color: #D9E8F7; border: 1px solid #AFC2D5; border-radius: 0px; font-size: 10.5pt; font-weight: 400; padding: 8px 16px; }
+QPushButton#secondary:hover { background: #18293E; border: 1px solid #899FB6; }
+QPushButton#secondary:pressed { background: #122A44; }
+QPushButton#secondary:focus { border: 1px solid #56B4F4; }
+QPushButton#secondary:disabled { color: #3D5169; border: 1px solid #1B3A5C; }
+
+/* accent */
+QPushButton#accent { background: #D9E8F7; color: #0B1B2B; border: 1px solid #8593A3; border-radius: 0px; font-size: 10.5pt; font-weight: 700; padding: 9px 20px; }
+QPushButton#accent:hover { background: #DEEBF8; }
+QPushButton#accent:pressed { background: #BBC8D4; }
+QPushButton#accent:focus { border: 2px solid #80C7F7; }
+QPushButton#accent:disabled { background: #08182B; color: #445C76; }
+
+/* danger */
+QPushButton#danger { background: #0A1B30; color: #E5806B; border: 1px solid #764646; border-radius: 0px; font-size: 10.5pt; font-weight: 400; padding: 8px 16px; }
+QPushButton#danger:hover { background: #C26555; border: 1px solid #E2725B; }
+QPushButton#danger:pressed { background: #B76152; }
+QPushButton#danger:focus { border: 1px solid #E2725B; }
+QPushButton#danger:disabled { color: #445C76; border: 1px solid #1B3A5C; }
+
+/* Поля ввода */
+QLineEdit { background: #071322; color: #D9E8F7; border: 1px solid #16314F; border-radius: 0px; padding: 6px 10px; font-family: "Consolas"; font-size: 10.5pt; }
+QLineEdit:focus { background: #071322; color: #D9E8F7; border: 1px solid #56B4F4; border-radius: 0px; padding: 6px 10px; font-family: "Consolas"; font-size: 10.5pt; }
+
+/* Меню слева */
+QPushButton#navItem { background: transparent; color: #7E9CBB; border: none; border-radius: 0px; padding: 8px 12px; text-align: left; font-family: "Consolas"; font-size: 10.5pt; }
+QPushButton#navItem:checked { background: #56B4F4; color: #04121F; border: none; border-radius: 0px; padding: 8px 12px; text-align: left; font-family: "Consolas"; font-size: 10.5pt; }
+
+/* Окно — только если нужен свой фон (для сетки) */
+QFrame#window { background: #071426; border: 1px solid #1B3A5C; }

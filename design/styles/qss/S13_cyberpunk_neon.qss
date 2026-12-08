@@ -1,0 +1,48 @@
+/* ─────────────────────────────────────────────────────────────
+   S13 · Cyberpunk Neon
+
+   Киберпанк: двойной контур со сдвигом, магента и циан, моно-прописные, глитч.
+
+   Что выражается штатным QSS: Двойной контур со сдвигом — отрисовка; свечение — эффект.
+   Значения — для тёмной палитры стиля; в проекте их место занимают
+   ключи палитры (см. design/themes/palettes/).
+   ───────────────────────────────────────────────────────────── */
+
+/* primary — главное действие */
+QPushButton#primary {
+    background: #FF2E97; color: #14000A; border: 1px solid #911B5A;
+    border-radius: 2px; padding: 8px 18px; font-family: Consolas; font-size: 9.5pt; font-weight: 700; }
+QPushButton#primary:hover { background: #FF3D9E; color: #14000A; }
+QPushButton#primary:pressed { background: #D6277F; }
+QPushButton#primary:focus { border: 2px solid #FF2E97; }
+QPushButton#primary:disabled { background: #0E0518; color: #563F69; }
+
+/* secondary — второстепенные действия */
+QPushButton#secondary {
+    background: #140722; color: #FFE9FF; border: 1px solid #3B1460;
+    border-radius: 2px; padding: 8px 18px; font-family: Consolas; font-size: 9.5pt; font-weight: 700; }
+QPushButton#secondary:hover { background: #2D1F3F; color: #FFE9FF; }
+QPushButton#secondary:pressed { background: #2D1D3F; }
+QPushButton#secondary:focus { border: 2px solid #FF2E97; }
+QPushButton#secondary:disabled { background: #0E0518; color: #563F69; }
+
+/* cta — финальное действие */
+QPushButton#accent {
+    background: #00E5FF; color: #001318; border: 1px solid #048B9F;
+    border-radius: 2px; padding: 8px 18px; font-family: Consolas; font-size: 9.5pt; font-weight: 700; }
+QPushButton#accent:hover { background: #12E7FF; color: #001318; }
+QPushButton#accent:pressed { background: #00C0D6; }
+QPushButton#accent:focus { border: 2px solid #FF2E97; }
+QPushButton#accent:disabled { background: #0E0518; color: #563F69; }
+
+/* danger — опасное действие */
+QPushButton#danger {
+    background: #140722; color: #FF3D3D; border: 1px solid #952531;
+    border-radius: 2px; padding: 8px 18px; font-family: Consolas; font-size: 9.5pt; font-weight: 700; }
+QPushButton#danger:hover { background: #370F26; color: #FF5454; }
+QPushButton#danger:pressed { background: #56162A; }
+QPushButton#danger:focus { border: 2px solid #FF2E97; }
+QPushButton#danger:disabled { background: #0E0518; color: #563F69; }
+
+/* Орнамент стиля в QSS не выражается — рисуется кодом:
+   см. draw_cyber() в design/render_style_mockups.py. */

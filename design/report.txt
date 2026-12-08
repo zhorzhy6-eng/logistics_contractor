@@ -1,0 +1,78 @@
+КОНТРАСТЫ (WCAG 2.1, минимум для текста 4.5:1, для крупного 3.0:1)
+вариант                          роль        контраст  вывод
+Как сейчас (тёмная тема)         primary      8.90     ок 
+Как сейчас (тёмная тема)         secondary   15.51     ок 
+Как сейчас (тёмная тема)         accent      10.79     ок 
+Как сейчас (тёмная тема)         danger       6.30     ок 
+01 · Obsidian Flat               primary      8.90     ок 
+01 · Obsidian Flat               secondary   12.67     ок 
+01 · Obsidian Flat               accent      17.11     ок 
+01 · Obsidian Flat               danger       8.50     ок 
+02 · Tonal Soft                  primary     10.29     ок 
+02 · Tonal Soft                  secondary    9.66     ок 
+02 · Tonal Soft                  accent       8.90     ок 
+02 · Tonal Soft                  danger       6.30     ок 
+03 · Duotone Gradient            primary      8.90     ок градиент
+03 · Duotone Gradient            secondary   12.94     ок 
+03 · Duotone Gradient            accent       6.65     ок градиент
+03 · Duotone Gradient            danger       6.30     ок 
+04 · Neon Halo                   primary     13.06     ок 
+04 · Neon Halo                   secondary   13.55     ок 
+04 · Neon Halo                   accent       8.90     ок 
+04 · Neon Halo                   danger       6.30     ок 
+05 · Gunmetal                    primary      8.64     ок градиент
+05 · Gunmetal                    secondary    9.71     ок градиент
+05 · Gunmetal                    accent      12.72     ок градиент
+05 · Gunmetal                    danger       6.30     ок 
+06 · Ghost Line                  primary     14.87     ок 
+06 · Ghost Line                  secondary    8.73     ок 
+06 · Ghost Line                  accent       8.90     ок 
+06 · Ghost Line                  danger       6.96     ок 
+07 · Capsule Pill                primary      8.90     ок 
+07 · Capsule Pill                secondary    9.66     ок 
+07 · Capsule Pill                accent      17.11     ок 
+07 · Capsule Pill                danger       6.30     ок 
+08 · Glass                       primary     11.03     ок 
+08 · Glass                       secondary   12.46     ок 
+08 · Glass                       accent      14.41     ок 
+08 · Glass                       danger       6.30     ок 
+09 · Soft Neumorph               primary      9.66     ок градиент
+09 · Soft Neumorph               secondary    7.37     ок градиент
+09 · Soft Neumorph               accent       9.48     ок градиент
+09 · Soft Neumorph               danger       6.30     ок 
+10 · Accent Rail                 primary     14.25     ок 
+10 · Accent Rail                 secondary    9.66     ок 
+10 · Accent Rail                 accent       8.90     ок 
+10 · Accent Rail                 danger       6.30     ок 
+11 · Underline Action            primary     14.87     ок 
+11 · Underline Action            secondary    7.27     ок 
+11 · Underline Action            accent       8.90     ок 
+11 · Underline Action            danger       6.30     ок 
+12 · Terminal Mono               primary     12.40     ок 
+12 · Terminal Mono               secondary    7.27     ок 
+12 · Terminal Mono               accent      11.44     ок 
+12 · Terminal Mono               danger       6.30     ок 
+13 · Split Button                primary      8.90     ок 
+13 · Split Button                secondary   15.51     ок 
+13 · Split Button                accent      17.11     ок 
+13 · Split Button                danger       6.30     ок 
+14 · Icon Tile                   primary      8.90     ок 
+14 · Icon Tile                   secondary   10.83     ок 
+14 · Icon Tile                   accent      17.11     ок 
+14 · Icon Tile                   danger       6.30     ок 
+15 · Tinted Quiet                primary     10.72     ок 
+15 · Tinted Quiet                secondary    6.84     ок 
+15 · Tinted Quiet                accent      12.06     ок 
+15 · Tinted Quiet                danger       6.30     ок 
+16 · Action Card CTA             primary      8.90     ок 
+16 · Action Card CTA             secondary   15.51     ок 
+16 · Action Card CTA             accent      12.61     ок градиент
+16 · Action Card CTA             danger       6.30     ок 
+17 · Focus-Ready                 primary      8.90     ок 
+17 · Focus-Ready                 secondary   15.51     ок 
+17 · Focus-Ready                 accent      17.11     ок 
+17 · Focus-Ready                 danger       6.30     ок 
+18 · Solid Plate                 primary      8.90     ок 
+18 · Solid Plate                 secondary   11.36     ок 
+18 · Solid Plate                 accent      17.11     ок 
+18 · Solid Plate                 danger       9.05     ок 

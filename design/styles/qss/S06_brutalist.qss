@@ -1,0 +1,48 @@
+/* ─────────────────────────────────────────────────────────────
+   S06 · Brutalist
+
+   Брутализм: жёсткие плашки, толстые рамки, офсетная тень, сигнальный жёлтый, ничего мягкого.
+
+   Что выражается штатным QSS: Офсетная «тень» — отрисовка (box-shadow в QSS нет).
+   Значения — для тёмной палитры стиля; в проекте их место занимают
+   ключи палитры (см. design/themes/palettes/).
+   ───────────────────────────────────────────────────────────── */
+
+/* primary — главное действие */
+QPushButton#primary {
+    background: #FFE600; color: #000000; border: 2px solid #918304;
+    border-radius: 0px; padding: 8px 18px; font-family: Segoe UI; font-size: 10.5pt; font-weight: 700; }
+QPushButton#primary:hover { background: #FFE812; color: #000000; }
+QPushButton#primary:pressed { background: #D6C100; }
+QPushButton#primary:focus { border: 2px solid #FFE600; }
+QPushButton#primary:disabled { background: #0D0D0D; color: #5B5B5B; }
+
+/* secondary — второстепенные действия */
+QPushButton#secondary {
+    background: #111111; color: #FFFFFF; border: 2px solid #FFFFFF;
+    border-radius: 0px; padding: 8px 18px; font-family: Segoe UI; font-size: 10.5pt; font-weight: 700; }
+QPushButton#secondary:hover { background: #2C2C2C; color: #FFFFFF; }
+QPushButton#secondary:pressed { background: #2C2C2C; }
+QPushButton#secondary:focus { border: 2px solid #FFE600; }
+QPushButton#secondary:disabled { background: #0D0D0D; color: #5B5B5B; }
+
+/* cta — финальное действие */
+QPushButton#accent {
+    background: #FFFFFF; color: #000000; border: 2px solid #9D9D9D;
+    border-radius: 0px; padding: 8px 18px; font-family: Segoe UI; font-size: 10.5pt; font-weight: 700; }
+QPushButton#accent:hover { background: #FFFFFF; color: #000000; }
+QPushButton#accent:pressed { background: #D6D6D6; }
+QPushButton#accent:focus { border: 2px solid #FFE600; }
+QPushButton#accent:disabled { background: #0D0D0D; color: #5B5B5B; }
+
+/* danger — опасное действие */
+QPushButton#danger {
+    background: #111111; color: #FF3B30; border: 2px solid #942822;
+    border-radius: 0px; padding: 8px 18px; font-family: Segoe UI; font-size: 10.5pt; font-weight: 700; }
+QPushButton#danger:hover { background: #351716; color: #FF5349; }
+QPushButton#danger:pressed { background: #541D1A; }
+QPushButton#danger:focus { border: 2px solid #FFE600; }
+QPushButton#danger:disabled { background: #0D0D0D; color: #5B5B5B; }
+
+/* Орнамент стиля в QSS не выражается — рисуется кодом:
+   см. draw_brutal() в design/render_style_mockups.py. */

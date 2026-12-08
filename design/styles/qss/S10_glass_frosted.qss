@@ -1,0 +1,48 @@
+/* ─────────────────────────────────────────────────────────────
+   S10 · Glass Frosted
+
+   Стекло: полупрозрачные слои, светлая волосяная рамка, цветные пятна под панелью, крупные скругления.
+
+   Что выражается штатным QSS: Приближение QSS: rgba-заливка и волосяная рамка. Размытие — эффект Qt.
+   Значения — для тёмной палитры стиля; в проекте их место занимают
+   ключи палитры (см. design/themes/palettes/).
+   ───────────────────────────────────────────────────────────── */
+
+/* primary — главное действие */
+QPushButton#primary {
+    background: #5154DE; color: #FFFFFF; border: 1px solid #31358A;
+    border-radius: 14px; padding: 8px 18px; font-family: Segoe UI; font-size: 10.5pt; font-weight: 600; }
+QPushButton#primary:hover { background: #5D60E0; color: #FFFFFF; }
+QPushButton#primary:pressed { background: #4447BA; }
+QPushButton#primary:focus { border: 2px solid #5154DE; }
+QPushButton#primary:disabled { background: #0D142B; color: #525A71; }
+
+/* secondary — второстепенные действия */
+QPushButton#secondary {
+    background: #242D4A; color: #F8FAFC; border: 1px solid #3B4A78;
+    border-radius: 14px; padding: 8px 18px; font-family: Segoe UI; font-size: 10.5pt; font-weight: 600; }
+QPushButton#secondary:hover { background: #29324E; color: #F8FAFC; }
+QPushButton#secondary:pressed { background: #28314E; }
+QPushButton#secondary:focus { border: 2px solid #5154DE; }
+QPushButton#secondary:disabled { background: #0D142B; color: #525A71; }
+
+/* cta — финальное действие */
+QPushButton#accent {
+    background: #F8FAFC; color: #0F1530; border: 1px solid #999CA6;
+    border-radius: 14px; padding: 8px 18px; font-family: Segoe UI; font-size: 10.5pt; font-weight: 600; }
+QPushButton#accent:hover { background: #F8FAFC; color: #0F1530; }
+QPushButton#accent:pressed { background: #D0D2D4; }
+QPushButton#accent:focus { border: 2px solid #5154DE; }
+QPushButton#accent:disabled { background: #0D142B; color: #525A71; }
+
+/* danger — опасное действие */
+QPushButton#danger {
+    background: #111A34; color: #FDA4AF; border: 1px solid #936678;
+    border-radius: 14px; padding: 8px 18px; font-family: Segoe UI; font-size: 10.5pt; font-weight: 600; }
+QPushButton#danger:hover { background: #342F46; color: #FDAFB9; }
+QPushButton#danger:pressed { background: #534156; }
+QPushButton#danger:focus { border: 2px solid #5154DE; }
+QPushButton#danger:disabled { background: #0D142B; color: #525A71; }
+
+/* Орнамент стиля в QSS не выражается — рисуется кодом:
+   см. draw_glass() в design/render_style_mockups.py. */

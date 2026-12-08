@@ -1,0 +1,43 @@
+/* ─────────────────────────────────────────────────────────────
+   03 · Duotone Gradient
+
+   Вариант кнопок для тёмной темы Logistics Contractor.
+   Вставлять в ui/theme.py → qss(), вместо блока «── Кнопки ──».
+   Значения даны готовыми hex/градиентами для DARK_PRO;
+   для архитектуры проекта каждый цвет лучше вынести в
+   ui/theme_palettes.py отдельным ключом палитры и подставить
+   в шаблон через {ключ} (theme.py собирает QSS f-строкой).
+
+   Идея: Диагональный градиент бирюза → циан на действиях, спокойная сталь на второстепенных. Глубина без теней и свечения.
+   Внимание: Градиент в QSS задаётся стопами вручную; на светлой теме нужны другие стопы, иначе выглядит грязно.
+   ───────────────────────────────────────────────────────────── */
+
+/* primary — главное действие вкладки */
+QPushButton#primary { background: qlineargradient(x1:0, y1:0, x2:1, y2:1, stop:0 #2DD4BF, stop:1 #22D3EE); color: #06231F; border: none; border-radius: 10px; font-size: 10.5pt; font-weight: 600; padding: 8px 18px; }
+QPushButton#primary:hover { background: qlineargradient(x1:0, y1:0, x2:1, y2:1, stop:0 #4FE3D0, stop:1 #38BDF8); }
+QPushButton#primary:pressed { background: qlineargradient(x1:0, y1:0, x2:1, y2:1, stop:0 #14B8A6, stop:1 #0EA5E9); }
+QPushButton#primary:focus { border: 2px solid #7CF2E1; }
+QPushButton#primary:disabled { background: #1B3A44; color: #5A708C; }
+
+/* secondary — второстепенные действия, панель инструментов */
+QPushButton#secondary { background: #111C33; color: #D6E2F2; border: 1px solid #33456A; border-radius: 10px; font-size: 10.5pt; font-weight: 400; padding: 8px 16px; }
+QPushButton#secondary:hover { background: #1D2B4A; border: 1px solid #48608C; }
+QPushButton#secondary:pressed { background: #123043; }
+QPushButton#secondary:focus { border: 1px solid #2DD4BF; }
+QPushButton#secondary:disabled { color: #5A708C; border: 1px solid #1E2A44; }
+
+/* accent — финальное действие («Создать договор») */
+QPushButton#accent { background: qlineargradient(x1:0, y1:0, x2:1, y2:1, stop:0 #5EEAD4, stop:1 #14B8A6); color: #06231F; border: none; border-radius: 10px; font-size: 10.5pt; font-weight: 700; padding: 9px 20px; }
+QPushButton#accent:hover { background: qlineargradient(x1:0, y1:0, x2:1, y2:1, stop:0 #8CF5E5, stop:1 #4FE3D0); }
+QPushButton#accent:pressed { background: qlineargradient(x1:0, y1:0, x2:1, y2:1, stop:0 #2DD4BF, stop:1 #0F766E); }
+QPushButton#accent:focus { border: 2px solid #A7F3E8; }
+QPushButton#accent:disabled { background: #1B3A44; color: #5A708C; }
+
+/* danger — опасное действие («Удалить», «Очистить») */
+QPushButton#danger { background: #111C33; color: #FB7185; border: 1px solid #7A3145; border-radius: 10px; font-size: 10.5pt; font-weight: 400; padding: 8px 16px; }
+QPushButton#danger:hover { background: #2A1622; border: 1px solid #FB7185; }
+QPushButton#danger:pressed { background: #2A1622; }
+QPushButton#danger:focus { border: 1px solid #FB7185; }
+QPushButton#danger:disabled { color: #5A708C; border: 1px solid #1E2A44; }
+
+

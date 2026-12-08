@@ -1,0 +1,43 @@
+/* ─────────────────────────────────────────────────────────────
+   18 · Solid Plate
+
+   Вариант кнопок для тёмной темы Logistics Contractor.
+   Вставлять в ui/theme.py → qss(), вместо блока «── Кнопки ──».
+   Значения даны готовыми hex/градиентами для DARK_PRO;
+   для архитектуры проекта каждый цвет лучше вынести в
+   ui/theme_palettes.py отдельным ключом палитры и подставить
+   в шаблон через {ключ} (theme.py собирает QSS f-строкой).
+
+   Идея: Только заливки, ни одной рамки: иерархия — светлотой плашки (бирюза → поверхность → светлая). Самое спокойное чтение ряда из пяти кнопок.
+   Внимание: Плашки почти не видны на очень тёмной панели, если не подобрать surface чуть светлее фона.
+   ───────────────────────────────────────────────────────────── */
+
+/* primary — главное действие вкладки */
+QPushButton#primary { background: #2DD4BF; color: #06231F; border: none; border-radius: 10px; font-size: 10.5pt; font-weight: 600; padding: 8px 18px; }
+QPushButton#primary:hover { background: #4FE3D0; }
+QPushButton#primary:pressed { background: #14B8A6; }
+QPushButton#primary:focus { border: 2px solid #A7F3E8; }
+QPushButton#primary:disabled { background: #1B3A44; color: #5A708C; }
+
+/* secondary — второстепенные действия, панель инструментов */
+QPushButton#secondary { background: #1B2A47; color: #DCE6F5; border: none; border-radius: 10px; font-size: 10.5pt; padding: 8px 16px; }
+QPushButton#secondary:hover { background: #223555; color: #FFFFFF; }
+QPushButton#secondary:pressed { background: #142038; }
+QPushButton#secondary:focus { border: 2px solid #4A628A; }
+QPushButton#secondary:disabled { background: #141C2B; color: #5A708C; }
+
+/* accent — финальное действие («Создать договор») */
+QPushButton#accent { background: #F1F5FB; color: #0B1220; border: none; border-radius: 10px; font-size: 10.5pt; font-weight: 700; padding: 9px 20px; }
+QPushButton#accent:hover { background: #FFFFFF; }
+QPushButton#accent:pressed { background: #CBD5E1; }
+QPushButton#accent:focus { border: 2px solid #A7F3E8; }
+QPushButton#accent:disabled { background: #2A3348; color: #5A708C; }
+
+/* danger — опасное действие («Удалить», «Очистить») */
+QPushButton#danger { background: #2A1622; color: #FCA5B5; border: none; border-radius: 10px; font-size: 10.5pt; padding: 8px 16px; }
+QPushButton#danger:hover { background: #3A1B2B; color: #FECDD3; }
+QPushButton#danger:pressed { background: #241118; }
+QPushButton#danger:focus { border: 2px solid #FB7185; }
+QPushButton#danger:disabled { background: #1A1218; color: #5A708C; }
+
+

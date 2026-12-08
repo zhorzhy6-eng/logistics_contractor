@@ -1,0 +1,48 @@
+/* ─────────────────────────────────────────────────────────────
+   S08 · Neumorphic Soft
+
+   Неоморфизм: кнопка выдавлена из поверхности, света и тени вместо рамок, мягкие 14px.
+
+   Что выражается штатным QSS: Приближение QSS: градиент + разные цвета граней (border-top/bottom).
+   Значения — для тёмной палитры стиля; в проекте их место занимают
+   ключи палитры (см. design/themes/palettes/).
+   ───────────────────────────────────────────────────────────── */
+
+/* primary — главное действие */
+QPushButton#primary {
+    background: #202428; color: #6EE7B7; border: none;
+    border-radius: 14px; padding: 8px 18px; font-family: Segoe UI; font-size: 10.5pt; font-weight: 600; }
+QPushButton#primary:hover { background: #303337; color: #6EE7B7; }
+QPushButton#primary:pressed { background: #1B1E22; }
+QPushButton#primary:focus { border: 2px solid #6EE7B7; }
+QPushButton#primary:disabled { background: #1D2024; color: #4E545A; }
+
+/* secondary — второстепенные действия */
+QPushButton#secondary {
+    background: #202428; color: #E6E9EC; border: none;
+    border-radius: 14px; padding: 8px 18px; font-family: Segoe UI; font-size: 10.5pt; font-weight: 600; }
+QPushButton#secondary:hover { background: #363B40; color: #E6E9EC; }
+QPushButton#secondary:pressed { background: #34393E; }
+QPushButton#secondary:focus { border: 2px solid #6EE7B7; }
+QPushButton#secondary:disabled { background: #1D2024; color: #4E545A; }
+
+/* cta — финальное действие */
+QPushButton#accent {
+    background: #E6E9EC; color: #14181B; border: none;
+    border-radius: 14px; padding: 8px 18px; font-family: Segoe UI; font-size: 10.5pt; font-weight: 600; }
+QPushButton#accent:hover { background: #E8EBED; color: #14181B; }
+QPushButton#accent:pressed { background: #C1C4C6; }
+QPushButton#accent:focus { border: 2px solid #6EE7B7; }
+QPushButton#accent:disabled { background: #1D2024; color: #4E545A; }
+
+/* danger — опасное действие */
+QPushButton#danger {
+    background: #202428; color: #F08787; border: none;
+    border-radius: 14px; padding: 8px 18px; font-family: Segoe UI; font-size: 10.5pt; font-weight: 600; }
+QPushButton#danger:hover { background: #3F3336; color: #F29595; }
+QPushButton#danger:pressed { background: #5A4043; }
+QPushButton#danger:focus { border: 2px solid #6EE7B7; }
+QPushButton#danger:disabled { background: #1D2024; color: #4E545A; }
+
+/* Орнамент стиля в QSS не выражается — рисуется кодом:
+   см. draw_neumorph() в design/render_style_mockups.py. */

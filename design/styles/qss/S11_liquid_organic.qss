@@ -1,0 +1,48 @@
+/* ─────────────────────────────────────────────────────────────
+   S11 · Liquid Organic
+
+   Органика: разные радиусы у каждого угла, плавные градиенты, никаких прямых углов.
+
+   Что выражается штатным QSS: Разные радиусы углов QSS не умеет — нужна отрисовка QPainterPath.
+   Значения — для тёмной палитры стиля; в проекте их место занимают
+   ключи палитры (см. design/themes/palettes/).
+   ───────────────────────────────────────────────────────────── */
+
+/* primary — главное действие */
+QPushButton#primary {
+    background: #34D399; color: #062018; border: 1px solid #207C5B;
+    border-radius: 22px; padding: 8px 18px; font-family: Segoe UI; font-size: 10.5pt; font-weight: 600; }
+QPushButton#primary:hover { background: #42D6A0; color: #062018; }
+QPushButton#primary:pressed { background: #2CB181; }
+QPushButton#primary:focus { border: 2px solid #34D399; }
+QPushButton#primary:disabled { background: #091513; color: #445E58; }
+
+/* secondary — второстепенные действия */
+QPushButton#secondary {
+    background: #102420; color: #E9FFF8; border: 1px solid #1B4038;
+    border-radius: 22px; padding: 8px 18px; font-family: Segoe UI; font-size: 10.5pt; font-weight: 600; }
+QPushButton#secondary:hover { background: #233632; color: #E9FFF8; }
+QPushButton#secondary:pressed { background: #213631; }
+QPushButton#secondary:focus { border: 2px solid #34D399; }
+QPushButton#secondary:disabled { background: #091513; color: #445E58; }
+
+/* cta — финальное действие */
+QPushButton#accent {
+    background: #A7F3D0; color: #062018; border: 1px solid #679983;
+    border-radius: 22px; padding: 8px 18px; font-family: Segoe UI; font-size: 10.5pt; font-weight: 600; }
+QPushButton#accent:hover { background: #ADF4D3; color: #062018; }
+QPushButton#accent:pressed { background: #8CCCAF; }
+QPushButton#accent:focus { border: 2px solid #34D399; }
+QPushButton#accent:disabled { background: #091513; color: #445E58; }
+
+/* danger — опасное действие */
+QPushButton#danger {
+    background: #0B1A17; color: #FCA5A5; border: 1px solid #906665;
+    border-radius: 22px; padding: 8px 18px; font-family: Segoe UI; font-size: 10.5pt; font-weight: 600; }
+QPushButton#danger:hover { background: #2F2F2C; color: #FCB0B0; }
+QPushButton#danger:pressed { background: #4E413F; }
+QPushButton#danger:focus { border: 2px solid #34D399; }
+QPushButton#danger:disabled { background: #091513; color: #445E58; }
+
+/* Орнамент стиля в QSS не выражается — рисуется кодом:
+   см. draw_liquid() в design/render_style_mockups.py. */

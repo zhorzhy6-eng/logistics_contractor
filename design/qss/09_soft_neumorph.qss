@@ -1,0 +1,43 @@
+/* ─────────────────────────────────────────────────────────────
+   09 · Soft Neumorph
+
+   Вариант кнопок для тёмной темы Logistics Contractor.
+   Вставлять в ui/theme.py → qss(), вместо блока «── Кнопки ──».
+   Значения даны готовыми hex/градиентами для DARK_PRO;
+   для архитектуры проекта каждый цвет лучше вынести в
+   ui/theme_palettes.py отдельным ключом палитры и подставить
+   в шаблон через {ключ} (theme.py собирает QSS f-строкой).
+
+   Идея: Кнопка «выдавлена» из панели: свет сверху-слева, тень снизу-справа, при нажатии грани меняются местами.
+   Внимание: Стиль привязан к цвету панели: смена surface ломает эффект. Без теней Qt это имитация границами.
+   ───────────────────────────────────────────────────────────── */
+
+/* primary — главное действие вкладки */
+QPushButton#primary { background: qlineargradient(x1:0, y1:0, x2:0, y2:1, stop:0 #1C2A46, stop:1 #0F1929); border-radius: 12px; border-top: 1px solid #3E5378; border-left: 1px solid #2C3D59; border-right: 1px solid #0C1626; border-bottom: 1px solid #05090F; font-size: 10.5pt; padding: 8px 18px; color: #5EEAD4; font-weight: 600; }
+QPushButton#primary:hover { background: qlineargradient(x1:0, y1:0, x2:0, y2:1, stop:0 #25355A, stop:1 #16213C); border-top: 1px solid #546E9E; border-left: 1px solid #3A4E72; border-right: 1px solid #101A2D; border-bottom: 1px solid #070C16; color: #7CF2E1; }
+QPushButton#primary:pressed { background: qlineargradient(x1:0, y1:0, x2:0, y2:1, stop:0 #0B1424, stop:1 #131E33); border-top: 1px solid #05090F; border-left: 1px solid #0C1626; border-right: 1px solid #3E5378; border-bottom: 1px solid #4A5E86; color: #7CF2E1; }
+QPushButton#primary:focus { border-top: 1px solid #7CF2E1; border-bottom: 1px solid #7CF2E1; }
+QPushButton#primary:disabled { background: qlineargradient(x1:0, y1:0, x2:0, y2:1, stop:0 #141F31, stop:1 #0E182B); color: #5A708C; }
+
+/* secondary — второстепенные действия, панель инструментов */
+QPushButton#secondary { background: qlineargradient(x1:0, y1:0, x2:0, y2:1, stop:0 #1C2A46, stop:1 #0F1929); border-radius: 12px; border-top: 1px solid #3E5378; border-left: 1px solid #2C3D59; border-right: 1px solid #0C1626; border-bottom: 1px solid #05090F; font-size: 10.5pt; padding: 8px 18px; color: #A8BCD6; }
+QPushButton#secondary:hover { background: qlineargradient(x1:0, y1:0, x2:0, y2:1, stop:0 #25355A, stop:1 #16213C); border-top: 1px solid #546E9E; border-left: 1px solid #3A4E72; border-right: 1px solid #101A2D; border-bottom: 1px solid #070C16; color: #E2E8F0; }
+QPushButton#secondary:pressed { background: qlineargradient(x1:0, y1:0, x2:0, y2:1, stop:0 #0B1424, stop:1 #131E33); border-top: 1px solid #05090F; border-left: 1px solid #0C1626; border-right: 1px solid #3E5378; border-bottom: 1px solid #4A5E86; color: #E2E8F0; }
+QPushButton#secondary:focus { border-top: 1px solid #4A628A; border-bottom: 1px solid #4A628A; }
+QPushButton#secondary:disabled { background: qlineargradient(x1:0, y1:0, x2:0, y2:1, stop:0 #141F31, stop:1 #0E182B); color: #5A708C; }
+
+/* accent — финальное действие («Создать договор») */
+QPushButton#accent { background: qlineargradient(x1:0, y1:0, x2:0, y2:1, stop:0 #1C2A46, stop:1 #0F1929); border-radius: 12px; border-top: 1px solid #3E5378; border-left: 1px solid #2C3D59; border-right: 1px solid #0C1626; border-bottom: 1px solid #05090F; font-size: 10.5pt; padding: 9px 20px; color: #A3E635; font-weight: 700; }
+QPushButton#accent:hover { background: qlineargradient(x1:0, y1:0, x2:0, y2:1, stop:0 #25355A, stop:1 #16213C); border-top: 1px solid #546E9E; border-left: 1px solid #3A4E72; border-right: 1px solid #101A2D; border-bottom: 1px solid #070C16; color: #BEF264; }
+QPushButton#accent:pressed { background: qlineargradient(x1:0, y1:0, x2:0, y2:1, stop:0 #0B1424, stop:1 #131E33); border-top: 1px solid #05090F; border-left: 1px solid #0C1626; border-right: 1px solid #3E5378; border-bottom: 1px solid #4A5E86; color: #BEF264; }
+QPushButton#accent:focus { border-top: 1px solid #A3E635; border-bottom: 1px solid #A3E635; }
+QPushButton#accent:disabled { background: qlineargradient(x1:0, y1:0, x2:0, y2:1, stop:0 #141F31, stop:1 #0E182B); color: #5A708C; }
+
+/* danger — опасное действие («Удалить», «Очистить») */
+QPushButton#danger { background: #111C33; color: #FB7185; border: 1px solid #7A3145; border-radius: 10px; font-size: 10.5pt; font-weight: 400; padding: 8px 16px; }
+QPushButton#danger:hover { background: #2A1622; border: 1px solid #FB7185; }
+QPushButton#danger:pressed { background: #2A1622; }
+QPushButton#danger:focus { border: 1px solid #FB7185; }
+QPushButton#danger:disabled { color: #5A708C; border: 1px solid #1E2A44; }
+
+
