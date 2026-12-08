@@ -137,6 +137,32 @@ _SPEC_FIELDS = {
 }
 
 
+#: Префикс «Погрузка 2 — » приходит из импорта заявок и дублирует заголовок.
+_POINT_PREFIX = re.compile(r"^\s*(погрузка|выгрузка)\s*\d+\s*[—-]\s*", re.IGNORECASE)
+
+
+def _clean_point_address(address: Any) -> str:
+    """Адрес точки без служебного префикса «Погрузка N — »."""
+    value = str(address or "").strip()
+    if not value:
+        return "—"
+    return _POINT_PREFIX.sub("", value).strip() or value
+
+
+def _short_city(point: Dict[str, Any]) -> str:
+    """Короткая подпись точки: город (или начало адреса) для списка."""
+    address = _clean_point_address(point.get("address") if point else "")
+    if address == "—":
+        return "адрес не указан"
+    match = re.search(
+        r"(?:^|,\s*)(?:г\.|город)\s+([^,]+)", address, re.IGNORECASE,
+    )
+    if match:
+        return match.group(1).strip()[:30]
+    parts = [part.strip() for part in address.split(",") if part.strip()]
+    return parts[-1][:30] if parts else address[:30]
+
+
 def long_path(path: str) -> str:
     """
     Путь для Windows длиннее 260 символов.
@@ -955,7 +981,7 @@ class EtrnDialog(QDialog):
         """Смена места погрузки: адрес, дата, время и терминал — из точки."""
         loading = self._loading_point()
         record = self._point_record(loading, "loading")
-        self.loading_address_label.setText(str(loading.get("address", "—")))
+        self.loading_address_label.setText(_clean_point_address(loading.get("address")))
         if loading.get("date"):
             self.loading_date.setText(str(loading.get("date")))
         if record.get("timezone"):
@@ -1534,6 +1560,11 @@ class EtrnDialog(QDialog):
             index = 1                      # единственное место — по умолчанию
         combo.setCurrentIndex(index if index >= 0 else 0)
         combo.currentIndexChanged.connect(self._on_cargo_loading_changed)
+        # Полный адрес — в подсказке: в ячейке он обрезан по ширине.
+        combo.setToolTip("\n".join(
+            _clean_point_address(point.get("address"))
+            for point in points
+        ) or "Места погрузки не заданы")
         self.cargo_table.setCellWidget(row, CARGO_FIELD_COLUMNS["loading"], combo)
 
     def _on_cargo_loading_changed(self, _index: int) -> None:
@@ -1592,6 +1623,11 @@ class EtrnDialog(QDialog):
         index = combo.findData(current)
         combo.setCurrentIndex(index if index >= 0 else 0)
         combo.currentIndexChanged.connect(self._on_cargo_unloading_changed)
+        # Полный адрес салона — в подсказке к списку.
+        points = self._all_unloadings()
+        combo.setToolTip("\n".join(
+            _clean_point_address(point.get("address")) for point in points
+        ) or "Места выгрузки не заданы")
         self.cargo_table.setCellWidget(row, CARGO_FIELD_COLUMNS["unloading"], combo)
 
     def _refresh_cargo_unloading_combos(self) -> None:
@@ -1683,19 +1719,31 @@ class EtrnDialog(QDialog):
 
     def _build_loading_block(self) -> None:
         form = self._group("Погрузка")
+        # В списке — только номер и город: длинный адрес в выпадающем списке
+        # обрезается и читается плохо (жалоба 08.12.2026). Полный адрес
+        # показывается отдельной строкой под списком.
         self.loading_combo = QComboBox()
-        self._fill_points_combo(self.loading_combo, self.contract.loadings, "Погрузка")
+        for number, point in enumerate(self.contract.loadings or [], start=1):
+            self.loading_combo.addItem(
+                f"Место погрузки {number} — {_short_city(point)}", number,
+            )
+        if self.loading_combo.count() == 0:
+            self.loading_combo.addItem("—", 0)
         self.loading_combo.currentIndexChanged.connect(self._on_loading_point_changed)
         # Выбор нужен только когда мест погрузки несколько; в Т1 блок
-        # `СвПогруз` один, поэтому выбирается основное место.
+        # `СвПогруз` один, поэтому выбирается место текущей накладной.
         self.loading_combo.setVisible(len(self.contract.loadings or []) > 1)
         form.addRow("Место погрузки:", self.loading_combo)
 
         loading = self._loading_point()
         record = self._point_record(loading, "loading")
 
-        self.loading_address_label = QLabel(str(loading.get("address", "—")))
+        self.loading_address_label = QLabel(_clean_point_address(loading.get("address")))
         self.loading_address_label.setWordWrap(True)
+        self.loading_address_label.setTextInteractionFlags(Qt.TextSelectableByMouse)
+        self.loading_address_label.setStyleSheet(
+            "padding: 6px; background: rgba(255,255,255,0.04); border-radius: 4px;"
+        )
         form.addRow("Адрес погрузки:", self.loading_address_label)
 
         # Дата подачи: строка точки → плановая дата из «Договора» → дата

@@ -2322,3 +2322,51 @@ def test_generate_all_by_pairs(monkeypatch, qt_app, tmp_path, quiet):
         assert total == 4, "машина попала в две накладные или потерялась"
     finally:
         window.deleteLater()
+
+
+# ─────────────────────────────────────────────────────────────
+# Наглядное отображение мест погрузки
+# ─────────────────────────────────────────────────────────────
+
+def test_loading_address_without_prefix(monkeypatch, qt_app, tmp_path):
+    """
+    «Погрузка 2 — 197730, ...» → «197730, ...» в метке адреса.
+
+    Префикс приходит из импорта заявок и дублировал заголовок поля
+    (жалоба 08.12.2026).
+    """
+    from ui.etrn_dialog import _clean_point_address
+
+    assert _clean_point_address(
+        "Погрузка 2 — 197730, Город Санкт-Петербург, п Белоостров"
+    ) == "197730, Город Санкт-Петербург, п Белоостров"
+    assert _clean_point_address("Выгрузка 3 - Уфа, ул Ленина") == "Уфа, ул Ленина"
+    assert _clean_point_address("") == "—"
+    assert _clean_point_address("Москва, склад") == "Москва, склад"
+
+
+def test_loading_city_label_is_short(monkeypatch, qt_app, tmp_path):
+    """В выпадающем списке — короткая подпись с городом, а не весь адрес."""
+    from ui.etrn_dialog import _short_city
+
+    assert _short_city({"address": "197730, Город Санкт-Петербург, п Белоостров"}) == (
+        "Санкт-Петербург"
+    )
+    assert _short_city({"address": ""}) == "адрес не указан"
+
+
+def test_loading_block_shows_full_address(monkeypatch, qt_app, tmp_path):
+    """Полный адрес выбранного места погрузки виден целиком."""
+    contract = make_contract()
+    long_address = ("Погрузка 1 — 197730, Город Санкт-Петербург, внутригородская "
+                    "территория, поселок Белоостров, шоссе Новое, дом 15")
+    contract.loadings = [{"address": long_address, "date": "08.12.2026"}]
+
+    window = _make_window(monkeypatch, qt_app, tmp_path, contract=contract)
+    try:
+        label = window.loading_address_label.text()
+        assert label.startswith("197730")
+        assert "Погрузка 1" not in label
+        assert "Новое" in label
+    finally:
+        window.deleteLater()
