@@ -14,6 +14,7 @@ import json
 
 from services.table_import.columns import ROLE_LOADING, ROLE_VIN
 from services.table_import.layout_store import (
+    LAYOUT_VERSION,
     MAX_LAYOUTS,
     STORAGE_VERSION,
     find_layout,
@@ -118,3 +119,25 @@ def test_saved_file_has_no_personal_data(work_file):
     assert "Иванов" not in text
     payload = json.loads(text)
     assert payload["version"] == STORAGE_VERSION
+
+
+def test_layout_remembers_rules_version(work_file):
+    """Новая раскладка помечается версией правил: старые можно отличить."""
+    path = work_file("layouts.json")
+    remember_layout("DVTT", 4, {ROLE_VIN: 1}, path=path)
+
+    saved = load_layouts(path)["DVTT"]
+    assert saved["version"] == LAYOUT_VERSION
+    assert saved["roles"][ROLE_VIN] == 1
+
+
+def test_old_layout_without_version_is_marked_zero(work_file):
+    """Записи до исправления (без «version») читаются как версия 0."""
+    path = work_file("layouts.json")
+    path.write_text(json.dumps({
+        "version": STORAGE_VERSION,
+        "layouts": {"DVTT": {"roles": {"vin": 1}, "width": 4,
+                             "title": "", "saved_at": ""}},
+    }), encoding="utf-8")
+
+    assert load_layouts(path)["DVTT"]["version"] == 0

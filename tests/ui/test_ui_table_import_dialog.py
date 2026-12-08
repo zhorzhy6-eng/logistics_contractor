@@ -11,6 +11,7 @@
 
 from __future__ import annotations
 
+import json
 import os
 from pathlib import Path
 
@@ -19,8 +20,19 @@ os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 import pytest
 from PyQt5.QtWidgets import QMessageBox
 
-from services.table_import.columns import ROLE_LOADING, ROLE_UNLOADING, ROLE_VIN
-from services.table_import.layout_store import find_layout, load_layouts
+from services.table_import.columns import (
+    ROLE_LOADING,
+    ROLE_UNLOADING,
+    ROLE_VIN,
+    layout_signature,
+    profile_columns,
+)
+from services.table_import.layout_store import (
+    LAYOUT_VERSION,
+    find_layout,
+    load_layouts,
+    remember_layout,
+)
 from services.table_import.reader import read_xlsx
 from ui.table_import_dialog import COL_VIN, COL_WARN, TableImportDialog
 
@@ -435,3 +447,115 @@ def test_unchecked_salon_box_keeps_address_book_untouched(qt_app, address_book,
     assert _new_salon_rows(address_book) == []
     assert any("В базу ничего не записано" in str(item[2])
                for item in quiet_messages)
+
+
+# ── Устаревшая сохранённая раскладка ───────────────────────────────────────
+
+def _make_stale_layout(path: Path, storage: Path) -> tuple:
+    """
+    Файл + «старая» сохранённая раскладка без версии и с ошибочными ролями.
+
+    Как в рабочей базе до ETRN-49: погрузкой сохранено юрлицо (колонка 6),
+    выгрузкой — адрес. Подпись файла при этом та же, поэтому раньше такая
+    раскладка применялась снова и ошибка повторялась.
+    """
+    sheet = read_xlsx(path)
+    signature = layout_signature(profile_columns(sheet))
+    remember_layout(
+        signature, sheet.width,
+        {ROLE_VIN: 1, ROLE_LOADING: 5, ROLE_UNLOADING: 6},
+        path=storage,
+    )
+    data = json.loads(storage.read_text(encoding="utf-8"))
+    for value in data["layouts"].values():
+        value.pop("version", None)
+    storage.write_text(json.dumps(data, ensure_ascii=False), encoding="utf-8")
+    return sheet, signature
+
+
+def test_stale_saved_layout_is_recomputed(qt_app, address_book, work_file):
+    path = make_file(work_file("table.xlsx"))
+    storage = work_file("layouts.json")
+    sheet, _signature = _make_stale_layout(path, storage)
+
+    dialog = dialog_for(qt_app, storage=storage)
+    assert dialog.load_file(path) is True
+
+    assert "устарела" in dialog.file_label.text()
+    assert dialog._map_combos[4].currentData() == ROLE_LOADING
+    assert dialog._map_combos[6].currentData() == ROLE_UNLOADING
+    dialog.deleteLater()
+
+
+def test_recomputed_layout_is_saved_with_rules_version(
+    qt_app, address_book, work_file, quiet_messages, monkeypatch
+):
+    from services.table_import import salons as salons_module
+
+    monkeypatch.setattr(salons_module, "_default_client", lambda: None)
+    path = make_file(work_file("table.xlsx"))
+    storage = work_file("layouts.json")
+    _sheet, signature = _make_stale_layout(path, storage)
+
+    dialog = dialog_for(qt_app, storage=storage)
+    dialog.load_file(path)
+    dialog._on_transfer()
+
+    saved = load_layouts(storage)[signature]
+    assert saved["version"] == LAYOUT_VERSION, "пересчитанная раскладка помечена"
+
+
+# ── Подсказка раскладки через ИИ ───────────────────────────────────────────
+
+def _make_three_address_file(path: Path) -> Path:
+    """Спорная раскладка: три адресные колонки (для правил это много)."""
+    from openpyxl import Workbook
+
+    third = "197730, Город Санкт-Петербург, п Белоостров, ш Новое, Дом 49"
+    workbook = Workbook()
+    sheet = workbook.active
+    for vin in (VIN_1, VIN_2):
+        sheet.append(["07.12.2026", vin, "S9", "SX Premium",
+                      CHEKHOV_ADDRESS, KAZAN_ADDRESS, third])
+    workbook.save(str(path))
+    workbook.close()
+    return path
+
+
+def test_ambiguous_layout_asks_ai_and_shows_hint(qt_app, address_book, work_file,
+                                                 monkeypatch):
+    from services.table_import.layout_ai import AiLayout
+    from ui import table_import_dialog as dialog_module
+
+    called: list = []
+
+    def fake_suggest(sheet, client=None, limit=4):
+        called.append(sheet.width)
+        return AiLayout(roles={ROLE_LOADING: 4, ROLE_UNLOADING: 5},
+                        note="раскладка подсказана ИИ — проверьте колонки")
+
+    monkeypatch.setattr(dialog_module, "suggest_roles", fake_suggest)
+    dialog = dialog_for(qt_app, storage=work_file("layouts.json"))
+    dialog.load_file(_make_three_address_file(work_file("amb.xlsx")))
+
+    assert called, "спорная раскладка ушла в ИИ"
+    assert "подсказана ИИ" in dialog.file_label.text()
+    assert dialog._map_combos[4].currentData() == ROLE_LOADING
+    dialog.deleteLater()
+
+
+def test_clear_layout_does_not_ask_ai(qt_app, address_book, work_file,
+                                      monkeypatch):
+    from ui import table_import_dialog as dialog_module
+
+    called: list = []
+    monkeypatch.setattr(
+        dialog_module, "suggest_roles",
+        lambda sheet, client=None, limit=4: called.append(True),
+    )
+    dialog = dialog_for(qt_app, storage=work_file("layouts.json"))
+    dialog.load_file(make_file(work_file("table.xlsx")))
+
+    assert called == [], "понятную раскладку ИИ не спрашиваем"
+    assert "подсказана ИИ" not in dialog.file_label.text()
+    dialog.deleteLater()

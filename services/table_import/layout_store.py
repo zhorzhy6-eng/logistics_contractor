@@ -41,6 +41,13 @@ logger = logging.getLogger("services.table_import.layout_store")
 STORAGE_NAME = "table_import_layouts.json"
 #: Версия формата: по ней можно будет миграцию сделать, а не догадываться.
 STORAGE_VERSION = 1
+
+#: Версия ПРАВИЛ разбора, которыми была получена сохранённая раскладка.
+#: Раскладки без версии (или старее этой) проверяются на противоречие
+#: содержимому и при противоречии пересчитываются: до ETRN-49 импорт умел
+#: сохранить ошибочные роли (погрузкой становился код салона JMR-Axxx), и
+#: «выученная» раскладка применяла ошибку к каждому следующему файлу.
+LAYOUT_VERSION = 2
 #: Сколько раскладок храним. Заказчиков десятки, не тысячи; лимит защищает
 #: файл от бесконечного роста при случайных нажатиях «запомнить».
 MAX_LAYOUTS = 60
@@ -103,6 +110,7 @@ def load_layouts(path: Optional[Path] = None) -> Dict[str, Dict[str, Any]]:
             "width": width,
             "title": str(value.get("title") or ""),
             "saved_at": str(value.get("saved_at") or ""),
+            "version": int(value.get("version") or 0),
         }
     return layouts
 
@@ -142,6 +150,7 @@ def remember_layout(signature: str, width: int, roles: Mapping[str, int],
         "width": int(width),
         "title": str(title or ""),
         "saved_at": datetime.now().isoformat(timespec="seconds"),
+        "version": LAYOUT_VERSION,
     }
     if len(layouts) > MAX_LAYOUTS:
         # Старые по дате сохранения — вон; текущая запись остаётся.
@@ -192,6 +201,7 @@ def forget_layout(signature: str, path: Optional[Path] = None) -> bool:
 
 
 __all__ = [
+    "LAYOUT_VERSION",
     "MAX_LAYOUTS",
     "STORAGE_NAME",
     "STORAGE_VERSION",

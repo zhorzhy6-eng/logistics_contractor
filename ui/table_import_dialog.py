@@ -66,9 +66,22 @@ from services.table_import import (
     read_xlsx,
     roles_are_valid,
 )
-from services.table_import.columns import ROLE_LOADING, ROLE_UNLOADING
+from services.table_import.columns import (
+    ROLE_LOADING,
+    ROLE_UNLOADING,
+    saved_layout_is_stale,
+)
 from services.table_import.directory import load_directory
-from services.table_import.layout_store import find_layout, remember_layout
+from services.table_import.layout_ai import (
+    layout_ambiguity,
+    merge_roles,
+    suggest_roles,
+)
+from services.table_import.layout_store import (
+    LAYOUT_VERSION,
+    find_layout,
+    remember_layout,
+)
 from services.table_import.plan import ImportPlan
 from ui import theme
 from ui.table_import_apply import (
@@ -337,18 +350,36 @@ class TableImportDialog(QDialog):
         self._signature = layout_signature(self._profiles)
 
         saved = find_layout(self._signature, sheet.width, self._storage_path)
-        if saved is not None and roles_are_valid(
-            dict(saved.get("roles") or {}), sheet.width
+        saved_roles = dict(saved.get("roles") or {}) if saved else {}
+        saved_is_old = bool(saved_roles) and (
+            int((saved or {}).get("version") or 0) < LAYOUT_VERSION
+        )
+        stale = bool(saved_is_old and saved_layout_is_stale(
+            saved_roles, self._profiles
+        ))
+        if saved is not None and not stale and roles_are_valid(
+            saved_roles, sheet.width
         ):
             self._layout_known = True
             self._layout_title = str(saved.get("title") or "")
-            roles = dict(saved.get("roles") or {})
+            roles = saved_roles
+            self._ai_note = ""
+            self._stale_note = ""
         else:
             self._layout_known = False
             self._layout_title = ""
+            self._stale_note = (
+                "сохранённая раскладка устарела — колонки пересчитаны"
+                if stale else ""
+            )
             roles = detect_roles(self._profiles)
+            roles = self._apply_ai_layout(sheet, roles)
 
-        self.file_label.setText(f"Файл: {sheet.source}")
+        label = f"Файл: {sheet.source}"
+        for note in (self._ai_note, self._stale_note):
+            if note:
+                label = f"{label} · {note}"
+        self.file_label.setText(label)
         self._fill_columns_map(roles)
         self.remember_check.setChecked(not self._layout_known)
         self._rebuild_plan()
@@ -363,6 +394,28 @@ class TableImportDialog(QDialog):
     # ─────────────────────────────────────────────────────────
     # Карта колонок
     # ─────────────────────────────────────────────────────────
+
+    def _apply_ai_layout(self, sheet: Any,
+                         roles: Dict[str, int]) -> Dict[str, int]:
+        """
+        Спорная раскладка: спрашиваем GigaChat, правила остаются базой.
+
+        Вызывается ТОЛЬКО когда правил не хватает (`layout_ambiguity`) и
+        только для файла без сохранённой раскладки. Ответ проверяется
+        (`layout_ai.parse_roles`): не прошёл — остаются правила, оператор
+        ничего не замечает, кроме обычного предпросмотра.
+        """
+        reason = layout_ambiguity(self._profiles)
+        if not reason:
+            self._ai_note = ""
+            return roles
+        hint = suggest_roles(sheet)
+        if hint is None:
+            self._ai_note = ""
+            return roles
+        logger.info("Импорт таблицы: раскладка подсказана ИИ (%s)", reason)
+        self._ai_note = hint.note
+        return merge_roles(roles, hint.roles)
 
     def _fill_columns_map(self, roles: Dict[str, int]) -> None:
         """

@@ -31,7 +31,7 @@ from __future__ import annotations
 
 import re
 from dataclasses import dataclass, field
-from typing import Dict, Iterable, List, Mapping, Sequence, Tuple
+from typing import Dict, Iterable, List, Mapping, Optional, Sequence, Tuple
 
 from core.validation.checksums import inn_checksum_ok
 from services.table_import.reader import Sheet
@@ -570,6 +570,61 @@ def detect_roles(profiles: Sequence[ColumnProfile]) -> Dict[str, int]:
     return roles
 
 
+def saved_layout_is_stale(roles: Mapping[str, int],
+                          profiles: Sequence[ColumnProfile]) -> bool:
+    """
+    Сохранённая раскладка противоречит содержимому файла.
+
+    До ETRN-49 импорт мог сохранить ошибочные роли: погрузкой становился код
+    салона (`JMR-Axxx`) или обычный код, а адрес погрузки уезжал в выгрузку.
+    Подпись файла (типы колонок) при этом не менялась — поэтому «выученная»
+    раскладка применяла ту же ошибку к каждому следующему файлу.
+
+    Очевидные противоречия (только они — остальное уважаем как правку
+    оператора):
+      * погрузкой назначен код салона — салон не бывает началом маршрута;
+      * выгрузкой назначен код нашего склада;
+      * роль места назначена колонке без адреса, склада и салона, хотя в
+        файле адреса есть (значит, это случайный код вроде VR-139).
+    """
+    def column(role: str) -> Optional[ColumnProfile]:
+        index = roles.get(role, -1)
+        if not isinstance(index, int) or not 0 <= index < len(profiles):
+            return None
+        return profiles[index]
+
+    has_addresses = any(
+        column.filled and column.score("address") >= ROLE_THRESHOLD
+        for column in profiles
+    )
+
+    def weak(column: Optional[ColumnProfile]) -> bool:
+        if column is None:
+            return False
+        return not (
+            column.score("address") >= ROLE_THRESHOLD
+            or column.score("warehouse") >= ROLE_THRESHOLD
+            or column.score("salon") >= ROLE_THRESHOLD
+        )
+
+    loading = column(ROLE_LOADING)
+    if loading is not None:
+        if (loading.score("salon") >= ROLE_THRESHOLD
+                and loading.score("warehouse") < ROLE_THRESHOLD):
+            return True
+        if has_addresses and weak(loading):
+            return True
+
+    unloading = column(ROLE_UNLOADING)
+    if unloading is not None:
+        if (unloading.score("warehouse") >= ROLE_THRESHOLD
+                and unloading.score("address") < ROLE_THRESHOLD):
+            return True
+        if has_addresses and weak(unloading):
+            return True
+    return False
+
+
 def roles_are_valid(roles: Mapping[str, int], width: int) -> bool:
     """
     Роли пригодны для таблицы такой ширины.
@@ -642,4 +697,5 @@ __all__ = [
     "profile_column",
     "profile_columns",
     "roles_are_valid",
+    "saved_layout_is_stale",
 ]

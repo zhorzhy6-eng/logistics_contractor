@@ -43,6 +43,7 @@ from services.table_import.columns import (
     profile_column,
     profile_columns,
     roles_are_valid,
+    saved_layout_is_stale,
 )
 from services.table_import.reader import Sheet
 
@@ -445,3 +446,43 @@ def test_describe_roles_counts_columns_from_one():
     text = describe_roles({ROLE_VIN: 1, ROLE_LOADING: 4})
     assert "VIN-код=2" in text
     assert "Место погрузки=5" in text
+
+
+# ── Устаревшая сохранённая раскладка ───────────────────────────────────────
+
+def test_old_saved_layout_with_salon_code_as_loading_is_stale():
+    """
+    Старая раскладка (до ETRN-49) сделала погрузкой код салона.
+
+    Подпись файла не изменилась, поэтому без проверки такая раскладка
+    применялась бы к каждому следующему файлу заказчика.
+    """
+    profiles = profile_columns(turba_layout())
+    saved = {ROLE_VIN: 3, ROLE_LOADING: 4, ROLE_UNLOADING: 5}
+    assert saved_layout_is_stale(saved, profiles)
+
+
+def test_old_saved_layout_with_org_as_loading_is_stale():
+    profiles = profile_columns(real_layout())
+    saved = {ROLE_VIN: 1, ROLE_LOADING: 5, ROLE_UNLOADING: 6}
+    assert saved_layout_is_stale(saved, profiles)
+
+
+def test_saved_layout_with_addresses_is_not_stale():
+    """Оператор мог поправить раскладку руками — это уважаем."""
+    profiles = profile_columns(real_layout())
+    saved = {ROLE_VIN: 1, ROLE_LOADING: 4, ROLE_UNLOADING: 6}
+    assert not saved_layout_is_stale(saved, profiles)
+
+
+def test_saved_layout_with_warehouse_code_is_not_stale():
+    """Код нашего склада — законная погрузка."""
+    profiles = profile_columns(real_layout())
+    saved = {ROLE_VIN: 1, ROLE_LOADING: 4}
+    assert not saved_layout_is_stale(saved, profiles)
+
+
+def test_saved_layout_without_place_roles_is_not_stale():
+    """Если мест в раскладке нет вовсе, проверять нечего."""
+    profiles = profile_columns(real_layout())
+    assert not saved_layout_is_stale({ROLE_VIN: 1}, profiles)
