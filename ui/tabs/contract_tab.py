@@ -935,13 +935,18 @@ class ContractTab(TabMixin, QWidget):
         """
         Delete в таблице точек удаляет выбранную строку.
 
-        Кнопка удаления на панели осталась, но привычное действие — клавиша:
-        раньше оператор жал кнопку и получал предупреждение, если строка не
-        выбрана.
+        Кнопка удаления на панели осталась, но привычное действие — клавиша.
+        Ограничения, чтобы не удалить лишнее:
+          * только Delete (НЕ Backspace: им чистят текст в ячейке);
+          * только когда таблица не в режиме редактирования ячейки —
+            иначе клавиша должна работать по тексту, а не по строке;
+          * только при выбранной строке (иначе — то же предупреждение,
+            что и у кнопки).
         """
-        if event.type() == QEvent.KeyPress and event.key() in (
-            Qt.Key_Delete, Qt.Key_Backspace
-        ):
+        if event.type() == QEvent.KeyPress and event.key() == Qt.Key_Delete:
+            editing = getattr(QAbstractItemView, "EditingState", None)
+            if editing is not None and obj.state() == editing:
+                return super().eventFilter(obj, event)
             if obj is self.loadings_table:
                 self._on_remove_loading()
                 return True
