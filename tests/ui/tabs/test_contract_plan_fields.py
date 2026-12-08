@@ -81,10 +81,14 @@ def test_recognition_area_and_removal_buttons_are_visible():
 
     assert tab.recognition_panel.text_edit.minimumHeight() >= 160
     assert tab.btn_add_loading.objectName() == "secondary"
-    assert tab.btn_remove_loading.objectName() == "danger"
+    # Удаление строки — иконка корзины (08.12.2026): редкое действие больше
+    # не занимает треть ширины панели рядом с частыми кнопками.
+    assert tab.btn_remove_loading.objectName() == "ghost"
+    assert not tab.btn_remove_loading.text()
+    assert "Delete" in tab.btn_remove_loading.toolTip()
     assert tab.btn_add_unloading.objectName() == "secondary"
-    assert tab.btn_remove_unloading.objectName() == "danger"
-    assert tab.btn_remove_loading.minimumHeight() == tab.btn_add_loading.minimumHeight()
+    assert tab.btn_remove_unloading.objectName() == "ghost"
+    assert "Delete" in tab.btn_remove_unloading.toolTip()
     assert app is not None
 
 

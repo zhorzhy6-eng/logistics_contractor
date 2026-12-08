@@ -3,7 +3,7 @@
 """
 Тесты панели действий на вкладках (ЭТАП 2B).
 
-У каждой вкладки внизу есть «Создать договор» и «Очистить форму»; клики
+У каждой вкладки внизу есть «Создать договор» и «Очистить вкладку»; клики
 уходят в окно сигналами create_contract_requested / clear_requested.
 Сами сигналы объявлены в вкладках, а не в TabMixin (он не QObject).
 Qt — в offscreen-режиме.
@@ -61,7 +61,7 @@ def test_tab_has_both_action_buttons(tab):
     assert isinstance(tab.btn_create_contract, QPushButton)
     assert tab.btn_create_contract.text() == "Создать договор"
     assert isinstance(tab.btn_clear_form, QPushButton)
-    assert tab.btn_clear_form.text() == "Очистить форму"
+    assert tab.btn_clear_form.text() == "Очистить вкладку"
 
 
 def test_action_buttons_have_theme_roles(tab):
@@ -173,7 +173,7 @@ def window(qt_app, monkeypatch):
 
 
 def test_window_has_no_clear_button_in_header(window):
-    """«Очистить форму» из шапки убрана: она есть только на вкладках."""
+    """«Очистить вкладку» из шапки убрана: она есть только на вкладках."""
     assert not hasattr(window, "btn_clear")
 
 
@@ -226,7 +226,7 @@ def test_clear_tab_clears_only_that_tab(window):
 
 
 def test_clear_button_on_tab_clears_only_that_tab(window):
-    """Кнопка «Очистить форму» на вкладке действует только на свою вкладку."""
+    """Кнопка «Очистить вкладку» на вкладке действует только на свою вкладку."""
     window.driver_tab.full_name.setText("Иванов Иван Иванович")
     window.contract_tab.route.setText("Москва → Санкт-Петербург")
 

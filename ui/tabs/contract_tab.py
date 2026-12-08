@@ -31,13 +31,16 @@ from PyQt5.QtWidgets import (
     QMessageBox, QTableWidget, QTableWidgetItem,
     QAbstractItemView,
 )
-from PyQt5.QtCore import QDate, QTime, QTimer, Qt, pyqtSignal
+from PyQt5.QtCore import QDate, QEvent, QSize, QTime, QTimer, Qt, pyqtSignal
 
+from core.dates import parse_date
+from core.utils.route_text import route_from_points
 from core.vat import (
     DEFAULT_ENTITY_TYPE, DEFAULT_VAT_RATE, ENTITY_TYPES, VAT_RATES,
     compute_carrier_type, compute_vat, normalize_entity_type,
     normalize_vat_rate, split_carrier_type, total_from_base, vat_rate_number,
 )
+from ui.icons import action_icon
 from ui.tabs.base_tab import TabMixin
 from ui.widgets import RecognitionPanel
 from ui.widgets.table_helpers import (
@@ -59,8 +62,21 @@ COL_ADDRESS = 1
 COL_DATE = 2
 COL_TIME = 3
 
-#: Заголовки колонок таблиц точек маршрута.
+#: Заголовки колонок таблиц точек маршрута. Формат прямо в заголовке: дата и
+#: время вводятся текстом, и раньше оператор узнавал формат только из ошибки
+#: «Дата выгрузки раньше даты погрузки» (08.12.2026).
 POINT_HEADERS = ("Наименование", "Адрес *", "Дата", "Время")
+
+#: Подпись раздела точек: формат даты и времени пишется прямо в заголовке
+#: раздела. В шапке колонки он не помещается (Qt обрезает текст заголовка),
+#: а подсказка под таблицей исчезает, как только появилась первая точка.
+POINTS_FORMAT_HINT = "дата — ДД.ММ.ГГГГ, время — ЧЧ:ММ или 08:00-20:00"
+
+#: Подсказка под пустой таблицей: что делать с точкой.
+POINTS_HINT = (
+    "Введите адрес в строке или выберите готовую точку кнопкой "
+    "«Из справочника». Дата и время — по желанию, они печатаются в договоре."
+)
 
 #: Режимы и ширины колонок таблиц точек (ШАГ FIX-5). Адрес — главная
 #: колонка, она тянется по ширине таблицы; наименование — по содержимому;
@@ -68,12 +84,45 @@ POINT_HEADERS = ("Наименование", "Адрес *", "Дата", "Вре
 POINT_COLUMNS_CONFIG = (
     (COL_NAME, MODE_CONTENTS, 0),
     (COL_ADDRESS, MODE_STRETCH, 0),
-    (COL_DATE, MODE_FIXED, 90),
-    (COL_TIME, MODE_FIXED, 80),
+    (COL_DATE, MODE_FIXED, 100),
+    (COL_TIME, MODE_FIXED, 120),
 )
 
 #: Нижние границы ширин: «Дат» и «Вре» в шапке — это слишком узкие колонки.
-POINT_COLUMN_MINIMUMS = {COL_NAME: 100, COL_DATE: 80, COL_TIME: 70}
+#: Заголовки с форматом («Дата (ДД.ММ.ГГГГ)») шире прежних.
+POINT_COLUMN_MINIMUMS = {COL_NAME: 100, COL_DATE: 90, COL_TIME: 110}
+
+#: Формат даты точки (как в бланке и в плановых датах).
+POINT_DATE_FORMAT = "ДД.ММ.ГГГГ"
+
+#: Как выглядит время точки: «08:00» или окно «08:00-20:00».
+_TIME_TOKEN_RE = re.compile(r"(?<!\d)(\d{1,2})\s*[:.]\s*(\d{2})(?!\d)")
+
+#: Разделители внутри окна времени («08:00 - 20:00» → «08:00-20:00»).
+_TIME_RANGE_RE = re.compile(r"\s*[–—−-]\s*")
+
+
+def _two_digit_time(match) -> str:
+    """Кусок времени «8:5» → «08:05»: одна цифра часа дополняется нулём."""
+    hour = int(match.group(1))
+    minute = match.group(2)
+    if len(minute) == 1:
+        minute = "0" + minute
+    return f"{hour:02d}:{minute}"
+
+
+def normalize_point_date(text: str) -> str:
+    """Дата точки в виде «ДД.ММ.ГГГГ»; неразобранный текст — как есть."""
+    parsed = parse_date(text, warn=False)
+    if parsed is None:
+        return text
+    return parsed.strftime("%d.%m.%Y")
+
+
+def normalize_point_time(text: str) -> str:
+    """Время точки: «8:00-20:00» → «08:00-20:00», «08.00» → «08:00»."""
+    normalized = _TIME_TOKEN_RE.sub(_two_digit_time, text)
+    return _TIME_RANGE_RE.sub("-", normalized) if normalized.count(":") >= 2 else normalized
 
 #: Нижняя граница ВЫСОТЫ таблиц точек: 120 пикселей — это шапка (около 21)
 #: и две полные строки по 40 (ROW_HEIGHT_TWO_LINES). Было 80: видно было
@@ -166,8 +215,22 @@ class ContractTab(TabMixin, QWidget):
         main_layout = QFormLayout(main_group)
 
         self.number = QLineEdit()
-        self.number.setPlaceholderText("Автоматически")
-        main_layout.addRow("Номер договора *", self.number)
+        self.number.setPlaceholderText("Например: 08122026-10 — формируется автоматом")
+        self.number.setToolTip(
+            "Номер договора. Поле заполняется автоматически (дата + число), "
+            "но его можно исправить вручную. Кнопка «Новый» даёт другой номер, "
+            "очистка вкладки номер НЕ меняет."
+        )
+        number_row = QHBoxLayout()
+        number_row.setContentsMargins(0, 0, 0, 0)
+        number_row.setSpacing(6)
+        number_row.addWidget(self.number, 1)
+        self.btn_new_number = theme.secondary_button(
+            "Новый", tooltip="Сформировать другой номер договора"
+        )
+        self.btn_new_number.clicked.connect(self._on_new_number_clicked)
+        number_row.addWidget(self.btn_new_number)
+        main_layout.addRow("Номер договора *", number_row)
 
         self.date = QDateEdit()
         self.date.setDisplayFormat("dd.MM.yyyy")
@@ -183,66 +246,105 @@ class ContractTab(TabMixin, QWidget):
 
         route_form = QFormLayout()
         self.route = QLineEdit()
-        self.route.setPlaceholderText("Москва → Санкт-Петербург")
-        route_form.addRow("Маршрут *", self.route)
+        self.route.setPlaceholderText(
+            "Заполняется по местам погрузки и выгрузки: Белоостров - Ростов-на-Дону"
+        )
+        self.route.setToolTip(
+            "Маршрут печатается в договоре и попадает в имя папки рейса. "
+            "Поле заполняется само по городам точек, пока его не правили руками; "
+            "кнопка «По точкам» пересобирает его заново."
+        )
+        self.route.textEdited.connect(self._on_route_edited)
+        route_row = QHBoxLayout()
+        route_row.setContentsMargins(0, 0, 0, 0)
+        route_row.setSpacing(6)
+        route_row.addWidget(self.route, 1)
+        self.btn_route_from_points = theme.secondary_button(
+            "По точкам", tooltip="Собрать маршрут из городов погрузки и выгрузки"
+        )
+        self.btn_route_from_points.clicked.connect(self._on_route_from_points_clicked)
+        route_row.addWidget(self.btn_route_from_points)
+        route_form.addRow("Маршрут *", route_row)
         route_layout.addLayout(route_form)
 
         # ── Таблица «Места погрузки» ──
-        loading_label = QLabel("📍 Места погрузки (до 10):")
-        loading_label.setStyleSheet("font-weight: bold; margin-top: 6px;")
+        loading_label = QLabel(f"Места погрузки (до 10): {POINTS_FORMAT_HINT}")
+        loading_label.setStyleSheet("font-weight: bold; font-size: 10pt; margin-top: 6px;")
         route_layout.addWidget(loading_label)
 
         load_btns = QHBoxLayout()
-        self.btn_add_loading = theme.secondary_button("Добавить погрузку")
+        self.btn_add_loading = theme.secondary_button(
+            "Добавить", tooltip="Добавить место погрузки (до 10)"
+        )
         self.btn_add_loading.clicked.connect(self._on_add_loading)
         load_btns.addWidget(self.btn_add_loading)
 
-        self.btn_remove_loading = theme.danger_button("Удалить погрузку")
-        self.btn_remove_loading.clicked.connect(self._on_remove_loading)
-        load_btns.addWidget(self.btn_remove_loading)
-
-        self.btn_book_loading = theme.secondary_button("Из справочника")
+        self.btn_book_loading = theme.secondary_button(
+            "Из справочника",
+            tooltip="Выбрать готовый склад или салон из справочника адресов",
+        )
         self.btn_book_loading.clicked.connect(self._on_open_loading_book)
         load_btns.addWidget(self.btn_book_loading)
 
         load_btns.addStretch()
+        self.btn_remove_loading = self._make_remove_button(
+            "Удалить выбранную погрузку (Delete)"
+        )
+        self.btn_remove_loading.clicked.connect(self._on_remove_loading)
+        load_btns.addWidget(self.btn_remove_loading)
         route_layout.addLayout(load_btns)
 
         self.loadings_table = self._make_points_table(LOADINGS_WIDTHS_KEY)
         self._init_loading_row(0)
         route_layout.addWidget(self.loadings_table)
 
+        self.loadings_hint = self._make_points_hint()
+        route_layout.addWidget(self.loadings_hint)
+
         # ── Таблица «Места выгрузки» ──
-        unloading_label = QLabel("📍 Места выгрузки (до 10):")
-        unloading_label.setStyleSheet("font-weight: bold; margin-top: 6px;")
+        unloading_label = QLabel(f"Места выгрузки (до 10): {POINTS_FORMAT_HINT}")
+        unloading_label.setStyleSheet("font-weight: bold; font-size: 10pt; margin-top: 6px;")
         route_layout.addWidget(unloading_label)
 
         unload_btns = QHBoxLayout()
-        self.btn_add_unloading = theme.secondary_button("Добавить выгрузку")
+        self.btn_add_unloading = theme.secondary_button(
+            "Добавить", tooltip="Добавить место выгрузки (до 10)"
+        )
         self.btn_add_unloading.clicked.connect(self._on_add_unloading)
         unload_btns.addWidget(self.btn_add_unloading)
 
-        self.btn_remove_unloading = theme.danger_button("Удалить выгрузку")
-        self.btn_remove_unloading.clicked.connect(self._on_remove_unloading)
-        unload_btns.addWidget(self.btn_remove_unloading)
-
-        self.btn_book_unloading = theme.secondary_button("Из справочника")
+        self.btn_book_unloading = theme.secondary_button(
+            "Из справочника",
+            tooltip="Выбрать готовый салон из справочника адресов",
+        )
         self.btn_book_unloading.clicked.connect(self._on_open_unloading_book)
         unload_btns.addWidget(self.btn_book_unloading)
 
         unload_btns.addStretch()
+        self.btn_remove_unloading = self._make_remove_button(
+            "Удалить выбранную выгрузку (Delete)"
+        )
+        self.btn_remove_unloading.clicked.connect(self._on_remove_unloading)
+        unload_btns.addWidget(self.btn_remove_unloading)
         route_layout.addLayout(unload_btns)
 
         self.unloadings_table = self._make_points_table(UNLOADINGS_WIDTHS_KEY)
         self._init_unloading_row(0)
         route_layout.addWidget(self.unloadings_table)
 
+        self.unloadings_hint = self._make_points_hint()
+        route_layout.addWidget(self.unloadings_hint)
+
         layout.addWidget(route_group)
 
         # ═══════════════════════════════════════════════════════════
         # ── ПЛАНОВЫЕ ДАТЫ (для шаблона договора) ──
         # ═══════════════════════════════════════════════════════════
-        plan_group = QGroupBox("Плановые даты (для шаблона договора)")
+        # Пока оператор не трогал поля, даты берутся из точек маршрута:
+        # подача — из первой погрузки, завершение — из последней выгрузки.
+        # Раньше здесь всегда стояли «сегодня» и «сегодня + 3» и молча
+        # печатались в договоре — дата рейса расходилась с реальной.
+        plan_group = QGroupBox("Плановые даты (печатаются в договоре)")
         plan_layout = QFormLayout(plan_group)
 
         self.loading_plan_date = PlanDateEdit()
@@ -250,8 +352,15 @@ class ContractTab(TabMixin, QWidget):
         self.loading_plan_date.setCalendarPopup(True)
         self.loading_plan_date.setDate(QDate.currentDate())
         self.loading_plan_date.setFixedWidth(150)
-        self.loading_plan_date.setToolTip("Выберите дату через стрелку календаря или введите вручную")
-        plan_layout.addRow("Плановая дата подачи ТС под погрузку:", self.loading_plan_date)
+        self.loading_plan_date.setToolTip(
+            "Плановая дата подачи ТС под погрузку — печатается в договоре. "
+            "Берётся из даты первой погрузки, пока дату не поставили вручную."
+        )
+        self.loading_plan_date.dateChanged.connect(self._on_plan_loading_changed)
+        plan_layout.addRow("Плановая дата подачи ТС:", self.loading_plan_date)
+
+        self.plan_loading_note = self._make_plan_note()
+        plan_layout.addRow("", self.plan_loading_note)
 
         time_layout = QHBoxLayout()
 
@@ -277,8 +386,17 @@ class ContractTab(TabMixin, QWidget):
         self.unloading_plan_date.setCalendarPopup(True)
         self.unloading_plan_date.setDate(QDate.currentDate().addDays(3))
         self.unloading_plan_date.setFixedWidth(150)
-        self.unloading_plan_date.setToolTip("Выберите дату через стрелку календаря или введите вручную")
+        self.unloading_plan_date.setToolTip(
+            "Плановая дата завершения выгрузки — печатается в договоре. "
+            "Берётся из даты последней выгрузки, пока дату не поставили вручную."
+        )
+        self.unloading_plan_date.dateChanged.connect(
+            self._on_plan_unloading_changed
+        )
         plan_layout.addRow("Плановая дата завершения выгрузки:", self.unloading_plan_date)
+
+        self.plan_unloading_note = self._make_plan_note()
+        plan_layout.addRow("", self.plan_unloading_note)
 
         layout.addWidget(plan_group)
 
@@ -297,9 +415,11 @@ class ContractTab(TabMixin, QWidget):
         self.entity_type.addItems(list(ENTITY_TYPES))
         self.entity_type.setCurrentText(DEFAULT_ENTITY_TYPE)
         self.entity_type.setToolTip(
-            "Форма перевозчика: ООО или ИП. От неё зависит бланк договора."
+            "Форма перевозчика: ООО или ИП. От неё зависит бланк договора — "
+            "и это единственное место, где она выбирается: на вкладке "
+            "«Перевозчик» форма подстраивается под это поле."
         )
-        price_layout.addRow("Форма", self.entity_type)
+        price_layout.addRow("Форма (бланк)", self.entity_type)
 
         self.vat_rate = NoWheelComboBox()
         self.vat_rate.addItems(list(VAT_RATES))
@@ -319,10 +439,10 @@ class ContractTab(TabMixin, QWidget):
         # число выглядело как введённое оператором (ШАГ FIX-6, часть C).
         self.price_input.setValue(0)
         self.price_input.setToolTip(
-            "Стоимость услуг — ИТОГ, который видит заказчик (сумма договора). "
-            "Базу без НДС и сам налог вкладка считает из неё."
+            "Стоимость услуг — ИТОГ с НДС, который видит заказчик (сумма "
+            "договора). База без НДС и сам налог вкладка считает из неё."
         )
-        price_layout.addRow("Стоимость *", self.price_input)
+        price_layout.addRow("Стоимость (итог с НДС) *", self.price_input)
 
         # ── Расчётные поля: только для чтения ──
         # Оформление «только для чтения» берётся из темы (ui/theme.py):
@@ -332,19 +452,30 @@ class ContractTab(TabMixin, QWidget):
         self.vat_amount.setReadOnly(True)
         self.vat_amount.setProperty("readonlyField", True)
         self.vat_amount.setStyleSheet(theme.readonly_field_qss())
-        price_layout.addRow("НДС", self.vat_amount)
+        self.vat_amount.setToolTip(
+            "Считается из «Стоимости»: НДС уже включён в итог, здесь он "
+            "показан отдельно. Поле не редактируется."
+        )
+        price_layout.addRow("НДС в том числе", self.vat_amount)
 
         self.price_without_vat = QLineEdit()
         self.price_without_vat.setReadOnly(True)
         self.price_without_vat.setProperty("readonlyField", True)
         self.price_without_vat.setStyleSheet(theme.readonly_field_qss())
-        price_layout.addRow("Стоимость без НДС", self.price_without_vat)
+        self.price_without_vat.setToolTip(
+            "Считается из «Стоимости»: итог минус НДС. Поле не редактируется."
+        )
+        price_layout.addRow("Без НДС (расчёт)", self.price_without_vat)
 
         self.payment_days = QLineEdit()
         self.payment_days.setPlaceholderText("10")
         self.payment_days.setMaxLength(3)
         self.payment_days.setText("10")
-        price_layout.addRow("Срок оплаты (дней) *", self.payment_days)
+        self.payment_days.setToolTip(
+            "Срок оплаты в днях — печатается в договоре («оплата в течение N "
+            "дней»). По умолчанию 10."
+        )
+        price_layout.addRow("Оплата в течение, дней *", self.payment_days)
 
         # ── Предоплата (разбивка оплаты на предоплату и окончательный расчёт) ──
         # Вводить можно ЛЮБОЕ из двух полей: оператор называет либо сумму
@@ -352,6 +483,23 @@ class ContractTab(TabMixin, QWidget):
         # процента — «Стоимость», то есть итог договора (та же величина, что
         # печатается в договоре). При изменении стоимости сумма предоплаты
         # НЕ пересчитывается (её ввёл оператор) — обновляется только процент.
+        #
+        # Показывается ОДНО поле: какое — выбирает переключатель слева
+        # (08.12.2026). Два одинаково выглядящих поля «₽» и «%» заставляли
+        # гадать, какое из них главное; второе значение по-прежнему
+        # пересчитывается и сохраняется, его просто не видно.
+        self.prepayment_mode = NoWheelComboBox()
+        self.prepayment_mode.addItem("Сумма, ₽", "amount")
+        self.prepayment_mode.addItem("Процент, %", "percent")
+        self.prepayment_mode.setToolTip(
+            "Чем задаётся предоплата: суммой в рублях или процентом от "
+            "«Стоимости». Второе значение считается автоматически."
+        )
+        self.prepayment_mode.setFixedWidth(140)
+        self.prepayment_mode.currentIndexChanged.connect(
+            self._on_prepayment_mode_changed
+        )
+
         self.prepayment_amount = NoWheelDoubleSpinBox()
         self.prepayment_amount.setRange(0, 100000000)
         self.prepayment_amount.setDecimals(2)
@@ -359,9 +507,8 @@ class ContractTab(TabMixin, QWidget):
         self.prepayment_amount.setValue(0)
         self.prepayment_amount.setToolTip(
             "Сумма предоплаты в рублях. 0 — предоплата не предусмотрена. "
-            "Можно вводить и здесь, и в поле «%» — второе поле пересчитается."
+            "Процент в поле «%» пересчитается."
         )
-        price_layout.addRow("Предоплата, ₽", self.prepayment_amount)
 
         self.prepayment_percent = NoWheelDoubleSpinBox()
         self.prepayment_percent.setRange(0, 100)
@@ -369,10 +516,17 @@ class ContractTab(TabMixin, QWidget):
         self.prepayment_percent.setSuffix(" %")
         self.prepayment_percent.setValue(0)
         self.prepayment_percent.setToolTip(
-            "Процент предоплаты от «Стоимости». Можно вводить и здесь, "
-            "и в поле «Сумма» — второе поле пересчитается."
+            "Процент предоплаты от «Стоимости». Сумма в рублях "
+            "пересчитается."
         )
-        price_layout.addRow("Предоплата, %", self.prepayment_percent)
+
+        prepayment_row = QHBoxLayout()
+        prepayment_row.setContentsMargins(0, 0, 0, 0)
+        prepayment_row.setSpacing(6)
+        prepayment_row.addWidget(self.prepayment_mode)
+        prepayment_row.addWidget(self.prepayment_amount, 1)
+        prepayment_row.addWidget(self.prepayment_percent, 1)
+        price_layout.addRow("Предоплата", prepayment_row)
 
         layout.addWidget(price_group)
 
@@ -414,6 +568,10 @@ class ContractTab(TabMixin, QWidget):
         # ── Сигналы изменения таблиц погрузок/выгрузок ──
         self.loadings_table.itemChanged.connect(self._on_table_item_changed)
         self.unloadings_table.itemChanged.connect(self._on_table_item_changed)
+        # Delete в таблице удаляет выбранную строку — привычное действие,
+        # раньше для этого нужно было нажать кнопку.
+        self.loadings_table.installEventFilter(self)
+        self.unloadings_table.installEventFilter(self)
 
         # ── Поиск салона в справочнике (одна ячейка за раз) ──
         # Таймер один на вкладку: ввод идёт в одну ячейку, а держать
@@ -429,14 +587,63 @@ class ContractTab(TabMixin, QWidget):
         self._prepayment_percent = 0.0
         self._prepayment_syncing = False
 
+        # ── Автозаполнение от точек (08.12.2026) ──
+        # Маршрут и плановые даты собираются из точек, ПОКА оператор не задал
+        # их руками: у поля маршрута правил текст, у дат — дата менялась
+        # вручную. Флаг `syncing` не даёт программной установке считаться
+        # ручной правкой.
+        self._route_auto = True
+        self._plan_loading_auto = True
+        self._plan_unloading_auto = True
+        self._plan_syncing = False
+
         self._generate_contract_number()
         self._calculate_price()
+        self._apply_prepayment_mode("amount")
+        self._refresh_auto_fields()
 
         logger.debug("ContractTab инициализирована")
 
     # ─────────────────────────────────────────────────────────
-    # Таблицы точек маршрута
+    # Мелкие элементы вкладки
     # ─────────────────────────────────────────────────────────
+
+    @staticmethod
+    def _make_remove_button(tooltip: str):
+        """
+        Кнопка удаления строки точки: иконка корзины, без текста.
+
+        Раньше это была красная кнопка «Удалить погрузку» между «Добавить» и
+        «Из справочника»: три равные кнопки, где редкое действие стояло в
+        середине частых. Теперь удаление — иконкой справа от частых кнопок,
+        плюс клавиша Delete в самой таблице.
+        """
+        button = theme.ghost_button("", tooltip=tooltip)
+        button.setIcon(action_icon("trash.svg"))
+        button.setIconSize(QSize(18, 18))
+        button.setFixedWidth(36)
+        return button
+
+    @staticmethod
+    def _make_points_hint() -> QLabel:
+        """
+        Подсказка под пустой таблицей точек.
+
+        Пустая строка таблицы не говорит, что в неё вводить и что рядом есть
+        справочник; подсказка исчезает, как только появилась заполненная
+        точка.
+        """
+        hint = QLabel(POINTS_HINT)
+        hint.setWordWrap(True)
+        hint.setStyleSheet("color: gray; font-size: 9pt; margin-top: 2px;")
+        return hint
+
+    @staticmethod
+    def _make_plan_note() -> QLabel:
+        """Серая пометка у плановой даты: откуда взялось значение."""
+        note = QLabel("")
+        note.setStyleSheet("color: gray; font-size: 9pt;")
+        return note
 
     def _make_points_table(self, storage_key: str) -> QTableWidget:
         """
@@ -512,6 +719,10 @@ class ContractTab(TabMixin, QWidget):
         ключ, по которому наименование берётся из справочника. Остальные
         колонки (и ручная правка наименования) только оповещают соседние
         вкладки.
+
+        Здесь же дата и время приводятся к одному виду («08.12.2026»,
+        «08:00-20:00»): колонки текстовые, и раньше формат не подсказывался
+        ничем, кроме ошибки валидатора.
         """
         table = self.sender()
         if table is self.loadings_table:
@@ -520,6 +731,9 @@ class ContractTab(TabMixin, QWidget):
             self.unloadings_changed.emit()
         else:
             return
+
+        if item.column() in (COL_DATE, COL_TIME):
+            self._normalize_point_cell(table, item)
 
         if item.column() == COL_ADDRESS:
             # Адрес правит оператор — ссылка на запись справочника устарела:
@@ -535,6 +749,206 @@ class ContractTab(TabMixin, QWidget):
                     table.blockSignals(False)
             self._salon_cell = (table, item.row())
             self._salon_timer.start()
+
+        # Точки изменились — маршрут и плановые даты (если они не ручные)
+        # пересобираются сразу, чтобы не всплыло ошибкой при создании.
+        self._refresh_auto_fields()
+
+    def _normalize_point_cell(self, table: QTableWidget, item) -> None:
+        """
+        Приводит дату/время точки к одному виду, не теряя введённое.
+
+        «8.12.2026» и «08/12/2026» → «08.12.2026»; «8:00-20:00» и «08.00»
+        → «08:00-20:00», «08:00». Неразобранный текст остаётся как есть:
+        стирать ввод оператора из-за формата нельзя, об этом скажет валидатор.
+        """
+        text = item.text().strip()
+        if not text:
+            return
+        if item.column() == COL_DATE:
+            normalized = normalize_point_date(text)
+        else:
+            normalized = normalize_point_time(text)
+
+        if normalized == item.text():
+            return
+        table.blockSignals(True)
+        try:
+            item.setText(normalized)
+        finally:
+            table.blockSignals(False)
+
+    # ─────────────────────────────────────────────────────────
+    # Автозаполнение от точек: маршрут и плановые даты
+    # ─────────────────────────────────────────────────────────
+    # Зачем: маршрут и плановые даты печатаются в договоре, но вводились
+    # руками, хотя рядом лежат те же места с адресами и датами. На рабочей
+    # базе 08.12.2026 маршрут был пуст у 121 договора из 122, а плановые даты
+    # молча оставались заводскими «сегодня / сегодня + 3». Теперь оба поля
+    # заполняются из точек, ПОКА оператор не задал их сам; ручное значение
+    # автозаполнение не трогает.
+
+    def _refresh_auto_fields(self) -> None:
+        """Пересобирает маршрут и плановые даты по текущим точкам."""
+        self._refresh_route()
+        self._refresh_plan_dates()
+        self._update_points_hints()
+
+    def _refresh_route(self) -> None:
+        """Маршрут по городам точек — только если его не правили руками."""
+        if not self._route_auto:
+            return
+        route = route_from_points(self.get_loadings(), self.get_unloadings())
+        if self.route.text().strip() == route:
+            return
+        self.route.setText(route)
+
+    def _on_route_edited(self, _text: str = "") -> None:
+        """Оператор набрал маршрут сам — автозаполнение больше не вмешивается."""
+        self._route_auto = False
+
+    def _on_route_from_points_clicked(self) -> None:
+        """Кнопка «По точкам»: принудительно собрать маршрут из точек."""
+        self._route_auto = True
+        self._refresh_route()
+        if not self.route.text().strip():
+            logger.info("Маршрут: в точках нет городов — строка не собрана")
+        else:
+            logger.info("Маршрут собран по точкам погрузки и выгрузки")
+
+    def _refresh_plan_dates(self) -> None:
+        """
+        Плановые даты — из точек, пока их не задали вручную.
+
+        Подача берётся из даты первой погрузки, завершение выгрузки — из
+        даты последней выгрузки. Если в точках даты нет, поле остаётся как
+        было и пометка говорит, что дату нужно проверить.
+        """
+        loadings = self.get_loadings()
+        unloadings = self.get_unloadings()
+
+        self._plan_syncing = True
+        try:
+            if self._plan_loading_auto:
+                date = self._point_date(loadings[0]) if loadings else None
+                if date is not None:
+                    self.loading_plan_date.setDate(date)
+        finally:
+            self._plan_syncing = False
+
+        self._plan_syncing = True
+        try:
+            if self._plan_unloading_auto:
+                date = self._point_date(unloadings[-1]) if unloadings else None
+                if date is not None:
+                    self.unloading_plan_date.setDate(date)
+        finally:
+            self._plan_syncing = False
+
+        self._refresh_plan_notes(loadings, unloadings)
+
+    @staticmethod
+    def _point_date(point: Dict[str, Any]) -> Optional[QDate]:
+        """Дата точки как QDate (None — даты нет или она не разобралась)."""
+        parsed = parse_date((point or {}).get("date"), warn=False)
+        if parsed is None:
+            return None
+        return QDate(parsed.year, parsed.month, parsed.day)
+
+    def _refresh_plan_notes(self, loadings: List[Dict], unloadings: List[Dict]) -> None:
+        """Серые пометки: откуда взята плановая дата и что её стоит проверить."""
+        if not self._plan_loading_auto:
+            self.plan_loading_note.setText("дата задана вручную")
+        elif loadings and self._point_date(loadings[0]) is not None:
+            self.plan_loading_note.setText("взята из даты погрузки №1")
+        else:
+            self.plan_loading_note.setText("в точках нет даты — проверьте")
+
+        if not self._plan_unloading_auto:
+            self.plan_unloading_note.setText("дата задана вручную")
+        elif unloadings and self._point_date(unloadings[-1]) is not None:
+            self.plan_unloading_note.setText(
+                f"взята из даты выгрузки №{len(unloadings)}"
+            )
+        else:
+            self.plan_unloading_note.setText("в точках нет даты — проверьте")
+
+    def _on_plan_loading_changed(self, _date=None) -> None:
+        """Дату подачи правит оператор — дальше автозаполнение её не трогает."""
+        if self._plan_syncing:
+            return
+        self._plan_loading_auto = False
+        self._refresh_plan_notes(self.get_loadings(), self.get_unloadings())
+
+    def _on_plan_unloading_changed(self, _date=None) -> None:
+        """Дату завершения выгрузки правит оператор."""
+        if self._plan_syncing:
+            return
+        self._plan_unloading_auto = False
+        self._refresh_plan_notes(self.get_loadings(), self.get_unloadings())
+
+    def _update_points_hints(self) -> None:
+        """Подсказка «что вводить» видна, пока в таблице нет заполненных точек."""
+        self.loadings_hint.setVisible(not self.get_loadings())
+        self.unloadings_hint.setVisible(not self.get_unloadings())
+
+    # ─────────────────────────────────────────────────────────
+    # Номер договора
+    # ─────────────────────────────────────────────────────────
+
+    def _on_new_number_clicked(self) -> None:
+        """Кнопка «Новый»: сформировать другой номер договора."""
+        self._generate_contract_number()
+        logger.info("Договор: сформирован новый номер по кнопке «Новый»")
+
+    # ─────────────────────────────────────────────────────────
+    # Предоплата: режим (сумма или процент)
+    # ─────────────────────────────────────────────────────────
+
+    def _on_prepayment_mode_changed(self, _index: int = 0) -> None:
+        """Переключатель «Сумма / Процент»: показываем одно поле из двух."""
+        mode = str(self.prepayment_mode.currentData() or "amount")
+        self._apply_prepayment_mode(mode)
+
+    def _apply_prepayment_mode(self, mode: str) -> None:
+        """Показывает поле выбранного режима; второе остаётся пересчитанным."""
+        show_percent = mode == "percent"
+        self.prepayment_amount.setVisible(not show_percent)
+        self.prepayment_percent.setVisible(show_percent)
+        index = self.prepayment_mode.findData(mode)
+        if index >= 0 and self.prepayment_mode.currentIndex() != index:
+            blocked = self.prepayment_mode.blockSignals(True)
+            try:
+                self.prepayment_mode.setCurrentIndex(index)
+            finally:
+                self.prepayment_mode.blockSignals(blocked)
+
+    def _prepayment_mode_from_data(self, data: Dict[str, Any]) -> str:
+        """Какой режим показать по данным: процент, если он задан."""
+        try:
+            percent = float(data.get("prepayment_percent") or 0)
+        except (TypeError, ValueError):
+            percent = 0.0
+        return "percent" if percent > 0 else "amount"
+
+    def eventFilter(self, obj, event):
+        """
+        Delete в таблице точек удаляет выбранную строку.
+
+        Кнопка удаления на панели осталась, но привычное действие — клавиша:
+        раньше оператор жал кнопку и получал предупреждение, если строка не
+        выбрана.
+        """
+        if event.type() == QEvent.KeyPress and event.key() in (
+            Qt.Key_Delete, Qt.Key_Backspace
+        ):
+            if obj is self.loadings_table:
+                self._on_remove_loading()
+                return True
+            if obj is self.unloadings_table:
+                self._on_remove_unloading()
+                return True
+        return super().eventFilter(obj, event)
 
     # ─────────────────────────────────────────────────────────
     # Подтягивание наименования салона из справочника
@@ -716,6 +1130,7 @@ class ContractTab(TabMixin, QWidget):
         row = self.loadings_table.rowCount()
         self.loadings_table.insertRow(row)
         self._init_loading_row(row)
+        self._refresh_auto_fields()
         self.loadings_changed.emit()
 
     def _on_remove_loading(self) -> None:
@@ -730,6 +1145,7 @@ class ContractTab(TabMixin, QWidget):
             QMessageBox.warning(self, "Удаление", "Выберите строку для удаления.")
             return
         self.loadings_table.removeRow(row)
+        self._refresh_auto_fields()
         self.loadings_changed.emit()
 
     def _on_add_unloading(self) -> None:
@@ -739,6 +1155,7 @@ class ContractTab(TabMixin, QWidget):
         row = self.unloadings_table.rowCount()
         self.unloadings_table.insertRow(row)
         self._init_unloading_row(row)
+        self._refresh_auto_fields()
         self.unloadings_changed.emit()
 
     def _on_remove_unloading(self) -> None:
@@ -753,6 +1170,7 @@ class ContractTab(TabMixin, QWidget):
             QMessageBox.warning(self, "Удаление", "Выберите строку для удаления.")
             return
         self.unloadings_table.removeRow(row)
+        self._refresh_auto_fields()
         self.unloadings_changed.emit()
 
     # ─────────────────────────────────────────────────────────
@@ -828,6 +1246,7 @@ class ContractTab(TabMixin, QWidget):
             table.selectRow(row)
 
             # ── Один явный emit ──
+            self._refresh_auto_fields()
             self._emit_points_changed(table)
 
             logger.info(f"Адрес из справочника вставлен в строку {row} ({point_type})")
@@ -1071,13 +1490,18 @@ class ContractTab(TabMixin, QWidget):
         if amount is not None and percent is None:
             # Процента в данных нет — считаем его по сумме.
             self._on_prepayment_changed()
+            self._apply_prepayment_mode("amount")
         elif percent is not None and amount is None:
             # Суммы в данных нет — считаем её по проценту.
             self._on_prepayment_percent_changed()
+            self._apply_prepayment_mode("percent")
         else:
             # Обе величины пришли из данных: сохранённый процент
             # приоритетнее пересчитанного.
             self._prepayment_percent = percent
+            self._apply_prepayment_mode(
+                self._prepayment_mode_from_data(data)
+            )
 
     @staticmethod
     def _prepayment_number(value: Any, limit: float) -> Optional[float]:
@@ -1134,6 +1558,13 @@ class ContractTab(TabMixin, QWidget):
         loadings = self._read_table(self.loadings_table)
         unloadings = self._read_table(self.unloadings_table)
 
+        # Маршрут: что ввёл оператор, а если пусто — собранный по городам
+        # точек. Ошибка «Не заполнен маршрут перевозки» больше не возникает
+        # у того, кто заполнил точки (08.12.2026).
+        route_text = self.route.text().strip()
+        if not route_text:
+            route_text = route_from_points(loadings, unloadings)
+
         loading_address = loadings[0]["address"] if loadings else ""
         loading_date = loadings[0]["date"] if loadings else ""
         loading_time_window = loadings[0]["time_window"] if loadings else ""
@@ -1156,7 +1587,7 @@ class ContractTab(TabMixin, QWidget):
         return {
             "number": self.number.text().strip(),
             "date": self.date.date().toString("yyyy-MM-dd"),
-            "route": self.route.text().strip(),
+            "route": route_text,
             "loadings": loadings,
             "unloadings": unloadings,
             "loading_address": loading_address,
@@ -1292,13 +1723,21 @@ class ContractTab(TabMixin, QWidget):
             self.special_conditions.setPlainText(data["special_conditions"])
 
         # ── Плановые даты ──
+        # Пришедшие в данных даты — это выбор оператора или снимок формы,
+        # поэтому автозаполнение от точек их больше не трогает. Нет даты в
+        # данных — поле остаётся «автоматическим» и берётся из точек.
         plan_loading_date = data.get("loading_plan_date", "")
-        if plan_loading_date:
-            self._set_date(self.loading_plan_date, plan_loading_date)
-        elif loadings:
-            first_loading_date = loadings[0].get("date", "")
-            if first_loading_date:
-                self._set_date(self.loading_plan_date, first_loading_date)
+        self._plan_syncing = True
+        try:
+            if plan_loading_date:
+                self._set_date(self.loading_plan_date, plan_loading_date)
+                self._plan_loading_auto = False
+            elif loadings:
+                first_loading_date = loadings[0].get("date", "")
+                if first_loading_date:
+                    self._set_date(self.loading_plan_date, first_loading_date)
+        finally:
+            self._plan_syncing = False
 
         plan_time_from = data.get("loading_plan_time_from", "")
         plan_time_to = data.get("loading_plan_time_to", "")
@@ -1317,18 +1756,31 @@ class ContractTab(TabMixin, QWidget):
                 self.loading_plan_time_to.setTime(QTime.fromString(m.group(2), "HH:mm"))
 
         plan_unloading_date = data.get("unloading_plan_date", "")
-        if plan_unloading_date:
-            self._set_date(self.unloading_plan_date, plan_unloading_date)
-        elif unloadings:
-            last_unloading_date = unloadings[-1].get("date", "")
-            if last_unloading_date:
-                self._set_date(self.unloading_plan_date, last_unloading_date)
+        self._plan_syncing = True
+        try:
+            if plan_unloading_date:
+                self._set_date(self.unloading_plan_date, plan_unloading_date)
+                self._plan_unloading_auto = False
+            elif unloadings:
+                last_unloading_date = unloadings[-1].get("date", "")
+                if last_unloading_date:
+                    self._set_date(self.unloading_plan_date, last_unloading_date)
+        finally:
+            self._plan_syncing = False
 
         self._calculate_price()
 
         # Предоплата — последней: _calculate_price() обновляет процент по
         # сумме, а из данных процент мог прийти своим (см. выше).
         self._apply_prepayment(prepayment_from_data)
+
+        # Маршрут из данных — это ручное значение: автозаполнение от точек
+        # его не перетирает. Пустой маршрут в данных — наоборот, собираем
+        # по точкам (поля могли прийти отдельно, без маршрута).
+        self._route_auto = not bool(str(data.get("route") or "").strip())
+
+        # Точки заменены целиком — маршрут, даты и подсказки пересобираем.
+        self._refresh_auto_fields()
 
         # Отправляем сигналы после заполнения
         self.loadings_changed.emit()
@@ -1341,9 +1793,18 @@ class ContractTab(TabMixin, QWidget):
     # ─────────────────────────────────────────────────────────
 
     def clear(self) -> None:
-        self._generate_contract_number()
+        """
+        Очищает вкладку для нового договора.
+
+        Номер договора НЕ перегенерируется (08.12.2026): очистка часто нужна,
+        чтобы переписать тот же договор заново, а новый номер печатался бы в
+        журнале второй раз. Другой номер — кнопкой «Новый» рядом с полем.
+        """
+        if not self.number.text().strip():
+            self._generate_contract_number()
         self.date.setDate(QDate.currentDate())
         self.route.clear()
+        self._route_auto = True
 
         self.loadings_table.blockSignals(True)
         self.loadings_table.setRowCount(0)
@@ -1357,10 +1818,18 @@ class ContractTab(TabMixin, QWidget):
         self._init_unloading_row(0)
         self.unloadings_table.blockSignals(False)
 
-        self.loading_plan_date.setDate(QDate.currentDate())
+        # Плановые даты снова «автоматические»: пока точек нет — сегодня и
+        # сегодня + 3, а с датами точек они обновятся сами.
+        self._plan_syncing = True
+        try:
+            self.loading_plan_date.setDate(QDate.currentDate())
+            self.unloading_plan_date.setDate(QDate.currentDate().addDays(3))
+        finally:
+            self._plan_syncing = False
+        self._plan_loading_auto = True
+        self._plan_unloading_auto = True
         self.loading_plan_time_from.setTime(QTime(8, 0))
         self.loading_plan_time_to.setTime(QTime(20, 0))
-        self.unloading_plan_date.setDate(QDate.currentDate().addDays(3))
 
         self.entity_type.setCurrentText(DEFAULT_ENTITY_TYPE)
         self.vat_rate.setCurrentText(DEFAULT_VAT_RATE)
@@ -1382,9 +1851,48 @@ class ContractTab(TabMixin, QWidget):
 
         self._calculate_price()
         self.recognition_panel.clear()
+        self._apply_prepayment_mode("amount")
+        self._refresh_auto_fields()
 
         # Отправляем сигналы после очистки
         self.loadings_changed.emit()
         self.unloadings_changed.emit()
 
         logger.debug("Поля договора очищены")
+
+    # ─────────────────────────────────────────────────────────
+    # Подсказка статус-бара
+    # ─────────────────────────────────────────────────────────
+
+    def status_hint(self) -> str:
+        """
+        Что осталось заполнить — вместо «Заполнено N из 28».
+
+        Счётчик «N из M» считал служебные ключи (`carrier_type`,
+        `price_input`, `unloading_address_2`), и по нему нельзя было понять,
+        что именно мешает создать договор. Здесь — только те поля, без
+        которых «Создать договор» выдаст ошибку (проверки общего валидатора).
+        """
+        missing: List[str] = []
+        if not self.get_data().get("route"):
+            missing.append("маршрут")
+        if not self.get_loadings():
+            missing.append("погрузка")
+        if not self.get_unloadings():
+            missing.append("выгрузка")
+        try:
+            price = float(self.price_input.value() or 0)
+        except (ValueError, TypeError):
+            price = 0.0
+        if price <= 0:
+            missing.append("стоимость")
+        try:
+            payment_days = int(self.payment_days.text().strip() or 0)
+        except (ValueError, TypeError):
+            payment_days = 0
+        if payment_days <= 0:
+            missing.append("срок оплаты")
+
+        if not missing:
+            return "Готово к созданию"
+        return "Осталось: " + ", ".join(missing)

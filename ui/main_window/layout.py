@@ -441,8 +441,26 @@ class LayoutMixin:
             logger.debug(f"Статус-бар: обновление не удалось: {e}")
 
     def _refresh_status_fields(self) -> None:
-        """«Заполнено N из M» для текущей вкладки (TabMixin.count_filled_fields)."""
+        """
+        Счётчик заполнения текущей вкладки.
+
+        Вкладка может дать свою подпись (`status_hint`): у «Договора» это
+        «Осталось: маршрут, стоимость» — по «Заполнено N из 28» нельзя было
+        понять, что мешает создать договор. Остальные вкладки показывают
+        прежнее «Заполнено N из M».
+        """
         widget = self.tabs.currentWidget()
+        hint = getattr(widget, "status_hint", None)
+        if callable(hint):
+            try:
+                text = str(hint() or "")
+            except Exception as e:  # noqa: BLE001
+                logger.debug(f"Статус-бар: подсказка вкладки не получена: {e}")
+                text = ""
+            if text:
+                self._status_fields_label.setText(text)
+                return
+
         counter = getattr(widget, "count_filled_fields", None)
         if not callable(counter):
             self._status_fields_label.setText("")

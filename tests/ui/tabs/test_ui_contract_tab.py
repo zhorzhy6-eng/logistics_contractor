@@ -36,7 +36,7 @@ from db.database import save_address  # noqa: E402
 from ui.tabs import contract_tab as tab_module  # noqa: E402
 from ui.tabs.contract_tab import (  # noqa: E402
     COL_ADDRESS, COL_DATE, COL_NAME, COL_TIME, POINT_TABLE_MIN_HEIGHT,
-    POINT_HEADERS, ContractTab,
+    POINT_COLUMN_MINIMUMS, POINT_HEADERS, ContractTab,
 )
 from ui.widgets.table_helpers import ROW_HEIGHT_TWO_LINES  # noqa: E402
 
@@ -87,7 +87,7 @@ def test_loadings_table_has_name_column(tab):
     assert table.columnCount() == 4
     assert table.columnCount() == len(POINT_HEADERS)
     headers = [table.horizontalHeaderItem(col).text() for col in range(4)]
-    assert headers == ["Наименование", "Адрес *", "Дата", "Время"]
+    assert headers == list(POINT_HEADERS)
     assert headers[COL_NAME] == "Наименование"
 
 
@@ -97,7 +97,7 @@ def test_unloadings_table_has_name_column(tab):
 
     assert table.columnCount() == 4
     headers = [table.horizontalHeaderItem(col).text() for col in range(4)]
-    assert headers == ["Наименование", "Адрес *", "Дата", "Время"]
+    assert headers == list(POINT_HEADERS)
 
 
 def test_new_rows_have_all_four_cells(tab):
@@ -464,15 +464,15 @@ def test_loadings_name_is_contents(tab):
 
 
 def test_loadings_date_is_fixed(tab):
-    """Дата и время — фиксированные колонки: 90 и 80 пикселей, не меньше."""
+    """Дата и время — фиксированные колонки: 100 и 120 пикселей, не меньше."""
     for table in (tab.loadings_table, tab.unloadings_table):
         header = table.horizontalHeader()
 
         assert header.sectionResizeMode(COL_DATE) == QHeaderView.Interactive
         assert header.sectionResizeMode(COL_TIME) == QHeaderView.Interactive
-        assert header.sectionSize(COL_DATE) == 90
-        assert header.sectionSize(COL_TIME) == 80
-        assert header.minimumSectionSize() == 70
+        assert header.sectionSize(COL_DATE) == 100
+        assert header.sectionSize(COL_TIME) == 120
+        assert header.minimumSectionSize() == min(POINT_COLUMN_MINIMUMS.values())
 
 
 def test_loadings_widths_persist_between_sessions(qapp, isolated_db):
@@ -490,7 +490,7 @@ def test_loadings_widths_persist_between_sessions(qapp, isolated_db):
 
     assert second.loadings_table.horizontalHeader().sectionSize(COL_DATE) == 130
     # Выгрузки хранятся отдельным ключом: чужая раскладка их не трогает.
-    assert second.unloadings_table.horizontalHeader().sectionSize(COL_DATE) == 90
+    assert second.unloadings_table.horizontalHeader().sectionSize(COL_DATE) == 100
 
     first.deleteLater()
     second.deleteLater()
@@ -611,15 +611,16 @@ def test_point_name_round_trip_through_database(tab, isolated_db):
 # ─────────────────────────────────────────────────────────────
 
 #: Порядок полей блока «Стоимость услуг» — как в задании шага.
+#: Подписи блока «Стоимость услуг» (08.12.2026): у денег появились
+#: пояснения — «итог с НДС», «в том числе», «расчёт»; предоплата — одной
+#: строкой, потому что поле на экране одно, режим выбирает переключатель.
 EXPECTED_PRICE_ROWS = (
-    "Форма",
+    "Форма (бланк)",
     "Ставка НДС",
-    "Стоимость *",
-    "НДС",
-    "Стоимость без НДС",
-    "Срок оплаты (дней) *",
-    "Предоплата, ₽",
-    "Предоплата, %",
+    "Стоимость (итог с НДС) *",
+    "НДС в том числе",
+    "Без НДС (расчёт)",
+    "Оплата в течение, дней *",
 )
 
 #: Требуемый список ставок (с 01.01.2026, ФЗ от 28.11.2025 № 425-ФЗ).
@@ -755,7 +756,7 @@ def test_no_duplicate_fields_in_price_block(tab):
 
     assert "Ставка НДС, %" not in rows
     assert "Стоимость (с НДС)" not in rows
-    assert "Стоимость без НДС" in rows
+    assert "Без НДС (расчёт)" in rows
 
 
 def test_no_radio_buttons_left_in_price_block(tab):

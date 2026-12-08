@@ -161,8 +161,8 @@ class TabMixin:
         layout.addWidget(self.btn_create_contract)
 
         self.btn_clear_form = theme.secondary_button(
-            "Очистить форму",
-            tooltip="Очистить поля только этой вкладки",
+            "Очистить вкладку",
+            tooltip="Очистить поля только этой вкладки (остальные не трогаются)",
         )
         self.btn_clear_form.setIcon(action_icon("clear.svg"))
         self.btn_clear_form.setIconSize(QSize(18, 18))
