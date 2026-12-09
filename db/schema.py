@@ -344,6 +344,37 @@ def create_all(conn: sqlite3.Connection) -> None:
         )
     """)
 
+    # ── etrn_incoming ──
+    # Журнал разобранных входящих накладных (шаг ETRN-INCOMING-LEDGER,
+    # 09.12.2026): защита от повторной загрузки одного и того же файла.
+    # Ключ поиска — `@ИдФайл` + SHA-256: одно и то же имя файла может
+    # прийти с другим содержимым (исправленная накладная), и это не дубль.
+    cursor.execute("""
+        CREATE TABLE IF NOT EXISTS etrn_incoming (
+            id INTEGER PRIMARY KEY AUTOINCREMENT,
+            id_file TEXT NOT NULL,
+            sha256 TEXT NOT NULL,
+            number TEXT,
+            doc_date TEXT,
+            sender_inn TEXT,
+            sender_name TEXT,
+            consignee_inn TEXT,
+            consignee_name TEXT,
+            carrier_inn TEXT,
+            carrier_name TEXT,
+            file_name TEXT,
+            processed_at TEXT DEFAULT CURRENT_TIMESTAMP
+        )
+    """)
+    cursor.execute("""
+        CREATE INDEX IF NOT EXISTS idx_etrn_incoming_id_file
+        ON etrn_incoming(id_file)
+    """)
+    cursor.execute("""
+        CREATE INDEX IF NOT EXISTS idx_etrn_incoming_sha
+        ON etrn_incoming(sha256)
+    """)
+
     # ── model_specs ──
     # Справочник моделей (шаг «справочник моделей», 06.12.2026): масса и
     # габариты перевозимого авто, грузоподъёмность и вместимость тягача и

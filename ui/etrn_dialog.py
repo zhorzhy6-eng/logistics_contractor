@@ -34,6 +34,7 @@ from __future__ import annotations
 import logging
 import os
 import re
+from functools import partial
 from typing import Any, Callable, Dict, List, Optional
 
 from PyQt5.QtWidgets import (
@@ -61,7 +62,13 @@ from services.etrn.model_specs import (
 )
 from core.data.contract_data import ContractData
 from core.etrn.format import DEFAULT_LEASE_DOC, OWNERSHIP_TYPES
+from core.etrn.naming import (
+    file_name_matches,
+    id_file_problems,
+    sha256_of,
+)
 from core.etrn.parser import IncomingTitleError, parse_title
+from db.crud.etrn_incoming import find_incoming, save_incoming
 from ui.etrn_incoming_dialog import IncomingTitleDialog
 from core.etrn import (
     EtrnDataError,
@@ -576,7 +583,50 @@ class EtrnDialog(QDialog):
         except IncomingTitleError as exc:
             QMessageBox.warning(self, "Входящая ЭТрН", str(exc))
             return
-        IncomingTitleDialog(self, title, self._apply_incoming).exec_()
+
+        # Замечания о файле: имя и формат идентификатора, повторная загрузка.
+        checksum = sha256_of(payload)
+        notes = list(id_file_problems(title.get("id_file", "")))
+        if not file_name_matches(title.get("id_file", ""), os.path.basename(path)):
+            notes.append(
+                "Имя файла на диске не совпадает с @ИдФайл: при передаче "
+                "такой файл отклонят (правило формата)."
+            )
+        previous = None
+        try:
+            previous = find_incoming(title.get("id_file", ""), checksum)
+        except Exception as exc:  # noqa: BLE001 — журнал не должен ломать импорт
+            logger.warning("Журнал входящих: %s", type(exc).__name__)
+        if previous:
+            notes.append(
+                "Этот файл уже разбирали "
+                f"{previous.get('processed_at', '')}: похоже на повторную загрузку."
+            )
+        dialog = IncomingTitleDialog(
+            self, title,
+            self._incoming_applier(title, path, checksum),
+            notes=notes,
+        )
+        dialog.exec_()
+
+    def _incoming_applier(self, title: Dict[str, Any], path: str,
+                          checksum: str):
+        """Возвращает функцию переноса: после него файл попадает в журнал."""
+        return partial(self._incoming_applied, title, path, checksum)
+
+    def _incoming_applied(self, title: Dict[str, Any], path: str,
+                          checksum: str, _title: Dict[str, Any]) -> None:
+        """Переносит данные в форму и записывает файл в журнал."""
+        self._apply_incoming(title)
+        try:
+            save_incoming(
+                id_file=str(title.get("id_file") or ""),
+                sha256=checksum,
+                title=title,
+                file_name=os.path.basename(path),
+            )
+        except Exception as exc:  # noqa: BLE001 — журнал не должен мешать
+            logger.warning("Журнал входящих: %s", type(exc).__name__)
 
     @staticmethod
     def _incoming_vehicles(title: Dict[str, Any]) -> List[Dict[str, str]]:

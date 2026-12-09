@@ -13,7 +13,7 @@
 место погрузки, подписант — таблицей «раздел / поле / значение».
 """
 
-from typing import Any, Callable, Dict, List
+from typing import Any, Callable, Dict, List, Optional
 
 from PyQt5.QtCore import Qt
 from PyQt5.QtWidgets import (
@@ -49,10 +49,12 @@ class IncomingTitleDialog(QDialog):
     """Просмотр входящей ЭТрН и перенос данных в форму."""
 
     def __init__(self, parent, title: Dict[str, Any],
-                 on_apply: Callable[[Dict[str, Any]], None]) -> None:
+                 on_apply: Callable[[Dict[str, Any]], None],
+                 notes: Optional[List[str]] = None) -> None:
         super().__init__(parent)
         self.title = title
         self.on_apply = on_apply
+        self.notes = list(notes or [])
         self.setWindowTitle("Входящая ЭТрН")
         self.resize(760, 560)
 
@@ -61,6 +63,13 @@ class IncomingTitleDialog(QDialog):
         summary.setWordWrap(True)
         summary.setTextInteractionFlags(Qt.TextSelectableByMouse)
         layout.addWidget(summary)
+        # Замечания о файле: имя не совпадает с @ИдФайл, повторная загрузка,
+        # формат идентификатора. Не блокируют импорт, но видны сразу.
+        if self.notes:
+            warning = QLabel("\n".join(f"• {note}" for note in self.notes))
+            warning.setWordWrap(True)
+            warning.setStyleSheet("color: #d9534f;")
+            layout.addWidget(warning)
 
         rows = self._rows(title)
         table = QTableWidget(len(rows), 3, self)

@@ -112,8 +112,8 @@ REQUIRED_NAMES = (
 #: осознанно добавлены две колонки contracts (ride_folder — настоящая папка
 #: рейса готового документа, form_data — JSON-снимок формы для восстановления
 #: вкладок). Объектов столько же, contracts 18 → 20 колонок.
-SCHEMA_SHA256 = "22fa05a289d2a3620a5e29ba2803584c4edd682baf3e26c1a887fadf3aa5cb4c"
-SCHEMA_OBJECTS = 74
+SCHEMA_SHA256 = "1a52d74286bb2a0d52549fb9fd976570f8d1075221e3f6a0fd0008f1fdf1c511"
+SCHEMA_OBJECTS = 77
 SCHEMA_COLUMNS = {
     "drivers": 20, "customers": 20, "carriers": 22, "vehicles": 14,
     "driver_vehicles": 10, "driver_carriers": 6, "contracts": 20,

@@ -2485,3 +2485,76 @@ def test_incoming_dialog_shows_rows_and_applies(monkeypatch, qt_app):
         assert applied and applied[0]["number"] == "ГАК-777/1"
     finally:
         dialog.deleteLater()
+
+
+def test_incoming_applied_writes_ledger(monkeypatch, qt_app, tmp_path, quiet):
+    """После переноса файл попадает в журнал входящих."""
+    from ui import etrn_dialog as module
+
+    saved = []
+    monkeypatch.setattr(
+        module, "save_incoming",
+        lambda **kwargs: saved.append(kwargs) or 1,
+    )
+    window = _make_window(monkeypatch, qt_app, tmp_path)
+    try:
+        title = _incoming_title()
+        window._incoming_applied(title, "C:/files/on.xml", "abc123", title)
+
+        assert saved, "журнал не пополнен"
+        assert saved[0]["sha256"] == "abc123"
+        assert saved[0]["id_file"] == "ON_TRNACLGROT_2BE_test"
+        assert saved[0]["file_name"] == "on.xml"
+    finally:
+        window.deleteLater()
+
+
+def test_incoming_warns_about_duplicate(monkeypatch, qt_app, tmp_path, quiet):
+    """
+    Повторная загрузка и чужое имя файла видны в окне просмотра.
+
+    Импорт не блокируется: исправленную накладную с тем же именем
+    загружать нужно, а решение принимает оператор.
+    """
+    from ui import etrn_dialog as module
+    from core.etrn import parser as parser_module
+
+    window = _make_window(monkeypatch, qt_app, tmp_path)
+    payload = b"xml"
+    captured = {}
+
+    class FakeDialog:
+        def __init__(self, parent, title, on_apply, notes=None):
+            captured["notes"] = list(notes or [])
+            captured["title"] = title
+
+        def exec_(self):
+            return 0
+
+    monkeypatch.setattr(module, "IncomingTitleDialog", FakeDialog)
+    monkeypatch.setattr(
+        module.QFileDialog, "getOpenFileName",
+        staticmethod(lambda *args, **kwargs: (str(tmp_path / "чужое.xml"), "")),
+    )
+    monkeypatch.setattr(
+        parser_module, "parse_title",
+        lambda payload: _incoming_title(),
+    )
+    monkeypatch.setattr(module, "parse_title", lambda payload: _incoming_title())
+    monkeypatch.setattr(module, "sha256_of", lambda payload: "abc")
+    monkeypatch.setattr(
+        module, "find_incoming",
+        lambda id_file, sha256: {"processed_at": "09.12.2026 10:00"},
+    )
+    monkeypatch.setattr(
+        module, "file_name_matches", lambda id_file, name: False,
+    )
+    (tmp_path / "чужое.xml").write_bytes(payload)
+    try:
+        window._on_load_incoming()
+
+        notes = " ".join(captured["notes"])
+        assert "не совпадает с @ИдФайл" in notes
+        assert "уже разбирали" in notes
+    finally:
+        window.deleteLater()

@@ -458,8 +458,15 @@ def generate_etrn(scenario: Dict[str, Any], out_dir: str,
 
         issues = validate(data)
         errors.extend(issues)
+        # ИдФайл задаём один раз: имя файла на диске обязано совпадать
+        # с @ИдФайл (правило Schematron № 1).
+        id_file = make_id_file(
+            sender_id="",
+            carrier_id="",
+            consignee_id=str(index * 10 + offset),
+        )
         try:
-            payload = build_xml(data)
+            payload = build_xml(data, id_file=id_file)
         except Exception as exc:  # noqa: BLE001
             errors.append(f"сборка XML: {type(exc).__name__}: {exc}")
             continue
@@ -477,10 +484,6 @@ def generate_etrn(scenario: Dict[str, Any], out_dir: str,
 
         if not errors:
             os.makedirs(out_dir, exist_ok=True)
-            id_file = make_id_file(
-                sender_id="", carrier_id="",
-                consignee_id=str(index * 10 + offset),
-            )
             path = os.path.join(out_dir, file_name_for(id_file))
             with open(path, "wb") as handle:
                 handle.write(payload)
