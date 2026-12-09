@@ -209,7 +209,11 @@ REQUIRED_GROUPS = {
 #: адрес, срок действия ВУ, категории с подкатегориями, год и номер
 #: тягача/полуприцепа). Тесты окна документов дописаны в
 #: `tests/ui/windows/test_ui_document_import_dialog.py` — ui остаётся 92.
-EXPECTED_FILES = {"unit": 108, "integration": 42, "ui": 92}
+#: 09.12.2026, RECOGNITION-ROUTING «тягач и прицеп не в перевозимых авто»:
+#: unit 108 → 109 (`test_vehicle_routing.py` — раскладка найденных ТС по
+#: блокам: прицеп по марке/типу, перевозимый автомобиль остаётся на месте,
+#: VOLVO XC90 не считается тягачом).
+EXPECTED_FILES = {"unit": 109, "integration": 42, "ui": 92}
 
 #: Файлы, которым положено остаться в корне tests/.
 ROOT_KEEP = {"conftest.py", "test_tests_layout.py"}

@@ -722,6 +722,7 @@ class DocumentImportService:
     def _evidence(data, source, method, note="", local_reason=""):
         if not isinstance(data, dict):
             raise RuntimeError("Ожидался структурированный ответ.")
+        data = route_vehicle_sections(data)
         result = []
         for section in SCHEMA:
             values = data.get(section, [])
@@ -754,6 +755,73 @@ def is_image_page(page):
     Vision по рендеру), иначе Vision перебивал бы точный текстовый слой.
     """
     return page.image is not None and page.image_loader is None
+
+
+# ── Раскладка найденных ТС по блокам формы ─────────────────────────────
+#: Марки прицепов и полуприцепов. Легковых авто с такими названиями не
+#: бывает, поэтому марка — безопасный признак: тягачи и груз сюда не попадут.
+TRAILER_BRAND_RE = re.compile(
+    r"(?i)\b(?:полуприцеп|автовоз|контейнеровоз|LIANGBO|KRONE|SCHMITZ|"
+    r"WIELTON|KOEGEL|KOGEL|FRUEHAUF|CIMC|ТОНАР|БЕЛАВТО)\b")
+#: «Тип ТС» из СТС/ПТС: полуприцеп/прицеп и седельный тягач.
+TRAILER_TYPE_RE = re.compile(r"(?i)\b(?:полу)?прицеп")
+TRACTOR_TYPE_RE = re.compile(r"(?i)тягач")
+
+
+def _vehicle_section(row):
+    """Раздел формы для найденного ТС: trailer / tractor / None (как пришло)."""
+    vehicle_type = str(row.get("vehicle_type") or "").strip()
+    if TRAILER_TYPE_RE.search(vehicle_type):
+        return "trailer"
+    if TRACTOR_TYPE_RE.search(vehicle_type):
+        return "tractor"
+    brand = str(row.get("brand_model") or "")
+    if TRAILER_BRAND_RE.search(brand):
+        return "trailer"
+    return None
+
+
+def route_vehicle_sections(data):
+    """
+    Разложить найденные ТС по блокам tractor / trailer / vehicles.
+
+    Зачем (жалоба оператора 09.12.2026): в акте приёма-передачи к договору
+    аренды написано просто «Транспортное средство», без слова «полуприцеп»
+    (марка LIANGBO TYS9350TCL). Модель положила полуприцеп в «перевозимые
+    автомобили», хотя таких машин оператор не везёт — это его подвижной
+    состав. Здесь ТС переносится в свой блок по «Типу ТС» и по признакам
+    марки (только прицепные марки — тягачи и груз не трогаем), а настоящие
+    перевозимые авто остаются в vehicles.
+    """
+    if not isinstance(data, dict):
+        return data
+    rows = []
+    for section in ("vehicles", "tractor", "trailer"):
+        value = data.get(section)
+        if isinstance(value, dict):
+            value = [value]
+        if not isinstance(value, list):
+            continue
+        for row in value:
+            if isinstance(row, dict):
+                rows.append((section, row))
+    if not rows:
+        return data
+    routed = {"vehicles": [], "tractor": [], "trailer": []}
+    for section, row in rows:
+        target = _vehicle_section(row)
+        if target is None:
+            routed[section].append(row)
+            continue
+        routed[target].append(row)
+        if target != section:
+            logger.info("Импорт документов: ТС перенесено в раздел %s (пришло в %s)",
+                        target, section)
+    for section, values in routed.items():
+        if values or section in data:
+            data[section] = values
+    return data
+
 
 
 def _is_rate_limit_error(exc):
