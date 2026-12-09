@@ -229,6 +229,29 @@ def _fio_problems(person: Dict[str, Any], label: str) -> List[str]:
     return [f"{label}: не заполнены фамилия и имя"]
 
 
+def _document_problems(lease: Any, label: str) -> List[str]:
+    """
+    Документ-основание: либо ``@ИдДок``, либо три реквизита.
+
+    Правила Schematron (2–5, 8–15, 19–34, 39–42 и аналогичные): если
+    документ описан, то при наличии идентификатора реквизиты не нужны,
+    а без идентификатора обязательны наименование, номер и дата.
+    """
+    problems: List[str] = []
+    document = lease if isinstance(lease, dict) else {}
+    if not document:
+        return problems
+    if text(document.get("id")):
+        return problems
+    # Наименование не проверяем: сборка подставляет документ по умолчанию
+    # (DEFAULT_LEASE_DOC), поэтому пустым оно в файл не попадёт.
+    if not text(document.get("number")):
+        problems.append(f"{label}: не заполнен номер документа-основания")
+    if not format_date(document.get("date")):
+        problems.append(f"{label}: не заполнена дата документа-основания")
+    return problems
+
+
 def validate(data: Dict[str, Any]) -> List[str]:
     """
     Проверяет данные ДО сборки и возвращает список проблем.
@@ -278,6 +301,32 @@ def validate(data: Dict[str, Any]) -> List[str]:
     # ФИО оказывается не на своём месте и файл не проходит XSD.
     if not text(driver.get("phone")):
         problems.append("водитель: не заполнен телефон (в Т1 он обязателен)")
+    # Правила 43–46 Schematron: либо ИНН физлица, либо все три реквизита
+    # водительского удостоверения. Номер без серии/даты файл по XSD пройдёт,
+    # но оператор ЭДО отклонит.
+    driver_inn = digits(driver.get("inn"))
+    licence = [
+        text(driver.get("license_series")),
+        text(driver.get("license_number")),
+        format_date(
+            driver.get("license_date") or driver.get("license_issue_date")
+        ),
+    ]
+    licence_filled = [part for part in licence if part]
+    if driver_inn and licence_filled:
+        problems.append(
+            "водитель: укажите что-то одно — ИНН или данные "
+            "водительского удостоверения"
+        )
+    elif not driver_inn and len(licence_filled) not in (0, 3):
+        problems.append(
+            "водитель: серия, номер и дата выдачи ВУ заполняются все три"
+        )
+    elif not driver_inn and not licence_filled:
+        problems.append(
+            "водитель: нет ни ИНН, ни водительского удостоверения "
+            "(правило формата: одно из двух)"
+        )
 
     vehicle = data.get("vehicle") or {}
     if not text(vehicle.get("plate")):
@@ -300,17 +349,9 @@ def validate(data: Dict[str, Any]) -> List[str]:
     # Schematron внутри схемы, которое наш XSD-валидатор не исполняет).
     owner_type = text(vehicle.get("owner_type"))
     if owner_type in OWNERSHIP_WITH_DOCUMENT:
-        lease = vehicle.get("lease") or {}
-        if not text(lease.get("number")):
-            problems.append(
-                "транспорт: при аренде/лизинге не заполнен номер "
-                "документа-основания"
-            )
-        if not format_date(lease.get("date")):
-            problems.append(
-                "транспорт: при аренде/лизинге не заполнена дата "
-                "документа-основания"
-            )
+        problems.extend(
+            _document_problems(vehicle.get("lease"), "транспорт")
+        )
 
     trailer = data.get("trailer") or {}
     if trailer:
@@ -328,17 +369,9 @@ def validate(data: Dict[str, Any]) -> List[str]:
             )
         trailer_owner = text(trailer.get("owner_type"))
         if trailer_owner in OWNERSHIP_WITH_DOCUMENT:
-            lease = trailer.get("lease") or {}
-            if not text(lease.get("number")):
-                problems.append(
-                    "прицеп: при аренде/лизинге не заполнен номер "
-                    "документа-основания"
-                )
-            if not format_date(lease.get("date")):
-                problems.append(
-                    "прицеп: при аренде/лизинге не заполнена дата "
-                    "документа-основания"
-                )
+            problems.extend(
+                _document_problems(trailer.get("lease"), "прицеп")
+            )
 
     cargo = data.get("cargo") or {}
     items = cargo.get("items") or []
@@ -364,7 +397,22 @@ def validate(data: Dict[str, Any]) -> List[str]:
     if not address_filled(load_address):
         problems.append("погрузка: не заполнен адрес места погрузки")
 
-    problems.extend(_fio_problems(data.get("signer") or {}, "подписант"))
+    signer = data.get("signer") or {}
+    problems.extend(_fio_problems(signer, "подписант"))
+    # Правило 86 Schematron: подпись представителя по доверенности
+    # (СтатПодп 2 или 5) требует сведений о доверенности, если подпись
+    # не хранится в информационной системе (ИдСистХран).
+    signer_status = text(signer.get("status")) or SIGNER_STATUS_ORG
+    attorney = signer.get("attorney") or {}
+    has_attorney = bool(
+        text(attorney.get("number")) or text(attorney.get("date"))
+        or text(attorney.get("identifier"))
+    )
+    if signer_status in ("2", "5") and not has_attorney:
+        problems.append(
+            "подписант: подпись по доверенности требует её реквизитов "
+            "(номер и дата)"
+        )
     return problems
 
 

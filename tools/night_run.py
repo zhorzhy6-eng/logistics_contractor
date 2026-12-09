@@ -225,10 +225,22 @@ def load_database(limit_carriers: int = 40, limit_drivers: int = 30
             suitable.append(item)
         result["carriers"] = suitable[:limit_carriers]
         drivers = database.search_drivers("", limit=limit_drivers) or []
-        # У водителя телефон обязателен (СвВодит = Тлф + ФИО).
-        result["drivers"] = [
-            dict(row) for row in drivers if str(row.get("phone") or "").strip()
-        ]
+        # У водителя телефон обязателен (СвВодит = Тлф + ФИО), а по правилам
+        # Schematron нужен ИНН физлица либо полный набор ВУ.
+        suitable_drivers = []
+        for row in drivers:
+            item = dict(row)
+            if not str(item.get("phone") or "").strip():
+                continue
+            licence = [
+                str(item.get("license_series") or "").strip(),
+                str(item.get("license_number") or "").strip(),
+                str(item.get("license_date")
+                    or item.get("license_issue_date") or "").strip(),
+            ]
+            if all(licence) or str(item.get("inn") or "").strip():
+                suitable_drivers.append(item)
+        result["drivers"] = suitable_drivers
     except Exception as exc:  # noqa: BLE001 — пул базы нужен, но не критичен
         result["error"] = f"{type(exc).__name__}: {exc}"
     return result
@@ -576,6 +588,11 @@ def generate_contract(scenario: Dict[str, Any], out_dir: str,
             "license_series": scenario["driver"].get("license_series", ""),
             "license_number": scenario["driver"].get("license_number", ""),
             "license_issue_date": scenario["driver"].get("license_issue_date", ""),
+            # Сборка читает license_date (как маппинг сервиса), а база отдаёт
+            # license_issue_date — без перевода дата ВУ терялась, и накладная
+            # нарушала правило Schematron «ИНН или полное ВУ».
+            "license_date": (scenario["driver"].get("license_date")
+                             or scenario["driver"].get("license_issue_date", "")),
         },
         "carrier": dict(scenario["carrier"]),
         "customer": {
