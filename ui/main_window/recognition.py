@@ -199,14 +199,15 @@ class RequisitesImportTask(QRunnable):
 
 class BulkPasteDialog(QDialog):
     """
-    Диалог массовой вставки текста для распознавания.
+    Прежний диалог массовой вставки текста (оставлен для совместимости).
 
-    Класс переехал сюда из `ui/main_window.py` вместе со слотом
-    `_on_recognize_clicked`, который его открывает. ВНИМАНИЕ: в проекте есть
-    ВТОРАЯ копия класса с тем же именем — `ui/widgets/__init__.py`. Она
-    старше, в окне не использовалась, и её поведение (используемый здесь
-    `ui.theme.clipboard_button()`) сохранено дословно: разбор дублей —
-    отдельная задача, а не этап переезда.
+    С 09.12.2026 кнопка «Распознать данные» открывает
+    `ui/text_recognition_dialog.TextRecognitionDialog`: там сначала видно
+    карточку «что нашли», и только потом форма заполняется по кнопке. Этот
+    класс больше не вызывается из окна, но остаётся: на него ссылаются
+    проверки раскладки (`tests/ui/main_window/test_ui_main_window_layout.py`)
+    и в проекте есть ВТОРАЯ копия класса с тем же именем —
+    `ui/widgets/__init__.py`. Разбор дублей и удаление — отдельная задача.
     """
 
     def __init__(self, parent=None):
@@ -265,7 +266,23 @@ class RecognitionMixin:
     """
 
     def _on_recognize_clicked(self):
+        """
+        «Распознать данные»: текст → карточка «что нашли» → подтверждение.
+
+        Карточку водителя и техники (`ui/text_recognition_dialog.py`) разбирают
+        локальные правила — без сети и без ключа. Свободный текст (договор,
+        реквизиты) уходит в GigaChat прежним путём: диалог возвращает его, и
+        дальше работает `_start_recognition`.
+        """
         self._log_ui_action("нажата кнопка «Распознать данные»")
+        from ui.text_recognition_dialog import TextRecognitionDialog
+
+        dialog = TextRecognitionDialog(self)
+        dialog.exec_()
+        text = dialog.cloud_requested().strip()
+        if not text:
+            self._log_ui_action("окно «Данные из текста» закрыто")
+            return
         if self.gigachat is None:
             self._log_ui_action("распознавание невозможно: GigaChat не инициализирован")
             QMessageBox.critical(
@@ -274,19 +291,7 @@ class RecognitionMixin:
                 "Проверьте ключ в разделе «⚙ Настройки»."
             )
             return
-
-        dialog = BulkPasteDialog(self)
-        if dialog.exec_() != QDialog.Accepted:
-            self._log_ui_action("диалог массовой вставки закрыт без распознавания")
-            return
-
-        text = dialog.get_text().strip()
-        if not text:
-            self._log_ui_action("распознавание отменено: пустой текст")
-            QMessageBox.warning(self, "Внимание", "Текст пуст.")
-            return
-
-        self._log_ui_action("текст принят из диалога", length=len(text))
+        self._log_ui_action("свободный текст передан в GigaChat", length=len(text))
         self._start_recognition(text)
 
     def _on_tab_recognize_requested(self, text: str):
