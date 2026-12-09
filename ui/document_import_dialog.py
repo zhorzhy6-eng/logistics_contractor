@@ -1,37 +1,44 @@
-"""Проверка документов: распознал → видно, что нашли → одна кнопка → перенос.
+"""Проверка документов: распознал → карточка «что нашли» → вопрос → поля.
 
-Как выглядит окно после переделки (13.10.2026):
+Как выглядит окно после переделки 09.12.2026 (задание оператора: «распознавал
+загружаемые документы в том формате, в котором я направил»):
 
     Перетащите файлы или нажмите «Добавить», затем «Распознать».        [?]
-    [+ Добавить файлы]                                [ Распознать ]
+    [+ Добавить файлы]                    [Подробнее]      [ Распознать ]
     ┌───────────────────┬──────────────┬────────────────────────────┐
     │ Файл              │ Статус       │ Найдено                    │
     │ Договор.pdf       │ ✅ готово    │ 12 полей                   │
     │ Скан.jpg          │ ❌ ошибка    │ Vision 429                 │
     └───────────────────┴──────────────┴────────────────────────────┘
     ┌───────────────────────────────────────────────────────────────┐
-    │ ВОДИТЕЛЬ: Иванов Иван Иванович                                │
-    │   📄 passport_01.jpg (GigaChat Vision)                        │
-    │     Серия паспорта │ 60 26          │ Перевозчик → ИНН        │
+    │ Водитель                                                      │
+    │   ФИО: Иванов Иван Иванович                                   │
+    │   Дата рождения: 15.03.1985                                   │
+    │ Паспорт РФ                                                    │
+    │   Серия паспорта: 60 26                                       │
+    │   Номер паспорта: 123456                                      │
+    │ Тягач                                                         │
+    │   Марка / модель: KAMAZ 5490                                  │
     └───────────────────────────────────────────────────────────────┘
-    Распознано: 12 полей из 15. Не найдено: место рождения, ВУ.
-                                  [ Закрыть ] [ Перенести в форму ]
+    Найдено полей: 12 из 15. Не найдено: место рождения, ВУ.
+                       [ Закрыть ] [ Вставить данные в поля ]
 
-Что изменилось по существу
---------------------------
-* **Галочек подтверждения нет.** Переносится ВСЁ, что распознано и прошло
-  проверку формата: оператор и так видит найденное в дереве. Один шаг
-  («Перенести в форму») вместо «отметить → перенести подтверждённое».
+По существу
+-----------
+* **Главный вид — простая карточка** (группы «Водитель», «Паспорт РФ»,
+  «Водительское удостоверение», «Тягач», «Полуприцеп», «Перевозчик»,
+  «Договор»): оператор видит распознанное как обычный текст.
+* **«Подробнее»** переключает на служебное дерево: какой файл, каким путём
+  прочитан, куда попадёт поле и что там в форме сейчас. Там же поле правится
+  двойным кликом, правый клик — «Открыть оригинал», «Удалить строку».
+* **Главная кнопка спрашивает:** «Вставить распознанные данные в поля формы?»
+  — форма заполняется только после ответа «Да».
 * **Файлы — таблица со статусами** («ожидает», «распознаётся…», «готово»,
   «ошибка»), строки подсвечены цветом. Пока файлов нет, вместо таблицы
   показана подписанная зона перетаскивания.
-* **Кнопки разделены:** слева второстепенная «+ Добавить файлы», справа
-  главная «Распознать»; «Открыть оригинал» и «Показать распознанный текст»
-  переехали в контекстное меню строки, «Отменить обработку» видна только
-  во время распознавания.
-* **Поля без колонок «Подтвердить» и «Действие»**: «Что нашли», «Значение»,
-  «Куда попадёт в форме». Непрочитанное поле видно серым («— не найдено —»),
-  но перенос не блокирует.
+* **Галочек подтверждения нет:** переносится всё, что распознано и прошло
+  проверку формата. Спорные поля не переносятся — о них сказано в карточке
+  и в итоговом окне.
 * Полный текст объяснений — в кнопке «?» в правом верхнем углу.
 
 Группировку (водитель / организация / машина) считает `core/import_entities.py`,
@@ -120,16 +127,17 @@ HELP_TEXT = (
     "2. Нажмите «Распознать» — документы прочитает облако (GigaChat) или\n"
     "   локальный OCR. Ход работы виден в таблице файлов: «ожидает»,\n"
     "   «распознаётся…», «готово», «ошибка».\n"
-    "3. Проверьте, что нашлось: слева — поле и значение, справа — куда оно\n"
-    "   попадёт в форме и что там сейчас.\n"
-    "4. Нажмите «Перенести в форму». Подтверждать поля не нужно: переносится\n"
-    "   всё, что распознано.\n"
+    "3. Проверьте карточку: водитель, паспорт, ВУ, тягач, полуприцеп —\n"
+    "   так же, как вы пишете их сами. Чего в документах нет — сказано\n"
+    "   в конце карточки одной строкой «Не найдено: …».\n"
+    "4. Нажмите «Вставить данные в поля». Программа СПРОСИТ: «Вставить\n"
+    "   распознанные данные в поля формы?» — и заполнит форму только после\n"
+    "   ответа «Да».\n"
     "\n"
-    "Чего в документах нет — видно серым «— не найдено —»: такие поля можно\n"
-    "заполнить в форме вручную, перенос они не блокируют.\n"
-    "Поле в дереве правится двойным кликом. Правый клик по строке — «Открыть\n"
-    "оригинал», «Показать распознанный текст», «Скопировать значение»,\n"
-    "«Удалить строку» (строка не пойдёт в форму).\n"
+    "Кнопка «Подробнее» показывает служебный вид: какие поля из какого файла\n"
+    "и куда они попадут. Там же поле правится двойным кликом, а правый клик\n"
+    "по строке даёт «Открыть оригинал», «Показать распознанный текст»,\n"
+    "«Скопировать значение», «Удалить строку».\n"
     "\n"
     "Рядом с именем файла указано, чем он прочитан: (GigaChat Vision) —\n"
     "облако; OCR локально (облако выключено / GigaChat недоступен / GigaChat\n"
@@ -216,6 +224,84 @@ def source_hint(method: str, model: str = "", note: str = "", reason: str = "") 
     if note and not reason:
         parts.append(str(note))
     return " ".join(part for part in parts if part)
+
+
+# ── простая карточка распознанного (задание оператора 09.12.2026) ──────
+#: Страницы стека: 0 — простая карточка, 1 — подробное дерево.
+CARD_PAGE, TREE_PAGE = 0, 1
+#: Подписи переключателя вида и главной кнопки.
+DETAILS_BUTTON = "Подробнее"
+SIMPLE_BUTTON = "Проще"
+APPLY_BUTTON = "Вставить данные в поля"
+APPLY_QUESTION_TITLE = "Вставить данные"
+APPLY_QUESTION = "Вставить распознанные данные в поля формы?"
+#: Водитель показывается тремя группами — как в паспорте и ВУ по отдельности.
+DRIVER_CARD_GROUPS = (
+    ("Водитель", ("full_name", "birth_date", "birth_place", "phone")),
+    ("Паспорт РФ", ("passport_series", "passport_number", "passport_issue_date",
+                    "passport_code", "passport_issuer", "registration_address")),
+    ("Водительское удостоверение", ("license_series", "license_number",
+                                    "license_issue_date", "license_expiry_date",
+                                    "license_categories")),
+)
+CARD_TITLES = {
+    "tractor": "Тягач",
+    "trailer": "Полуприцеп",
+    "vehicles": "Автомобиль",
+    "carrier": "Перевозчик",
+    "customer": "Заказчик",
+    "contract": "Договор",
+}
+CARD_FIELD_ORDER = {
+    "tractor": ("brand_model", "plate_number", "year", "color"),
+    "trailer": ("brand_model", "plate_number", "year", "color"),
+    "vehicles": ("vin", "brand_model", "plate_number", "year", "color", "vehicle_type"),
+}
+CARD_EMPTY = ("Поля не найдены. Проверьте, что снимок целиком в кадре, без бликов, "
+              "и что включена облачная обработка фото (Настройки).")
+
+
+def card_text(entities):
+    """
+    Карточка распознанного простым текстом — в том виде, как пишет оператор.
+
+    Группы: Водитель, Паспорт РФ, Водительское удостоверение, Тягач,
+    Полуприцеп, Автомобиль, Перевозчик, Заказчик, Договор. Внутри — строки
+    «Подпись: значение» и только по найденным полям. Спорные и ненайденные
+    поля перечисляются в конце: подробности и правка — в «Подробнее».
+    """
+    blocks, conflicts, missing = [], [], []
+    vehicle_numbers = 0
+    for entity in entities:
+        values = {value.field: value.value for value in entity.fields if value.readable}
+        labels = {value.field: value.label for value in entity.fields}
+        conflicts.extend(value.label for value in entity.conflict_fields())
+        missing.extend(value.label for value in entity.unreadable_fields())
+        if entity.section == "driver":
+            for title, keys in DRIVER_CARD_GROUPS:
+                lines = [f"{labels.get(key) or LABELS.get(key, key)}: {values[key]}"
+                         for key in keys if values.get(key)]
+                if lines:
+                    blocks.append(title + "\n" + "\n".join("  " + line for line in lines))
+            continue
+        order = CARD_FIELD_ORDER.get(entity.section) or tuple(SCHEMA.get(entity.section, ()))
+        lines = [f"{labels.get(key) or LABELS.get(key, key)}: {values[key]}"
+                 for key in order if values.get(key)]
+        if not lines:
+            continue
+        title = CARD_TITLES.get(entity.section, entity.heading)
+        if entity.section == "vehicles":
+            vehicle_numbers += 1
+            title = f"{title} {vehicle_numbers}"
+        blocks.append(title + "\n" + "\n".join("  " + line for line in lines))
+    if conflicts:
+        unique = ", ".join(dict.fromkeys(conflicts))
+        blocks.append("⚠ Разные значения в документах: " + unique + ".\n"
+                      "  Выберите нужное в «Подробнее» или поправьте поле в форме.")
+    if missing:
+        unique = ", ".join(dict.fromkeys(missing))
+        blocks.append("Не найдено: " + unique + ".")
+    return "\n\n".join(blocks)
 
 # ── оформление строк ──
 #: Спорное поле (источники дают разные значения) — светло-красный фон:
@@ -412,6 +498,12 @@ class DocumentImportDialog(QDialog):
         self.add_button.clicked.connect(self.choose_files)
         bar.addWidget(self.add_button)
         bar.addStretch(1)
+        # Вид: простая карточка (по умолчанию) ↔ подробное дерево с источниками.
+        self.view_button = theme.secondary_button(
+            DETAILS_BUTTON, "Показать источники, файлы и куда попадёт каждое поле")
+        self.view_button.clicked.connect(self.toggle_details)
+        self.view_button.setVisible(False)
+        bar.addWidget(self.view_button)
         self.start_button = theme.primary_button(
             "Распознать", "Прочитать документы и показать найденные поля")
         self.start_button.setIcon(action_icon("recognize.svg"))
@@ -475,7 +567,20 @@ class DocumentImportDialog(QDialog):
         self.tree.setContextMenuPolicy(Qt.CustomContextMenu)
         self.tree.customContextMenuRequested.connect(self._show_tree_menu)
         self.tree.itemChanged.connect(self._on_item_changed)
-        layout.addWidget(self.tree, 1)
+
+        # ── вид по умолчанию: ПРОСТАЯ КАРТОЧКА, дерево — по кнопке «Подробнее» ──
+        # Оператор должен видеть распознанное как обычный текст («Водитель: …,
+        # Паспорт РФ: …»), а не разбираться в колонках «что нашли / куда попадёт».
+        self.card = QPlainTextEdit()
+        self.card.setReadOnly(True)
+        self.card.setObjectName("importCard")
+        self.card.setPlaceholderText("Здесь появится распознанное: водитель, паспорт, "
+                                     "ВУ, тягач, полуприцеп.")
+        self.details = QStackedWidget()
+        self.details.addWidget(self.card)      # CARD_PAGE
+        self.details.addWidget(self.tree)      # TREE_PAGE
+        self.details.setCurrentIndex(CARD_PAGE)
+        layout.addWidget(self.details, 1)
 
         self.errors = QLabel("")
         self.errors.setWordWrap(True)
@@ -491,9 +596,10 @@ class DocumentImportDialog(QDialog):
         self.close_button = theme.secondary_button("Закрыть", "Закрыть окно, ничего не перенося")
         self.close_button.clicked.connect(self.reject)
         footer.addWidget(self.close_button)
+        # Кнопка СПРАШИВАЕТ, вставлять ли найденное в поля (задание оператора).
         self.apply_button = theme.primary_button(
-            "Перенести в форму", "Перенести в форму все распознанные поля")
-        self.apply_button.clicked.connect(self.apply)
+            APPLY_BUTTON, "Заполнить форму найденным. Программа спросит подтверждение")
+        self.apply_button.clicked.connect(self.confirm_apply)
         self.apply_button.setEnabled(False)
         footer.addWidget(self.apply_button)
         layout.addLayout(footer)
@@ -877,6 +983,9 @@ class DocumentImportDialog(QDialog):
         self.targets = {}
         self._set_errors("")
         self.load_rows([])
+        # Новое распознавание начинается с простой карточки, а не с дерева.
+        self.details.setCurrentIndex(CARD_PAGE)
+        self.view_button.setText(DETAILS_BUTTON)
         for name in self.file_rows:
             self.file_fields[name] = 0
             self.file_notes[name] = ""
@@ -1156,7 +1265,7 @@ class DocumentImportDialog(QDialog):
         self.render()
 
     def render(self):
-        """Пересобирает дерево: сущность → источник → поля."""
+        """Пересобирает карточку и дерево: сущность → источник → поля."""
         self.entities = entities_from_rows(self.rows)
         self._items, self._field_items, self._unreadable_items = {}, {}, []
         self._rendering = True
@@ -1168,11 +1277,30 @@ class DocumentImportDialog(QDialog):
             self.tree.expandAll()
         finally:
             self._rendering = False
+        self._refresh_card()
         self._refresh_progress(entities=self.entities)
         self._refresh_summary()
         logger.info("Импорт документов: сущностей=%s, спорных полей=%s, переносимых=%s",
                     len(self.entities), len(detect_conflicts(self.entities)),
                     self.transferable_count())
+
+    def _refresh_card(self):
+        """Простая карточка распознанного — вид по умолчанию."""
+        text = card_text(self.entities) if self.entities else ""
+        self.card.setPlainText(text or (CARD_EMPTY if self.reported_sources else ""))
+        # Переключатель вида нужен, только когда есть что показывать.
+        self.view_button.setVisible(bool(self.entities))
+
+    def toggle_details(self):
+        """«Подробнее» ⇄ «Проще»: карточка и дерево с источниками."""
+        if self.details.currentIndex() == CARD_PAGE:
+            self.details.setCurrentIndex(TREE_PAGE)
+            self.view_button.setText(SIMPLE_BUTTON)
+            self.view_button.setToolTip("Вернуться к простой карточке распознанного")
+        else:
+            self.details.setCurrentIndex(CARD_PAGE)
+            self.view_button.setText(DETAILS_BUTTON)
+            self.view_button.setToolTip("Показать источники, файлы и куда попадёт каждое поле")
 
     def _add_entity_item(self, entity):
         top = QTreeWidgetItem(self.tree, [entity.display_name, "", ""])
@@ -1629,7 +1757,7 @@ class DocumentImportDialog(QDialog):
     # ─────────────────────────────────────────────────────────
 
     def apply(self):
-        """Переносит в форму ВСЕ распознанные поля: подтверждать нечего."""
+        """Переносит в форму ВСЕ распознанные поля. True — всё перенесено без замечаний."""
         logger.info("Импорт документов: перенос распознанных полей")
         latest = form_snapshot(self.window)
         destinations, candidates = OrderedDict(), []
@@ -1639,13 +1767,13 @@ class DocumentImportDialog(QDialog):
             if not destination:
                 QMessageBox.warning(self, "Выберите цель",
                                     "Выберите целевую запись для распознанных полей.")
-                return
+                return False
             section, target = destination
             if section == "vehicles" and isinstance(target, int) and target >= len(latest["vehicles"]):
                 logger.warning("Импорт документов: перенос отклонён, целевая запись удалена")
                 QMessageBox.warning(self, "Запись удалена",
                                     "Целевой автомобиль удалён из формы. Выберите новую запись.")
-                return
+                return False
             for value in entity.fields:
                 if (entity.uid, value.field) in self.removed:
                     continue
@@ -1675,7 +1803,7 @@ class DocumentImportDialog(QDialog):
             members = list(members.values())
             if len(members) > 1 and self._mixed_entities(members):
                 self._report_mixed_entities(members, destination)
-                return
+                return False
 
         # Повтор одного и того же поля из разных файлов — не ошибка: одинаковые
         # значения переносятся один раз, а разные означают конфликт источников,
@@ -1707,7 +1835,7 @@ class DocumentImportDialog(QDialog):
             logger.info("Импорт документов: перенос пропущен, переносимых полей нет")
             self.snapshot = latest
             self._refresh_summary()
-            return
+            return False
 
         for destination, members in change_entities.items():
             # Спрашиваем только о реальном смешивании: разные сущности принесли
@@ -1720,15 +1848,39 @@ class DocumentImportDialog(QDialog):
                     f"«{TITLES[destination[0]]}»?",
                     QMessageBox.Yes | QMessageBox.No, QMessageBox.No)
                 if answer != QMessageBox.Yes:
-                    return
+                    return False
         if changes:
             apply_approved(self.window, changes)
             logger.info("Импорт документов: перенесено полей=%s", len(changes))
         self.snapshot = form_snapshot(self.window)
         if conflicts or invalid or stale or unmapped:
             self._report_skipped(conflicts, invalid, stale, unmapped, len(changes))
-            return
+            return False
         self._report_done(len(changes))
+        return True
+
+    def confirm_apply(self):
+        """
+        Главная кнопка: СПРАШИВАЕТ, вставлять ли распознанное в поля.
+
+        Задание оператора 09.12.2026: одна кнопка «Вставить данные в поля»,
+        которая сначала спрашивает подтверждение, а не заполняет форму молча.
+        Если всё перенесено без замечаний — окно закрывается, и оператор видит
+        заполненную форму.
+        """
+        if self.transferable_count() <= 0:
+            return False
+        answer = QMessageBox.question(
+            self, APPLY_QUESTION_TITLE, APPLY_QUESTION,
+            QMessageBox.Yes | QMessageBox.No, QMessageBox.Yes)
+        if answer != QMessageBox.Yes:
+            logger.info("Импорт документов: оператор отказался вставлять данные")
+            self.status.setText("Данные в поля не вставлены: окно можно закрыть.")
+            return False
+        applied = self.apply()
+        if applied:
+            self.accept()
+        return applied
 
     @staticmethod
     def _mixed_entities(members):

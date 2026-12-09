@@ -108,7 +108,9 @@ def test_dialog_explains_itself_in_one_line(dialog):
     help_text = dialog.help_button.toolTip()
     assert dialog.help_button.text() == "?"
     assert "Проверка документов" in help_text
-    assert "Перенести в форму" in help_text
+    # Главная кнопка спрашивает подтверждение, а не переносит молча.
+    assert "Вставить данные в поля" in help_text
+    assert "распознанные данные в поля формы" in help_text
     assert "Галочек" not in help_text
 
 
@@ -126,9 +128,10 @@ def test_header_has_no_checkbox_controls(dialog):
 
 
 def test_main_buttons_are_highlighted(dialog):
-    """«Распознать» и «Перенести в форму» — главные кнопки темы."""
+    """«Распознать» и «Вставить данные в поля» — главные кнопки темы."""
     assert dialog.start_button.objectName() == "primary"
     assert dialog.apply_button.objectName() == "primary"
+    assert dialog.apply_button.text() == "Вставить данные в поля"
     assert dialog.add_button.objectName() == "secondary"
     assert dialog.cancel_button.objectName() == "secondary"
     # «Отменить обработку» видна только во время распознавания.
@@ -705,3 +708,110 @@ def test_hover_over_import_tree_does_not_crash(dialog):
             tree.itemEntered.emit(node, column)
 
     assert top.toolTip(0), "подсказка узла проставлена"
+
+
+# ─────────────────────────────────────────────────────────────
+# Простая карточка распознанного и вопрос «вставить в поля?»
+# (задание оператора 09.12.2026: «загружаемые документы распознавали
+# документы в том формате, в котором я направил», с подтверждением)
+# ─────────────────────────────────────────────────────────────
+
+def test_simple_card_is_the_default_view(dialog):
+    """Вид по умолчанию — карточка «Водитель / Паспорт РФ / …», а не дерево."""
+    from ui.document_import_dialog import CARD_PAGE
+
+    load(dialog, driver_evidence())
+    assert dialog.details.currentIndex() == CARD_PAGE
+    assert dialog.view_button.text() == "Подробнее"
+
+    card = dialog.card.toPlainText()
+    assert "Водитель" in card
+    assert "Наименование / ФИО: " + FIO in card
+    assert "Дата рождения: " + BIRTH in card
+    assert "Паспорт РФ" in card
+    assert "Серия паспорта: " + PASSPORT_SERIES in card
+    assert "Номер паспорта: " + PASSPORT_NUMBER in card
+    assert "Полуприцеп" in card
+    assert "Цвет: красный" in card
+    assert "Перевозчик" in card
+    assert "ИНН: " + INN in card
+    # Чего в документах нет — одной строкой в конце карточки.
+    assert "Не найдено:" in card
+
+
+def test_card_does_not_show_sources_or_targets(dialog):
+    """В карточке нет колонок «источник» и «куда попадёт» — это для «Подробнее»."""
+    load(dialog, driver_evidence())
+    card = dialog.card.toPlainText()
+
+    assert "📄" not in card
+    assert "Куда попадёт" not in card
+    assert "GigaChat Vision" not in card
+
+
+def test_details_toggle_shows_source_tree(dialog):
+    from ui.document_import_dialog import CARD_PAGE, TREE_PAGE
+
+    load(dialog, driver_evidence())
+    dialog.toggle_details()
+    assert dialog.details.currentIndex() == TREE_PAGE
+    assert dialog.view_button.text() == "Проще"
+
+    dialog.toggle_details()
+    assert dialog.details.currentIndex() == CARD_PAGE
+    assert dialog.view_button.text() == "Подробнее"
+
+
+def test_apply_button_asks_before_inserting(window, dialog, monkeypatch):
+    """Кнопка спрашивает «Вставить распознанные данные в поля формы?»."""
+    from PyQt5.QtWidgets import QMessageBox
+    from ui.document_import_dialog import APPLY_QUESTION, APPLY_QUESTION_TITLE
+
+    asked = []
+
+    def question(parent, title, text, buttons, default):
+        asked.append((title, text))
+        return QMessageBox.Yes
+
+    monkeypatch.setattr(QMessageBox, "question", question)
+    load(dialog, driver_evidence())
+
+    assert dialog.confirm_apply() is True
+    assert asked == [(APPLY_QUESTION_TITLE, APPLY_QUESTION)]
+    assert window.driver_tab.get_data()["full_name"] == FIO
+    # Всё перенесено — окно закрылось, оператор видит форму.
+    assert dialog.result() == dialog.Accepted
+
+
+def test_apply_button_does_not_insert_on_no(window, dialog, monkeypatch):
+    """Ответ «Нет» — форма не тронута, окно открыто."""
+    from PyQt5.QtWidgets import QMessageBox
+
+    monkeypatch.setattr(QMessageBox, "question", lambda *a, **k: QMessageBox.No)
+    load(dialog, driver_evidence())
+
+    assert dialog.confirm_apply() is False
+    assert window.driver_tab.get_data()["full_name"] == ""
+    assert dialog.result() == 0
+    assert "не вставлены" in dialog.status.text()
+
+
+def test_apply_returns_ready_only_when_everything_applied(window, dialog):
+    """apply() сообщает «всё перенесено», чтобы окно могло закрыться."""
+    load(dialog, driver_evidence())
+    assert dialog.apply() is True
+
+
+def test_card_text_is_plain_and_grouped():
+    """Карточка собирается из сущностей без обращения к окну (чистая функция)."""
+    from core.document_import_service import Evidence, compare_fields
+    from core.import_entities import entities_from_rows
+    from ui.document_import_dialog import card_text
+
+    entities = entities_from_rows(compare_fields(driver_evidence()))
+    lines = card_text(entities)
+
+    assert "Водитель" in lines
+    assert "  Наименование / ФИО: " + FIO in lines
+    assert "Паспорт РФ" in lines
+    assert "Полуприцеп" in lines

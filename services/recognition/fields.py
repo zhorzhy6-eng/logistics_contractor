@@ -267,7 +267,9 @@ def _vehicle(lines, text):
             if re.search(r"год\s+выпуска|year\s+of\s+manufacture", line, re.I):
                 fields["year"] = _one(r"\b(?:19|20)[0-9]{2}\b", " ".join(lines[max(0,i-1):i+3]))
     # Colour vocabulary is categorical; no approximate string substitution.
-    color = _one(r"\b(БЕЛЫЙ|СЕРЫЙ|ЧЕРНЫЙ|ЧЁРНЫЙ|СИНИЙ|КРАСНЫЙ|ЗЕЛЕНЫЙ|ЗЕЛЁНЫЙ|ЖЕЛТЫЙ|ЖЁЛТЫЙ|КОРИЧНЕВЫЙ)\b", text, re.I)
+    color = _one(r"\b(БЕЛЫЙ|СЕРЫЙ|ЧЕРНЫЙ|ЧЁРНЫЙ|СИНИЙ|КРАСНЫЙ|ЗЕЛЕНЫЙ|ЗЕЛЁНЫЙ|ЖЕЛТЫЙ|"
+                 r"ЖЁЛТЫЙ|КОРИЧНЕВЫЙ|ОРАНЖЕВЫЙ|ГОЛУБОЙ|ФИОЛЕТОВЫЙ|БОРДОВЫЙ|РОЗОВЫЙ|"
+                 r"БЕЖЕВЫЙ|ЗОЛОТИСТЫЙ|СЕРЕБРИСТЫЙ|ХАКИ)\b", text, re.I)
     fields["color"] = color
     for region in _following(lines, r"^марка(?:\s*[,/]\s*модель)?\s*|^модель\s*", 2):
         for line in region:
@@ -483,6 +485,41 @@ def _label_value(lines, pattern, limit=3, stop=_NEW_LABEL):
             parts.append(candidate.strip(" :|—"))
         values.append(" ".join(p for p in parts if p))
     values = [v for v in dict.fromkeys(values) if v and len(v) > 1]
+    return values[0] if len(values) == 1 else ""
+
+
+def _inline_value(lines, pattern, stop_pattern=""):
+    """Значение метки, стоящей В СЕРЕДИНЕ строки, до следующей метки.
+
+    Свободная карточка держит несколько меток в одной строке: «Паспорт РФ:
+    00 00 000000, выдан 01.01.2001, код подразделения: 000-000 Кем выдан:
+    Отделением УФМС … Адрес регистрации: …». Разбор по НАЧАЛУ строки
+    (`_label_value`) такие метки не видит вовсе, и «Кем выдан» с адресом
+    регистрации терялись, хотя в тексте они есть.
+
+    Любое сомнение — пусто: если метка встретилась с разными значениями,
+    возвращается пустая строка, а не первое попавшееся (правило разбора —
+    не угадывать).
+    """
+    values = []
+    for index, line in enumerate(lines):
+        match = re.search(pattern, line, re.I)
+        if not match:
+            continue
+        tail = line[match.end():].strip(" :|—")
+        if stop_pattern:
+            cut = re.search(stop_pattern, tail, re.I)
+            if cut:
+                tail = tail[:cut.start()]
+        parts = [tail]
+        for candidate in lines[index + 1:index + 3]:
+            if _NEW_LABEL.match(candidate) or re.search(pattern, candidate, re.I):
+                break
+            if stop_pattern and re.search(stop_pattern, candidate, re.I):
+                break
+            parts.append(candidate.strip(" :|—"))
+        values.append(" ".join(part for part in parts if part).strip(" :|—"))
+    values = [value for value in dict.fromkeys(values) if value and len(value) > 1]
     return values[0] if len(values) == 1 else ""
 
 
@@ -716,22 +753,38 @@ def _license_categories(text):
     Категории ВУ строкой: «B, C, CE» (значения через запятую сохраняются),
     слитные написания разбираются по буквам: «BC» → «B, C».
     Прочерк («категории —») категорией не считается.
+
+    Категория — это буква с необязательной цифрой и подкатегорией
+    (C, CE, C1, C1E, D, BE, Tm, A1), поэтому цифра в токене разрешена.
+    Раньше цифра не входила в разбор значения, и «C1E» распадалось на
+    «C» и «E», а сама «C1» исчезала.
     """
     match = re.search(
-        r"категори[а-яё]*\b\s*[:\-–—]?\s*([A-Za-zА-Яа-я][A-Za-zА-Яа-я,.\s]{0,24})",
+        r"категори[а-яё]*\b\s*[:\-–—]?\s*([A-Za-zА-Яа-я0-9][A-Za-zА-Яа-я0-9,.\s]{0,24})",
         text, re.I)
     if not match:
         return ""
     raw = re.split(r"\b(?:срок|до|выдан|выдано|дата|номер|серия)\b", match.group(1), flags=re.I)[0]
-    tokens = re.findall(r"[A-ZА-Я]{1,3}", raw.upper())
-    if not tokens:
-        return ""
-    if "," in raw:
-        items = list(tokens)
+    items = []
+    if "," in raw or ";" in raw:
+        # Список через запятую: категория — буква с необязательной цифрой и
+        # подкатегорией («C, C1, CE, C1E, M»), поэтому берётся целиком.
+        for chunk in re.split(r"[,.;]", raw):
+            token = re.match(r"([A-ZА-Я][A-ZА-Я0-9]{0,2})\b", chunk.strip().upper())
+            if token:
+                items.append(token.group(1))
     else:
-        items = []
-        for token in tokens:
-            items.extend(list(token) if len(token) > 1 else [token])
+        # Без запятых: каждое слово — категория, слитные («BC») разбираются
+        # по буквам. Токен с цифрой («C1E») остаётся целым.
+        for chunk in raw.split():
+            token = re.match(r"([A-ZА-Я][A-ZА-Я0-9]{0,2})\b", chunk.upper())
+            if not token:
+                continue
+            value = token.group(1)
+            if len(value) > 1 and not re.search(r"[0-9]", value):
+                items.extend(list(value))
+            else:
+                items.append(value)
     ordered = list(dict.fromkeys(items))
     return ", ".join(ordered)
 
@@ -760,7 +813,7 @@ def _driver_license(lines):
             fields["license_issue_date"] = dates[0]
     else:
         fields["license_issue_date"] = issued.group(1)
-    expiry = re.search(r"(?:срок\s+до|действительн[а-яё]*\s+до)\s*(" + DATE + r")", block, re.I)
+    expiry = re.search(r"(?:срок\s+(?:действия\s+)?до|действительн[а-яё]*\s+до)\s*(" + DATE + r")", block, re.I)
     if expiry:
         fields["license_expiry_date"] = expiry.group(1)
     categories = _license_categories(block)
@@ -783,7 +836,25 @@ _PLATE_RU_PATTERNS = (
 )
 #: Иностранный номер читается как есть: смешанный токен из букв и цифр.
 _MIXED_PLATE_RE = re.compile(r"\b([A-Za-zА-Яа-я0-9]{5,12})\b")
-_COLOR_RE = re.compile(r"\b(?:бел|сер|ч[её]рн|син|красн|зел[её]н|ж[её]лт|коричнев)\w*", re.I)
+_COLOR_RE = re.compile(
+    r"\b(?:бел|сер|ч[её]рн|син|красн|зел[её]н|ж[её]лт|коричнев|оранжев|голуб|"
+    r"фиолетов|бордов|розов|беж|золотист|серебрист|перламутр|хаки|салатов|"
+    r"вишнев|графит)\w*",
+    re.I,
+)
+#: Метка марки в свободной записи: «Марка/модель:», «Марка, модель:», «Марка:».
+#: Без неё в марку попадал остаток подписи («/модель: ТЕСТ-123»).
+_BRAND_LABEL_RE = re.compile(
+    r"^\s*(?:марка\s*[,/]\s*модель|марка\s+модель|марка|модель)\s*[:\-–—]?\s+", re.I)
+#: Год выпуска внутри блока техники: «Год выпуска ТС: 2012».
+_VEHICLE_YEAR_RE = re.compile(
+    r"год\s+выпуска(?:\s+тс)?\s*[:\-–—]?\s*((?:19|20)[0-9]{2})", re.I)
+#: Госномер ПО МЕТКЕ. Раньше номер искался первым «смешанным» токеном, и
+#: марка вида «TYS9350TCL» перебивала настоящий номер прицепа.
+_PLATE_LABEL_RE = re.compile(
+    r"(?:госномер|г/н|гос\.?\s*номер|регистрационный\s+знак|"
+    r"номер\s+(?:полу)?прицепа|номер\s+тягача)\s*[:\-–—]?\s*"
+    r"([A-Za-zА-Яа-я0-9]+(?:\s?[0-9]{2,3})?)", re.I)
 _BRAND_STOP_RE = re.compile(
     r"[,;]|\bгосномер\b|\bг/н\b|\bгос\.?\s*номер\b|\bрегистрационный\s+знак\b|\bцвет\b|\bгод\s+выпуска\b",
     re.I,
@@ -803,15 +874,28 @@ def _plate_from_text(text):
 
 
 def _vehicle_block_fields(block):
-    """Марка, госномер и цвет одного блока техники."""
+    """Марка, госномер, год и цвет одного блока техники."""
     fields = {}
     head = _BRAND_STOP_RE.split(block, maxsplit=1)[0]
-    brand = re.sub(r"^\s*(?:марка|модель)\s*[:\-–—]?\s*", "", head, flags=re.I).strip(" ,;:-–—")
+    brand = _BRAND_LABEL_RE.sub("", head).strip(" ,;:-–—")
+    if brand and re.search(r"[A-Za-zА-Яа-я]", brand):
+        # Подпись могла остаться склеенной с названием: «Марка/модель: X».
+        brand = re.sub(r"^(?:марка\s*[,/]\s*модель|марка|модель)\s*[:\-–—]?\s*", "",
+                       brand, flags=re.I).strip(" ,;:-–—")
     if brand and re.search(r"[A-Za-zА-Яа-я]", brand):
         fields["brand_model"] = brand
-    plate = _plate_from_text(block)
+    plate = ""
+    labelled = _PLATE_LABEL_RE.search(block)
+    if labelled:
+        candidate = labelled.group(1).strip()
+        plate = _plate_from_text(candidate) or candidate
+    if not plate:
+        plate = _plate_from_text(block)
     if plate:
         fields["plate_number"] = plate
+    year = _VEHICLE_YEAR_RE.search(block)
+    if year:
+        fields["year"] = year.group(1)
     color = _COLOR_RE.search(block)
     if color:
         fields["color"] = color.group(0)
@@ -838,6 +922,15 @@ def _tractor_trailer(lines):
                 parts.append(candidate)
             block = " ".join(part for part in parts if part).strip(" :|—")
             fields = _vehicle_block_fields(block)
+            # «Форма собственности: Аренда» стоит СЛЕДУЮЩЕЙ строкой после
+            # блока и в форму не переносится (такого поля в форме нет), но
+            # оператор должен видеть, что программа её прочитала.
+            for candidate in lines[index + 1:index + 3]:
+                ownership = re.search(r"форма\s+собственности\s*[:\-–—]?\s*(.+)",
+                                      candidate, re.I)
+                if ownership:
+                    fields["_ownership"] = ownership.group(1).strip(" .")
+                    break
             if fields:
                 found[section] = fields
             break
@@ -853,12 +946,26 @@ def _driver_card(lines, text):
     fields.update(_driver_license(lines))
     if not fields.get("passport_issue_date"):
         fields["passport_issue_date"] = _label_date(lines, r"дата\s+выдачи(?!\s+водительского)")
-    # Метка обязана иметь разделитель: иначе строка «выдан 20.06.2015»
-    # считалась вторым кандидатом и значение отбрасывалось как неоднозначное.
-    issuer = _label_value(lines, r"^\s*(?:кем\s+выдан\b|выдан[оа]?\s*[:\-–—])", 2)
+    # Кем выдан и адрес регистрации в свободной записи стоят в СЕРЕДИНЕ
+    # строки паспорта («… код подразделения: 000-000 Кем выдан: …»), поэтому
+    # сначала пробуется разбор по месту метки, а прежний разбор по началу
+    # строки остаётся запасным для размеченных бланков.
+    issuer = _inline_value(
+        lines, r"(?:кем\s+выдан|выдан[оа]?\s*[:\-–—])",
+        r"адрес\s+регистрации|адрес\s+места\s+жительства|прописк|"
+        r"водительское\s+удостоверение|тягач|полуприцеп|телефон|тел\b")
+    if not issuer:
+        # Метка обязана иметь разделитель: иначе строка «выдан 20.06.2015»
+        # считалась вторым кандидатом и значение отбрасывалось как неоднозначное.
+        issuer = _label_value(lines, r"^\s*(?:кем\s+выдан\b|выдан[оа]?\s*[:\-–—])", 2)
     fields["passport_issuer"] = re.sub(r"\s*\d{2}\.\d{2}\.\d{4}.*$", "", issuer).strip()
     fields["birth_place"] = _label_value(lines, r"место\s+рождения", 2)
-    fields["registration_address"] = _label_value(lines, r"^\s*(?:прописка|адрес\s+регистрации)", 2)
+    address = _inline_value(
+        lines, r"(?:адрес\s+регистрации|адрес\s+места\s+жительства|прописк[а-яё]*)",
+        r"водительское\s+удостоверение|тягач|полуприцеп|телефон|тел\b|собственник|паспорт")
+    if not address:
+        address = _label_value(lines, r"^\s*(?:прописка|адрес\s+регистрации)", 2)
+    fields["registration_address"] = address
     phone = _label_value(lines, r"^\s*(?:тел|телефон)\b\.?", 1)
     number = re.search(r"\+?[0-9][0-9\s\-()]{9,}", phone)
     fields["phone"] = number.group(0).strip() if number else phone
