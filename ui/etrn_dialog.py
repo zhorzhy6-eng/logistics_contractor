@@ -37,7 +37,7 @@ import re
 from typing import Any, Callable, Dict, List, Optional
 
 from PyQt5.QtWidgets import (
-    QComboBox, QDialog, QFormLayout, QGroupBox, QHBoxLayout,
+    QComboBox, QDialog, QFileDialog, QFormLayout, QGroupBox, QHBoxLayout,
     QLabel, QLineEdit, QMessageBox, QPushButton, QScrollArea, QTableWidget,
     QTableWidgetItem, QVBoxLayout, QWidget,
 )
@@ -61,6 +61,8 @@ from services.etrn.model_specs import (
 )
 from core.data.contract_data import ContractData
 from core.etrn.format import DEFAULT_LEASE_DOC, OWNERSHIP_TYPES
+from core.etrn.parser import IncomingTitleError, parse_title
+from ui.etrn_incoming_dialog import IncomingTitleDialog
 from core.etrn import (
     EtrnDataError,
     build_xml,
@@ -542,6 +544,144 @@ class EtrnDialog(QDialog):
         self.order_extra = QLineEdit("")
         self.order_extra.setPlaceholderText("например: к договору №ТЭ0909/01 от 09.09.2026")
         form.addRow("Основание (доп.):", self.order_extra)
+
+        self.btn_incoming = QPushButton("📥 Входящая ЭТрН")
+        self.btn_incoming.setToolTip(
+            "Открыть накладную контрагента (XML титула грузоотправителя): "
+            "данные переносятся в форму без ручного ввода"
+        )
+        self.btn_incoming.clicked.connect(self._on_load_incoming)
+        form.addRow("", self.btn_incoming)
+
+    # ─────────────────────────────────────────────────────────
+    # Импорт входящей ЭТрН
+    # ─────────────────────────────────────────────────────────
+
+    def _on_load_incoming(self) -> None:
+        """Выбор файла накладной контрагента: разбор и показ данных."""
+        path, _ = QFileDialog.getOpenFileName(
+            self, "Входящая ЭТрН", "",
+            "Файл обмена (*.xml);;Все файлы (*)",
+        )
+        if not path:
+            return
+        try:
+            with open(path, "rb") as handle:
+                payload = handle.read()
+        except OSError as exc:
+            QMessageBox.warning(self, "Входящая ЭТрН", f"Файл не прочитан: {exc}")
+            return
+        try:
+            title = parse_title(payload)
+        except IncomingTitleError as exc:
+            QMessageBox.warning(self, "Входящая ЭТрН", str(exc))
+            return
+        IncomingTitleDialog(self, title, self._apply_incoming).exec_()
+
+    @staticmethod
+    def _incoming_vehicles(title: Dict[str, Any]) -> List[Dict[str, str]]:
+        """
+        Позиции груза → перевозимые машины.
+
+        В ``НаимГруз`` VIN идёт в конце («JETOUR DASHING EC3DLUFD2TC018297»):
+        вытаскиваем его отдельно, остаток — марка/модель.
+        """
+        vehicles: List[Dict[str, str]] = []
+        for item in title.get("cargo") or []:
+            name = str(item.get("name") or "").strip()
+            match = re.search(r"([A-HJ-NPR-Z0-9]{17})", name.upper())
+            vin = match.group(1) if match else ""
+            brand = name.replace(vin, "").strip(" -,")
+            vehicles.append({
+                "vin": vin,
+                "brand_model": brand or name,
+                "mass": str(item.get("mass") or ""),
+                "length": str(item.get("length") or ""),
+                "width": str(item.get("width") or ""),
+                "height": str(item.get("height") or ""),
+            })
+        return vehicles
+
+    def _apply_incoming(self, title: Dict[str, Any]) -> None:
+        """
+        Переносит данные накладной контрагента в форму.
+
+        Заменяются номер, дата, транспорт и груз; заказчик и заявка
+        заполняются, только если в форме пусто, — чужой документ не должен
+        затирать уже введённые реквизиты наших сторон.
+        """
+        title = title or {}
+        if title.get("number"):
+            self.number_edit.setText(str(title["number"]))
+        if title.get("date"):
+            self.date_edit.setText(str(title["date"]))
+        if title.get("order_number") and not self.order_number.text().strip():
+            self.order_number.setText(str(title["order_number"]))
+        if title.get("order_date") and not self.order_date.text().strip():
+            self.order_date.setText(str(title["order_date"]))
+
+        customer = title.get("customer") or {}
+        if customer.get("name") and not self.customer_name.text().strip():
+            self.customer_name.setText(str(customer["name"]))
+            if customer.get("inn") and not self.customer_inn.text().strip():
+                self.customer_inn.setText(str(customer["inn"]))
+            if customer.get("kpp") and not self.customer_kpp.text().strip():
+                self.customer_kpp.setText(str(customer["kpp"]))
+            if customer.get("phone") and not self.customer_phone.text().strip():
+                self.customer_phone.setText(str(customer["phone"]))
+
+        vehicle = title.get("vehicle") or {}
+        if vehicle.get("type"):
+            self.vehicle_type.setText(str(vehicle["type"]))
+        if vehicle.get("capacity"):
+            self.vehicle_capacity.setText(str(vehicle["capacity"]))
+        if vehicle.get("volume"):
+            self.vehicle_volume.setText(str(vehicle["volume"]))
+        if vehicle.get("owner_type"):
+            index = self.owner_type.findData(str(vehicle["owner_type"]))
+            if index >= 0:
+                self.owner_type.setCurrentIndex(index)
+        lease = vehicle.get("lease") or {}
+        if lease.get("number"):
+            self.lease_number.setText(str(lease["number"]))
+        if lease.get("date"):
+            self.lease_date.setText(str(lease["date"]))
+
+        trailer = title.get("trailer") or {}
+        if trailer.get("plate"):
+            self.trailer_type.setText(str(trailer.get("type") or "Прицеп"))
+            if trailer.get("capacity"):
+                self.trailer_capacity.setText(str(trailer["capacity"]))
+            if trailer.get("volume"):
+                self.trailer_volume.setText(str(trailer["volume"]))
+            if trailer.get("owner_type"):
+                index = self.trailer_owner_type.findData(
+                    str(trailer["owner_type"]),
+                )
+                if index >= 0:
+                    self.trailer_owner_type.setCurrentIndex(index)
+
+        vehicles = self._incoming_vehicles(title)
+        if vehicles:
+            self.vehicles = vehicles
+            self.cargo_table.setRowCount(len(self.vehicles))
+            self._fill_cargo_table()
+
+        loading = title.get("loading") or {}
+        if loading.get("address"):
+            self.loading_address_label.setText(_clean_point_address(
+                loading["address"],
+            ))
+        if loading.get("datetime"):
+            self.loading_date.setText(str(loading["datetime"]).split()[0])
+        if loading.get("arrive"):
+            self.loading_time.setText(str(loading["arrive"]).split()[-1][:5])
+
+        QMessageBox.information(
+            self, "Входящая ЭТрН",
+            "Данные перенесены в форму. Проверьте номер, транспорт и груз "
+            "перед формированием файла.",
+        )
 
     def _build_organization_block(self) -> None:
         form = self._group("Своя организация и подписант")
@@ -1476,7 +1616,34 @@ class EtrnDialog(QDialog):
         self.cargo_table.setMinimumHeight(120)
         self.cargo_table.setColumnWidth(CARGO_FIELD_COLUMNS["vin"], 170)
         self.cargo_table.setColumnWidth(CARGO_FIELD_COLUMNS["brand_model"], 160)
+        self._fill_cargo_table()
+        form.addRow(self.cargo_table)
 
+        self.btn_save_models = QPushButton(
+            "💾 Запомнить массу и габариты для этих моделей"
+        )
+        self.btn_save_models.setToolTip(
+            "Сохранить значения таблицы в справочник моделей: следующие "
+            "машины этих моделей заполнятся автоматически"
+        )
+        self.btn_save_models.clicked.connect(self._on_save_cargo_models)
+        form.addRow("", self.btn_save_models)
+
+        self.btn_suggest_specs = QPushButton("🤖 Подсказать характеристики")
+        self.btn_suggest_specs.setToolTip(
+            "Заполнить пустые массу и габариты: справочник моделей, затем "
+            "черновик GigaChat — с подтверждением, без автозамены"
+        )
+        self.btn_suggest_specs.clicked.connect(self._on_suggest_specs)
+        form.addRow("", self.btn_suggest_specs)
+
+    def _fill_cargo_table(self) -> None:
+        """
+        Заполняет таблицу груза по ``self.vehicles``.
+
+        Отдельным методом, потому что таблицу перерисовывают не только при
+        создании окна: импорт входящей ЭТрН заменяет список машин.
+        """
         # Габариты машины не меняются от рейса к рейсу — их помнят по VIN.
         try:
             known_sizes = get_vehicle_sizes(
@@ -1515,25 +1682,6 @@ class EtrnDialog(QDialog):
                 )
             self._set_cargo_loading_combo(row, vehicle)
             self._set_cargo_unloading_combo(row, vehicle)
-        form.addRow(self.cargo_table)
-
-        self.btn_save_models = QPushButton(
-            "💾 Запомнить массу и габариты для этих моделей"
-        )
-        self.btn_save_models.setToolTip(
-            "Сохранить значения таблицы в справочник моделей: следующие "
-            "машины этих моделей заполнятся автоматически"
-        )
-        self.btn_save_models.clicked.connect(self._on_save_cargo_models)
-        form.addRow("", self.btn_save_models)
-
-        self.btn_suggest_specs = QPushButton("🤖 Подсказать характеристики")
-        self.btn_suggest_specs.setToolTip(
-            "Заполнить пустые массу и габариты: справочник моделей, затем "
-            "черновик GigaChat — с подтверждением, без автозамены"
-        )
-        self.btn_suggest_specs.clicked.connect(self._on_suggest_specs)
-        form.addRow("", self.btn_suggest_specs)
 
     def _set_cargo_loading_combo(self, row: int, vehicle: Dict[str, Any]) -> None:
         """

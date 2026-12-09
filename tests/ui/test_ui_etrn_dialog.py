@@ -2370,3 +2370,118 @@ def test_loading_block_shows_full_address(monkeypatch, qt_app, tmp_path):
         assert "Новое" in label
     finally:
         window.deleteLater()
+
+
+# ─────────────────────────────────────────────────────────────
+# Импорт входящей ЭТрН
+# ─────────────────────────────────────────────────────────────
+
+def _incoming_title():
+    """Разобранный титул: как будто пришёл от контрагента."""
+    return {
+        "id_file": "ON_TRNACLGROT_2BE_test",
+        "number": "ГАК-777/1", "date": "02.11.2026",
+        "order_number": "З-55", "order_date": "01.11.2026",
+        "sender": {"name": "ООО Отправитель", "inn": "9709112631",
+                   "kpp": "770801001", "phone": "+79011112233",
+                   "address": "Москва, ул Погрузочная, 1"},
+        "consignee": {"name": "АО Получатель", "inn": "7701234567"},
+        "carrier": {"name": "ООО Перевозчик", "inn": "6320033101"},
+        "customer": {"name": "ООО Заказчик", "inn": "7717156897",
+                     "kpp": "771701001", "phone": "+79007654321"},
+        "driver": {"fio": "Петров Пётр Петрович", "phone": "+79005556677",
+                   "license_series": "6312", "license_number": "998877",
+                   "license_date": "12.03.2021"},
+        "vehicle": {"plate": "Х456УК99", "type": "Автовоз",
+                    "capacity": "20", "volume": "120", "owner_type": "3",
+                    "lease": {"number": "А-7", "date": "01.02.2026"}},
+        "trailer": {"plate": "ЕВ777799", "type": "Полуприцеп",
+                    "capacity": "21", "volume": "125", "owner_type": "1"},
+        "cargo": [
+            {"name": "JETOUR DASHING EC3DLUFD2TC018297", "mass": "1963",
+             "places": "1"},
+            {"name": "HAVAL JOLION XZGFE04A5TA501089", "mass": "1500",
+             "places": "1"},
+        ],
+        "loading": {"address": "Погрузка 1 — Московская обл, склад 5",
+                    "datetime": "02.11.2026 09:00"},
+        "signer": {"fio": "Сидоров Сидор Сидорович",
+                   "position": "Генеральный директор", "status": "1"},
+        "is_expeditor": True,
+    }
+
+
+def test_incoming_button_exists_and_connected(monkeypatch, qt_app, tmp_path):
+    """Кнопка «Входящая ЭТрН» есть в блоке «Основание» и подключена."""
+    window = _make_window(monkeypatch, qt_app, tmp_path)
+    try:
+        button = window.btn_incoming
+        assert "Входящая" in button.text()
+        assert button.receivers(button.clicked) >= 1
+    finally:
+        window.deleteLater()
+
+
+def test_apply_incoming_fills_document_and_cargo(monkeypatch, qt_app, tmp_path,
+                                                 quiet):
+    """Импорт заполняет номер, дату, транспорт и таблицу груза."""
+    from ui.etrn_dialog import CARGO_FIELD_COLUMNS
+
+    window = _make_window(monkeypatch, qt_app, tmp_path)
+    try:
+        window._apply_incoming(_incoming_title())
+
+        assert window.number_edit.text() == "ГАК-777/1"
+        assert window.date_edit.text() == "02.11.2026"
+        assert window.vehicle_type.text() == "Автовоз"
+        assert window.vehicle_capacity.text() == "20"
+        assert window.owner_type.currentData() == "3"
+        assert window.lease_number.text() == "А-7"
+        assert window.cargo_table.rowCount() == 2
+        assert window.cargo_table.item(
+            0, CARGO_FIELD_COLUMNS["vin"],
+        ).text() == "EC3DLUFD2TC018297"
+        assert "JETOUR" in window.cargo_table.item(
+            0, CARGO_FIELD_COLUMNS["brand_model"],
+        ).text()
+        assert "склад 5" in window.loading_address_label.text()
+    finally:
+        window.deleteLater()
+
+
+def test_apply_incoming_keeps_own_customer(monkeypatch, qt_app, tmp_path,
+                                           quiet):
+    """Заказчик заполняется только если пусто: чужой документ не затирает наш."""
+    window = _make_window(monkeypatch, qt_app, tmp_path)
+    try:
+        window.customer_name.setText("Наш заказчик")
+        window._apply_incoming(_incoming_title())
+
+        assert window.customer_name.text() == "Наш заказчик"
+    finally:
+        window.deleteLater()
+
+
+def test_incoming_vehicle_vin_extraction(qt_app):
+    """VIN вынимается из наименования груза, марка остаётся отдельно."""
+    from ui.etrn_dialog import EtrnDialog
+
+    vehicles = EtrnDialog._incoming_vehicles(_incoming_title())
+
+    assert vehicles[0]["vin"] == "EC3DLUFD2TC018297"
+    assert vehicles[0]["brand_model"] == "JETOUR DASHING"
+    assert vehicles[0]["mass"] == "1963"
+
+
+def test_incoming_dialog_shows_rows_and_applies(monkeypatch, qt_app):
+    """Окно просмотра показывает данные и по кнопке вызывает перенос."""
+    from ui.etrn_incoming_dialog import IncomingTitleDialog
+
+    applied = []
+    dialog = IncomingTitleDialog(None, _incoming_title(), applied.append)
+    try:
+        assert dialog.table.rowCount() > 10
+        dialog.btn_apply.click()
+        assert applied and applied[0]["number"] == "ГАК-777/1"
+    finally:
+        dialog.deleteLater()
