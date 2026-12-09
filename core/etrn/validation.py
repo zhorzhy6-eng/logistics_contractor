@@ -31,7 +31,7 @@ from typing import List
 
 from lxml import etree
 
-from core.etrn.t1 import XSD_FILENAME
+from core.etrn.t1 import XSD_FALLBACK_FILENAMES, XSD_FILENAME
 
 logger = logging.getLogger("core.etrn.validation")
 
@@ -39,13 +39,32 @@ logger = logging.getLogger("core.etrn.validation")
 XSD_DIR = Path(__file__).resolve().parents[2] / "data" / "etrn" / "xsd"
 
 
-def schema_path(filename: str = XSD_FILENAME) -> Path:
-    """Путь к файлу схемы в проекте."""
-    return XSD_DIR / filename
+def schema_path(filename: str = "") -> Path:
+    """
+    Путь к файлу схемы в проекте.
+
+    Без имени берётся актуальная схема; если её файла нет в сборке —
+    первый существующий из резервных (лог предупреждает: проверка идёт
+    по устаревшей версии).
+    """
+    if filename:
+        return XSD_DIR / filename
+    current = XSD_DIR / XSD_FILENAME
+    if current.is_file():
+        return current
+    for fallback in XSD_FALLBACK_FILENAMES:
+        candidate = XSD_DIR / fallback
+        if candidate.is_file():
+            logger.warning(
+                "Актуальная схема ЭТрН %s не найдена — проверка по резервной %s",
+                XSD_FILENAME, fallback,
+            )
+            return candidate
+    return current
 
 
 @lru_cache(maxsize=4)
-def _schema(filename: str) -> "etree.XMLSchema":
+def _schema(filename: str = "") -> "etree.XMLSchema":
     """Загружает и кэширует схему: разбор 265 КБ на каждый файл не нужен."""
     path = schema_path(filename)
     if not path.is_file():
@@ -57,7 +76,7 @@ def _schema(filename: str) -> "etree.XMLSchema":
     return etree.XMLSchema(document)
 
 
-def validate_bytes(payload: bytes, filename: str = XSD_FILENAME) -> List[str]:
+def validate_bytes(payload: bytes, filename: str = "") -> List[str]:
     """
     Проверяет готовый XML по схеме.
 
@@ -78,7 +97,7 @@ def validate_bytes(payload: bytes, filename: str = XSD_FILENAME) -> List[str]:
     return errors
 
 
-def validate_file(path: str, filename: str = XSD_FILENAME) -> List[str]:
+def validate_file(path: str, filename: str = "") -> List[str]:
     """То же для файла на диске."""
     return validate_bytes(Path(path).read_bytes(), filename=filename)
 

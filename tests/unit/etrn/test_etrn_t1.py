@@ -141,7 +141,9 @@ def parse(payload: bytes) -> ET.Element:
 
 def test_xsd_file_is_present():
     """Схема Т1 лежит в проекте — иначе проверка файла невозможна."""
-    path = XSD_DIR / "ON_TRNACLGROT_1_973_01_05_01_01_v1.xsd"
+    from core.etrn.t1 import XSD_FILENAME
+
+    path = XSD_DIR / XSD_FILENAME
     assert path.is_file(), f"нет схемы: {path}"
 
 

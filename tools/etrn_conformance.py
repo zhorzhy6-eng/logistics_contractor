@@ -31,9 +31,10 @@ PROJECT_ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 if PROJECT_ROOT not in sys.path:
     sys.path.insert(0, PROJECT_ROOT)
 
+from core.etrn.t1 import XSD_FILENAME  # noqa: E402 — путь нужен после sys.path
+
 XSD_PATH = os.path.join(
-    PROJECT_ROOT, "data", "etrn", "xsd",
-    "ON_TRNACLGROT_1_973_01_05_01_01_v1.xsd",
+    PROJECT_ROOT, "data", "etrn", "xsd", XSD_FILENAME,
 )
 REFERENCE_GLOB = os.path.join(
     PROJECT_ROOT, "ЭТРН", "_unpacked", "**", "1*.xml",
