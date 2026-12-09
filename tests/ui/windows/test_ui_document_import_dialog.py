@@ -108,9 +108,9 @@ def test_dialog_explains_itself_in_one_line(dialog):
     help_text = dialog.help_button.toolTip()
     assert dialog.help_button.text() == "?"
     assert "Проверка документов" in help_text
-    # Главная кнопка спрашивает подтверждение, а не переносит молча.
+    # Главная кнопка вставляет найденное и не задаёт модальных вопросов.
     assert "Вставить данные в поля" in help_text
-    assert "распознанные данные в поля формы" in help_text
+    assert "Вопросов программа не задаёт" in help_text
     assert "Галочек" not in help_text
 
 
@@ -188,18 +188,19 @@ def test_file_statuses_change_from_waiting_to_done(dialog):
 
 
 def test_file_rows_are_colored_by_status(dialog):
-    """Цвет строки: зелёный — готово, красный — ошибка."""
+    """Цветом помечается ПОДПИСЬ статуса, фон строки не перекрашивается."""
     from PyQt5.QtCore import Qt
     from ui.document_import_dialog import FILE_ERROR
     dialog.add_paths(["passport_01.jpg", "vu_01.jpg"])
     dialog.task = SimpleNamespace(cancel=Event())
     dialog.receive("passport_01.jpg", driver_evidence()[:1], "")
     dialog.receive("vu_01.jpg", [], "Vision 429")
-    done = dialog.files_table.item(0, 1).background().color()
-    error = dialog.files_table.item(1, 1).background().color()
-    assert dialog.files_table.item(0, 1).background().style() != Qt.NoBrush
+    done = dialog.files_table.item(0, 1).foreground().color()
+    error = dialog.files_table.item(1, 1).foreground().color()
     assert done.green() > done.red()
     assert error.red() > error.green()
+    # Фон строки остался обычным: на тёмной теме окно не белеет.
+    assert dialog.files_table.item(0, 0).background().style() == Qt.NoBrush
     assert dialog.file_status["vu_01.jpg"] == FILE_ERROR
 
 
@@ -455,10 +456,11 @@ def test_original_path_is_found_by_source_name(dialog):
 
 
 # ─────────────────────────────────────────────────────────────
-# Ошибка «разные сущности» объясняет, что делать
+# Две разные записи одного раздела: перенос НЕ блокируется
 # ─────────────────────────────────────────────────────────────
 
-def test_error_message_lists_both_entities(dialog, window, monkeypatch):
+def test_two_drivers_do_not_block_the_transfer(dialog, window, monkeypatch):
+    """Раньше окно «Разные сущности» отказывалось переносить; теперь — нет."""
     from PyQt5.QtWidgets import QMessageBox
     asked = []
     monkeypatch.setattr(QMessageBox, "warning",
@@ -470,15 +472,13 @@ def test_error_message_lists_both_entities(dialog, window, monkeypatch):
                  "passport_02.jpg", "Текст"),
     ])
     dialog.apply()
-    assert [title for title, _ in asked] == ["Разные сущности"]
-    message = asked[0][1]
-    assert FIO in message
-    assert "Петров Пётр Петрович" in message
-    assert "Что делать:" in message
-    assert "Удалить строки сущности" in message
-    # Форма не тронута: два разных человека в одну запись не переносятся.
-    assert window.driver_tab.get_data()["full_name"] in ("", None) or \
-        window.driver_tab.get_data()["full_name"] != FIO
+
+    # В карточке и в форме — одна запись (самая полная), вопросов нет.
+    assert asked == []
+    assert len(dialog.entities) == 1
+    assert dialog.skipped_entities
+    assert window.driver_tab.get_data()["full_name"] in (
+        FIO, "Петров Пётр Петрович")
 
 
 def test_same_entity_fields_are_not_reported_as_different(dialog, window, monkeypatch):
@@ -711,10 +711,39 @@ def test_hover_over_import_tree_does_not_crash(dialog):
 
 
 # ─────────────────────────────────────────────────────────────
-# Простая карточка распознанного и вопрос «вставить в поля?»
-# (задание оператора 09.12.2026: «загружаемые документы распознавали
-# документы в том формате, в котором я направил», с подтверждением)
+# Простая карточка распознанного и вставка в поля без вопросов
+# (задание оператора 09.12.2026: «что распознал, пускай перенесёт в поле,
+# и чтобы поле было редактируемо», без лишних вопросов)
 # ─────────────────────────────────────────────────────────────
+
+def card_groups(dialog):
+    """Заголовки групп карточки «Водитель», «Паспорт РФ», …"""
+    return [dialog.card.topLevelItem(i).text(0)
+            for i in range(dialog.card.topLevelItemCount())]
+
+
+def card_lines(dialog):
+    """Строки карточки «Подпись: значение» — для проверок содержимого."""
+    lines = []
+    for i in range(dialog.card.topLevelItemCount()):
+        head = dialog.card.topLevelItem(i)
+        lines.append(head.text(0))
+        for j in range(head.childCount()):
+            child = head.child(j)
+            lines.append(f"{child.text(0)}: {child.text(1)}")
+    return lines
+
+
+def card_item(dialog, label):
+    """Строка карточки по подписи поля (для правки значения)."""
+    for i in range(dialog.card.topLevelItemCount()):
+        head = dialog.card.topLevelItem(i)
+        for j in range(head.childCount()):
+            child = head.child(j)
+            if child.text(0) == label:
+                return child
+    raise AssertionError(f"в карточке нет поля «{label}»")
+
 
 def test_simple_card_is_the_default_view(dialog):
     """Вид по умолчанию — карточка «Водитель / Паспорт РФ / …», а не дерево."""
@@ -724,29 +753,37 @@ def test_simple_card_is_the_default_view(dialog):
     assert dialog.details.currentIndex() == CARD_PAGE
     assert dialog.view_button.text() == "Подробнее"
 
-    card = dialog.card.toPlainText()
-    assert "Водитель" in card
-    assert "Наименование / ФИО: " + FIO in card
-    assert "Дата рождения: " + BIRTH in card
-    assert "Паспорт РФ" in card
-    assert "Серия паспорта: " + PASSPORT_SERIES in card
-    assert "Номер паспорта: " + PASSPORT_NUMBER in card
-    assert "Полуприцеп" in card
-    assert "Цвет: красный" in card
-    assert "Перевозчик" in card
-    assert "ИНН: " + INN in card
-    # Чего в документах нет — одной строкой в конце карточки.
-    assert "Не найдено:" in card
+    lines = card_lines(dialog)
+    assert "Водитель" in card_groups(dialog)
+    assert "Наименование / ФИО: " + FIO in lines
+    assert "Дата рождения: " + BIRTH in lines
+    assert "Паспорт РФ" in card_groups(dialog)
+    assert "Серия паспорта: " + PASSPORT_SERIES in lines
+    assert "Номер паспорта: " + PASSPORT_NUMBER in lines
+    assert "Полуприцеп" in card_groups(dialog)
+    assert "Цвет: красный" in lines
+    assert "Перевозчик" in card_groups(dialog)
+    assert "ИНН: " + INN in lines
 
 
-def test_card_does_not_show_sources_or_targets(dialog):
-    """В карточке нет колонок «источник» и «куда попадёт» — это для «Подробнее»."""
+def test_card_has_no_sources_and_no_target_columns(dialog):
+    """В карточке нет источника и «куда попадёт» — это для «Подробнее»."""
     load(dialog, driver_evidence())
-    card = dialog.card.toPlainText()
+    lines = "\n".join(card_lines(dialog))
 
-    assert "📄" not in card
-    assert "Куда попадёт" not in card
-    assert "GigaChat Vision" not in card
+    assert "📄" not in lines
+    assert "Куда попадёт" not in lines
+    assert "GigaChat Vision" not in lines
+    assert dialog.card.columnCount() == 2
+
+
+def test_card_value_is_editable_and_reaches_the_form(window, dialog):
+    """Значение правится прямо в карточке и в этом виде уходит в поля."""
+    load(dialog, driver_evidence())
+
+    card_item(dialog, "Наименование / ФИО").setText(1, "Правкин Прав Правович")
+    assert dialog.apply() is True
+    assert window.driver_tab.get_data()["full_name"] == "Правкин Прав Правович"
 
 
 def test_details_toggle_shows_source_tree(dialog):
@@ -762,38 +799,29 @@ def test_details_toggle_shows_source_tree(dialog):
     assert dialog.view_button.text() == "Подробнее"
 
 
-def test_apply_button_asks_before_inserting(window, dialog, monkeypatch):
-    """Кнопка спрашивает «Вставить распознанные данные в поля формы?»."""
+def test_apply_button_inserts_without_any_question(window, dialog, monkeypatch):
+    """Кнопка вставляет сразу: модальных вопросов на этом пути нет."""
     from PyQt5.QtWidgets import QMessageBox
-    from ui.document_import_dialog import APPLY_QUESTION, APPLY_QUESTION_TITLE
 
     asked = []
 
-    def question(parent, title, text, buttons, default):
-        asked.append((title, text))
+    def question(*args, **kwargs):
+        asked.append(args)
         return QMessageBox.Yes
 
+    def warning(*args, **kwargs):
+        asked.append(args)
+        return QMessageBox.Ok
+
     monkeypatch.setattr(QMessageBox, "question", question)
+    monkeypatch.setattr(QMessageBox, "warning", warning)
     load(dialog, driver_evidence())
 
-    assert dialog.confirm_apply() is True
-    assert asked == [(APPLY_QUESTION_TITLE, APPLY_QUESTION)]
+    assert dialog.insert_into_form() is True
+    assert asked == []
     assert window.driver_tab.get_data()["full_name"] == FIO
     # Всё перенесено — окно закрылось, оператор видит форму.
     assert dialog.result() == dialog.Accepted
-
-
-def test_apply_button_does_not_insert_on_no(window, dialog, monkeypatch):
-    """Ответ «Нет» — форма не тронута, окно открыто."""
-    from PyQt5.QtWidgets import QMessageBox
-
-    monkeypatch.setattr(QMessageBox, "question", lambda *a, **k: QMessageBox.No)
-    load(dialog, driver_evidence())
-
-    assert dialog.confirm_apply() is False
-    assert window.driver_tab.get_data()["full_name"] == ""
-    assert dialog.result() == 0
-    assert "не вставлены" in dialog.status.text()
 
 
 def test_apply_returns_ready_only_when_everything_applied(window, dialog):
@@ -802,16 +830,59 @@ def test_apply_returns_ready_only_when_everything_applied(window, dialog):
     assert dialog.apply() is True
 
 
-def test_card_text_is_plain_and_grouped():
-    """Карточка собирается из сущностей без обращения к окну (чистая функция)."""
-    from core.document_import_service import Evidence, compare_fields
+def test_one_driver_is_chosen_when_documents_disagree(window, dialog, monkeypatch):
+    """Два «водителя» из-за OCR не блокируют перенос: берётся самая полная запись."""
+    from PyQt5.QtWidgets import QMessageBox
+
+    monkeypatch.setattr(QMessageBox, "warning", lambda *a, **k: QMessageBox.Ok)
+    monkeypatch.setattr(QMessageBox, "question", lambda *a, **k: QMessageBox.No)
+    load(dialog, [
+        Evidence("driver", {"full_name": FIO, "birth_date": BIRTH},
+                 "passport_01.jpg", "OCR"),
+        Evidence("driver", {"full_name": FIO, "birth_date": "16.03.1985",
+                            "passport_number": PASSPORT_NUMBER},
+                 "passport_02.jpg", "OCR"),
+    ])
+
+    drivers = [entity for entity in dialog.entities if entity.section == "driver"]
+    assert len(drivers) == 1
+    assert dialog.skipped_entities, "лишняя запись должна быть отмечена как пропущенная"
+    assert dialog.apply() is True
+    assert window.driver_tab.get_data()["birth_date"] in {"1985-03-15", "1985-03-16"}
+
+
+def test_file_status_colors_only_the_caption(dialog):
+    """Фон строки файла больше не перекрашивается: окно не белеет."""
+    from PyQt5.QtGui import QBrush
+    from ui.document_import_dialog import FILE_DONE, FILE_ERROR
+
+    dialog.add_paths(["synthetic.png"])
+    row = dialog.file_rows["synthetic.png"]
+    dialog._set_file_status("synthetic.png", FILE_DONE)
+
+    for column in range(dialog.files_table.columnCount()):
+        item = dialog.files_table.item(row, column)
+        assert item.background() == QBrush(), column
+    assert dialog.files_table.item(row, 1).foreground().color().name()
+
+    dialog._set_file_status("synthetic.png", FILE_ERROR, note="Vision 429")
+    assert dialog.files_table.item(row, 1).foreground().color().name()
+
+
+def test_card_rows_are_grouped_without_qt():
+    """Карточка собирается из сущностей чистой функцией (без окна)."""
+    from core.document_import_service import compare_fields
     from core.import_entities import entities_from_rows
-    from ui.document_import_dialog import card_text
+    from ui.document_import_dialog import card_rows
 
     entities = entities_from_rows(compare_fields(driver_evidence()))
-    lines = card_text(entities)
+    groups = card_rows(entities)
+    titles = [title for title, _rows in groups]
+    values = {(entity.section, key): value
+              for _title, rows in groups for entity, key, _label, value in rows}
 
-    assert "Водитель" in lines
-    assert "  Наименование / ФИО: " + FIO in lines
-    assert "Паспорт РФ" in lines
-    assert "Полуприцеп" in lines
+    assert "Водитель" in titles
+    assert "Паспорт РФ" in titles
+    assert "Полуприцеп" in titles
+    assert values[("driver", "full_name")] == FIO
+

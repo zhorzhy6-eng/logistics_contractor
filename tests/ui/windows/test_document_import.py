@@ -809,20 +809,27 @@ def test_unread_file_is_visible_and_cannot_be_applied(window):
     assert len(dialog.entities[0].fields) == len(SCHEMA["driver"])
 
 
-def test_different_people_cannot_fill_one_driver(window):
+def test_different_people_do_not_block_one_driver(window, monkeypatch):
+    """Двое «водителей» больше не блокируют перенос: в форму идёт самая полная запись."""
+    from PyQt5.QtWidgets import QMessageBox
     from ui.document_import_dialog import DocumentImportDialog
+
+    asked = []
+    monkeypatch.setattr(QMessageBox, "warning", lambda *args, **kwargs: asked.append(args[1:3]))
+    monkeypatch.setattr(QMessageBox, "question", lambda *args, **kwargs: QMessageBox.Yes)
     dialog = DocumentImportDialog(window)
     dialog.load_rows(compare_fields([
         Evidence("driver", {"full_name": "First Person"}, "a", "Текст"),
         Evidence("driver", {"full_name": "Second Person", "phone": "123"}, "b", "Текст")]))
-    assert len(dialog.entities) == 2
-    before = window.driver_tab.get_data()
+
+    # В диалоге одна запись водителя, вторая помечена как пропущенная.
+    assert len(dialog.entities) == 1
+    assert len(dialog.skipped_entities) == 1
+    assert asked == []
     dialog.apply()
-    assert before == window.driver_tab.get_data()
-    # Строки лишнего человека убираются из переноса — тогда проходит остальное.
-    dialog.set_entity_removed(dialog.entities[1].uid, True)
-    dialog.apply()
-    assert window.driver_tab.full_name.text() == "First Person"
+    # Победила запись с двумя полями — второй человек.
+    assert window.driver_tab.full_name.text() == "Second Person"
+    assert window.driver_tab.phone.text() == "123"
 
 
 def test_same_value_from_two_files_is_transferred_once(window, monkeypatch):
@@ -835,7 +842,9 @@ def test_same_value_from_two_files_is_transferred_once(window, monkeypatch):
     dialog.load_rows(compare_fields([
         Evidence("carrier", {"director_name": "Тестов Тест"}, "a", "GigaChat Vision"),
         Evidence("carrier", {"director_name": "Тестов Тест"}, "b", "Текст")]))
+    # Обе записи — части одной организации: выбираются обе, значение одно.
     assert len(dialog.entities) == 2
+    assert dialog.skipped_entities == []
     dialog.apply()
     assert asked == []  # одно и то же значение из двух файлов — не конфликт
     assert window.carrier_tab.director_name.text() == "Тестов Тест"
@@ -848,14 +857,19 @@ def test_field_conflict_does_not_block_other_fields(window, monkeypatch):
     monkeypatch.setattr(QMessageBox, "warning", lambda *args, **kwargs: asked.append(args[1:3]))
     monkeypatch.setattr(QMessageBox, "question", lambda *args, **kwargs: QMessageBox.Yes)
     dialog = DocumentImportDialog(window)
+    # Одна организация (один ИНН), но руководитель прочитан по-разному:
+    # спорное поле не переносится, остальные поля — переносятся.
     dialog.load_rows(compare_fields([
-        Evidence("carrier", {"director_name": "Тестов Тест"}, "a", "GigaChat Vision"),
-        Evidence("carrier", {"director_name": "Другой Человек", "phone": "+7 900 000-00-00"},
-                 "b", "Текст")]))
+        Evidence("carrier", {"inn": "7701234567", "director_name": "Тестов Тест"},
+                 "a", "GigaChat Vision"),
+        Evidence("carrier", {"inn": "7701234567", "director_name": "Другой Человек",
+                             "phone": "+7 900 000-00-00"}, "b", "Текст")]))
     dialog.apply()
-    # Конфликтное поле не перенесено, остальные поля — перенесены, диалог открыт.
-    assert [title for title, _ in asked] == ["Проверьте поля"]
-    assert "Руководитель" in asked[0][1]
+
+    # Модального окна нет: сообщение — под карточкой.
+    assert asked == []
+    assert "Руководитель" in dialog.errors.text()
+    assert "Вставить данные в поля" in dialog.errors.text()
     assert window.carrier_tab.director_name.text() == ""
     assert window.carrier_tab.phone.text() == "+7 900 000-00-00"
     assert dialog.result() == 0
@@ -887,27 +901,23 @@ def test_settings_import_is_opt_in(work_file):
     assert dialog.get_settings()["document_cloud_enabled"] is True
 
 
-@pytest.mark.parametrize("confirm", [False, True])
-def test_unidentified_pages_require_explicit_link_confirmation(window, monkeypatch, confirm):
+def test_unidentified_pages_are_linked_without_questions(window, monkeypatch):
+    """Документы без опознавательных полей связываются сами, без вопроса."""
     from ui.document_import_dialog import DocumentImportDialog
     from PyQt5.QtWidgets import QMessageBox
+
     asked = []
-    def question(*args):
-        asked.append(True)
-        return QMessageBox.Yes if confirm else QMessageBox.No
-    monkeypatch.setattr(QMessageBox, "question", question)
+    monkeypatch.setattr(QMessageBox, "question", lambda *args, **kwargs: asked.append(True))
+    monkeypatch.setattr(QMessageBox, "warning", lambda *args, **kwargs: asked.append(True))
     dialog = DocumentImportDialog(window)
     dialog.load_rows(compare_fields([
         Evidence("driver", {"full_name": "Примеров Тест Тестович"}, "passport", "OCR"),
         Evidence("driver", {"license_number": "123456"}, "license", "OCR")]))
-    before = window.driver_tab.get_data()
     dialog.apply()
-    assert asked
-    if confirm:
-        assert window.driver_tab.full_name.text() == "Примеров Тест Тестович"
-        assert window.driver_tab.license_number.text() == "123456"
-    else:
-        assert window.driver_tab.get_data() == before
+
+    assert asked == []
+    assert window.driver_tab.full_name.text() == "Примеров Тест Тестович"
+    assert window.driver_tab.license_number.text() == "123456"
 
 
 def test_manual_group_keeps_target_and_does_not_crash(window):
