@@ -62,3 +62,39 @@ def test_key_variants_single_word():
 def test_key_variants_empty():
     assert key_variants("") == []
     assert key_variants(None) == []
+
+
+# ─────────────────────────────────────────────────────────────
+# Встроенный справочник: частые модели из рабочей базы
+# ─────────────────────────────────────────────────────────────
+
+def test_builtin_csv_contains_popular_models():
+    """
+    В CSV есть модели, которые встречаются в заявках, но раньше не находились.
+
+    S7 SX Premium — GAC S7 (gac.ru: 4900x1950x1780, 2310 кг);
+    Haval Jolion — 4472x1874x1581, 1420 кг; GS8 GT — как GS8.
+    """
+    import csv
+    from pathlib import Path
+
+    path = Path(__file__).resolve().parents[3] / "data" / "etrn" / "model_specs.csv"
+    rows = list(csv.DictReader(path.open(encoding="utf-8-sig")))
+    models = {row["model"].strip().lower() for row in rows}
+
+    assert "s7 sx premium" in models
+    assert "haval jolion" in models
+    assert "gs8 gt" in models
+
+
+def test_builtin_specs_find_s7_and_jolion():
+    """Поиск по справочнику находит S7 и Jolion и отдаёт массу и габариты."""
+    from services.etrn.model_specs import KIND_CARGO, get_spec
+
+    s7 = get_spec(KIND_CARGO, "S7 SX Premium")
+    jolion = get_spec(KIND_CARGO, "HAVAL JOLION")
+
+    assert s7 and s7.get("mass_kg") == "2310"
+    assert s7.get("length_m") == "4.9"
+    assert jolion and jolion.get("mass_kg") == "1420"
+    assert jolion.get("width_m") == "1.874"

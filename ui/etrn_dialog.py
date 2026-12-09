@@ -38,9 +38,9 @@ from functools import partial
 from typing import Any, Callable, Dict, List, Optional
 
 from PyQt5.QtWidgets import (
-    QComboBox, QDialog, QFileDialog, QFormLayout, QGroupBox, QHBoxLayout,
-    QLabel, QLineEdit, QMessageBox, QPushButton, QScrollArea, QTableWidget,
-    QTableWidgetItem, QVBoxLayout, QWidget,
+    QApplication, QComboBox, QDialog, QFileDialog, QFormLayout, QGroupBox,
+    QHBoxLayout, QHeaderView, QLabel, QLineEdit, QMessageBox, QPushButton,
+    QScrollArea, QTableWidget, QTableWidgetItem, QVBoxLayout, QWidget,
 )
 from PyQt5.QtCore import Qt, QTimer
 from PyQt5.QtGui import QBrush, QColor
@@ -409,8 +409,18 @@ class EtrnDialog(QDialog):
         self.setWindowTitle("Данные для ЭТрН")
         # Окно должно вмещать длинные адреса и строки реквизитов: в узком
         # окне оператор видел обрезанный адрес выгрузки (жалоба 07.12.2026).
-        self.setMinimumSize(1100, 700)
-        self.resize(1280, 900)
+        self.setMinimumSize(1200, 700)
+        # Окно открывается по ширине экрана: в таблице груза семь колонок
+        # плюс «Погрузка»/«Выгрузка», при 1280 они не помещались и требовали
+        # прокрутки вбок (жалоба 09.12.2026).
+        screen = QApplication.primaryScreen()
+        if screen is not None:
+            available = screen.availableGeometry()
+            width = min(1680, max(1200, available.width() - 80))
+            height = min(1040, max(760, available.height() - 80))
+        else:
+            width, height = 1500, 950
+        self.resize(width, height)
 
         self.contract = contract
         self.vehicles = list(vehicles or [])
@@ -537,7 +547,20 @@ class EtrnDialog(QDialog):
             "При формировании по всем салонам номер увеличивается: "
             "07122026-42, 07122026-43, … — у каждой накладной свой"
         )
-        form.addRow("Номер ЭТрН *:", self.number_edit)
+        # Кнопка импорта — рядом с номером: её ищут там, где начинается
+        # накладная, а не в конце блока «Основание».
+        self.btn_incoming = QPushButton("📥 Открыть XML контрагента")
+        self.btn_incoming.setToolTip(
+            "Открыть накладную контрагента (файл XML титула грузоотправителя): "
+            "данные перенесутся в форму, файл попадёт в журнал входящих"
+        )
+        self.btn_incoming.setMinimumHeight(30)
+        self.btn_incoming.clicked.connect(self._on_load_incoming)
+        number_row = QHBoxLayout()
+        number_row.setContentsMargins(0, 0, 0, 0)
+        number_row.addWidget(self.number_edit, 1)
+        number_row.addWidget(self.btn_incoming)
+        form.addRow("Номер ЭТрН *:", number_row)
 
         self.date_edit = QLineEdit(str(header.get("date", "")))
         form.addRow("Дата накладной *:", self.date_edit)
@@ -551,14 +574,6 @@ class EtrnDialog(QDialog):
         self.order_extra = QLineEdit("")
         self.order_extra.setPlaceholderText("например: к договору №ТЭ0909/01 от 09.09.2026")
         form.addRow("Основание (доп.):", self.order_extra)
-
-        self.btn_incoming = QPushButton("📥 Входящая ЭТрН")
-        self.btn_incoming.setToolTip(
-            "Открыть накладную контрагента (XML титула грузоотправителя): "
-            "данные переносятся в форму без ручного ввода"
-        )
-        self.btn_incoming.clicked.connect(self._on_load_incoming)
-        form.addRow("", self.btn_incoming)
 
     # ─────────────────────────────────────────────────────────
     # Импорт входящей ЭТрН
@@ -1664,8 +1679,11 @@ class EtrnDialog(QDialog):
         self.cargo_table.setHorizontalHeaderLabels(list(CARGO_COLUMNS))
         self.cargo_table.verticalHeader().setVisible(False)
         self.cargo_table.setMinimumHeight(120)
-        self.cargo_table.setColumnWidth(CARGO_FIELD_COLUMNS["vin"], 170)
-        self.cargo_table.setColumnWidth(CARGO_FIELD_COLUMNS["brand_model"], 160)
+        # Колонки тянутся по ширине окна: горизонтальной прокрутки нет.
+        header = self.cargo_table.horizontalHeader()
+        header.setSectionResizeMode(QHeaderView.Stretch)
+        self.cargo_table.verticalHeader().setDefaultSectionSize(26)
+        self.cargo_table.setVerticalScrollBarPolicy(Qt.ScrollBarAsNeeded)
         self._fill_cargo_table()
         form.addRow(self.cargo_table)
 
@@ -1732,6 +1750,29 @@ class EtrnDialog(QDialog):
                 )
             self._set_cargo_loading_combo(row, vehicle)
             self._set_cargo_unloading_combo(row, vehicle)
+        self._fit_cargo_table()
+
+    def _fit_cargo_table(self) -> None:
+        """
+        Высота таблицы груза — по числу машин.
+
+        «Сколько машин — такая таблица»: при 3–8 строках прокрутка внутри
+        таблицы не нужна, её и не будет. Очень длинный список (больше 18
+        строк) ограничивается, чтобы окно не уезжало за экран, — тогда
+        прокрутка появляется осознанно.
+        """
+        if not hasattr(self, "cargo_table"):
+            return
+        rows = max(1, self.cargo_table.rowCount())
+        header_height = self.cargo_table.horizontalHeader().sizeHint().height()
+        row_height = self.cargo_table.verticalHeader().defaultSectionSize()
+        visible = min(rows, 18)
+        height = header_height + row_height * visible + 4
+        self.cargo_table.setFixedHeight(max(120, height))
+        if rows < visible:
+            self.cargo_table.setVerticalScrollBarPolicy(Qt.ScrollBarAlwaysOff)
+        else:
+            self.cargo_table.setVerticalScrollBarPolicy(Qt.ScrollBarAsNeeded)
 
     def _set_cargo_loading_combo(self, row: int, vehicle: Dict[str, Any]) -> None:
         """

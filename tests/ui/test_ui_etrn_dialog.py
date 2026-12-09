@@ -600,8 +600,11 @@ def test_dimensions_in_generated_xml(dialog, quiet):
 # ─────────────────────────────────────────────────────────────
 
 def _make_window(monkeypatch, qt_app, tmp_path, contract=None, vehicles=None,
-                 **kwargs):
+                 spec_lookup=None, **kwargs):
     from ui import etrn_dialog as module
+
+    # Справочник моделей: по умолчанию заглушка, чтобы тест не лез в базу;
+    # тест про заполнение из справочника передаёт свой поиск.
 
     monkeypatch.setattr(module, "load_profile", lambda: dict(PROFILE))
     monkeypatch.setattr(module, "all_profiles", lambda: {"9709112631": dict(PROFILE)})
@@ -612,7 +615,10 @@ def _make_window(monkeypatch, qt_app, tmp_path, contract=None, vehicles=None,
     monkeypatch.setattr(module, "save_vehicle_sizes", lambda vehicles: 0)
     monkeypatch.setattr(module, "get_vehicle_tech", lambda plates: {})
     monkeypatch.setattr(module, "save_vehicle_tech", lambda items: 0)
-    monkeypatch.setattr(module, "get_spec", lambda kind, model: {})
+    if spec_lookup is None:
+        monkeypatch.setattr(module, "get_spec", lambda kind, model: {})
+    else:
+        monkeypatch.setattr(module, "get_spec", spec_lookup)
     monkeypatch.setattr(module, "save_spec", lambda *a, **k: True)
     return module.EtrnDialog(
         contract or make_contract(), vehicles or VEHICLES, address_of=lookup,
@@ -2412,12 +2418,47 @@ def _incoming_title():
 
 
 def test_incoming_button_exists_and_connected(monkeypatch, qt_app, tmp_path):
-    """Кнопка «Входящая ЭТрН» есть в блоке «Основание» и подключена."""
+    """Кнопка импорта стоит рядом с номером ЭТрН и подключена."""
     window = _make_window(monkeypatch, qt_app, tmp_path)
     try:
         button = window.btn_incoming
-        assert "Входящая" in button.text()
+        assert "XML контрагента" in button.text()
         assert button.receivers(button.clicked) >= 1
+    finally:
+        window.deleteLater()
+
+
+def test_known_models_fill_from_catalog(monkeypatch, qt_app, tmp_path):
+    """
+    Модель из справочника заполняет массу и габариты в таблице.
+
+    Сам поиск по CSV проверяется в `test_etrn_model_specs`; здесь —
+    что окно берёт найденное значение и ставит его в строку.
+    """
+    from services.etrn.model_specs import normalize_model
+    from ui.etrn_dialog import CARGO_FIELD_COLUMNS
+
+    specs = {
+        "s7": {"mass_kg": "2310", "length_m": "4.9",
+               "width_m": "1.95", "height_m": "1.78"},
+        "havaljolion": {"mass_kg": "1420", "length_m": "4.472",
+                        "width_m": "1.874", "height_m": "1.581"},
+    }
+    vehicles = [
+        {"vin": "LMGNC3S84T1002361", "brand_model": "S7 SX Premium"},
+        {"vin": "XZGFE04A5TA501089", "brand_model": "HAVAL JOLION"},
+    ]
+    window = _make_window(
+        monkeypatch, qt_app, tmp_path, vehicles=vehicles,
+        spec_lookup=lambda kind, model: specs.get(normalize_model(model), {}),
+    )
+    try:
+        table = window.cargo_table
+        for row in range(table.rowCount()):
+            mass = table.item(row, CARGO_FIELD_COLUMNS["mass"]).text()
+            length = table.item(row, CARGO_FIELD_COLUMNS["length"]).text()
+            assert mass, f"строка {row}: масса не заполнена"
+            assert length, f"строка {row}: длина не заполнена"
     finally:
         window.deleteLater()
 
@@ -2556,5 +2597,52 @@ def test_incoming_warns_about_duplicate(monkeypatch, qt_app, tmp_path, quiet):
         notes = " ".join(captured["notes"])
         assert "не совпадает с @ИдФайл" in notes
         assert "уже разбирали" in notes
+    finally:
+        window.deleteLater()
+
+
+# ─────────────────────────────────────────────────────────────
+# Размер окна и высота таблицы груза
+# ─────────────────────────────────────────────────────────────
+
+def test_window_is_wide(monkeypatch, qt_app, tmp_path):
+    """Окно открывается шире прежнего 1280: колонки таблицы помещаются."""
+    window = _make_window(monkeypatch, qt_app, tmp_path)
+    try:
+        assert window.width() >= 1200
+    finally:
+        window.deleteLater()
+
+
+def test_cargo_table_height_matches_rows(monkeypatch, qt_app, tmp_path):
+    """
+    Высота таблицы — по числу машин: при 5 строках прокрутки нет.
+
+    «Сколько машин — такая таблица»: внутренний скролл появляется только
+    у очень длинных списков.
+    """
+    vehicles = [
+        {"vin": f"VIN{i:014d}", "brand_model": "Модель"} for i in range(5)
+    ]
+    window = _make_window(monkeypatch, qt_app, tmp_path, vehicles=vehicles)
+    try:
+        table = window.cargo_table
+        row_height = table.verticalHeader().defaultSectionSize()
+        header_height = table.horizontalHeader().sizeHint().height()
+        assert table.rowCount() == 5
+        assert table.height() >= header_height + row_height * 5
+        assert table.verticalScrollBar().maximum() == 0
+    finally:
+        window.deleteLater()
+
+
+def test_cargo_table_stretches_columns(monkeypatch, qt_app, tmp_path):
+    """Колонки тянутся по ширине: горизонтального скролла нет."""
+    from PyQt5.QtWidgets import QHeaderView
+
+    window = _make_window(monkeypatch, qt_app, tmp_path)
+    try:
+        mode = window.cargo_table.horizontalHeader().sectionResizeMode(0)
+        assert mode == QHeaderView.Stretch
     finally:
         window.deleteLater()
