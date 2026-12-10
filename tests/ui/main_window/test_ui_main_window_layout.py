@@ -122,6 +122,10 @@ METHOD_HOMES = {
         # UX-1 (08.12.2026): к подсказке вкладки «Договор» окно добавляет
         # ошибки, которые видит только оно (пустой список «Перевозимые авто»).
         "_add_window_missing",
+        # UI-LAYOUT (11.12.2026): окно сообщает раскладке свои ключи
+        # разделов и места кнопок (шапка, панель действий). Само применение
+        # раскладки живёт в общей примеси ui/layout_mixin.py.
+        "_layout_tab_ids", "_layout_slots",
     ),
     "ui.main_window.settings": ("_init_gigachat_client", "_on_open_settings"),
     "ui.main_window.theme": (

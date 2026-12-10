@@ -132,16 +132,80 @@ class SideNav(QFrame):
 
         Вызывается главным окном при смене вкладки (в том числе программной,
         например после загрузки записи из справочника).
+
+        Пункт ищется по СВОЕМУ номеру (свойство NAV_INDEX_PROPERTY), а не по
+        позиции в списке: раскладка (UI-LAYOUT) переставляет пункты, а номер
+        раздела остаётся прежним. В заводском виде позиция и номер совпадают,
+        поэтому поведение не меняется.
         """
-        for i, button in enumerate(self._buttons):
+        for button in self._buttons:
             was_blocked = button.blockSignals(True)
-            button.setChecked(i == index)
+            button.setChecked(button.property(NAV_INDEX_PROPERTY) == index)
             button.blockSignals(was_blocked)
 
     def set_item_icon(self, index: int, icon: QIcon) -> None:
         """Меняет иконку пункта (например, при переключении на тёмную тему)."""
-        if 0 <= index < len(self._buttons) and icon is not None and not icon.isNull():
-            self._buttons[index].setIcon(icon)
+        button = self.button_for_tab(index)
+        if button is not None and icon is not None and not icon.isNull():
+            button.setIcon(icon)
+
+    # ── Раскладка (UI-LAYOUT) ──
+    def button_for_tab(self, tab_index: int) -> Optional[QPushButton]:
+        """
+        Кнопка пункта по номеру раздела.
+
+        Номер раздела — свойство кнопки; позиция в списке от раскладки
+        зависит и для поиска не годится.
+        """
+        for button in self._buttons:
+            if button.property(NAV_INDEX_PROPERTY) == tab_index:
+                return button
+        return None
+
+    def set_item_visible(self, tab_index: int, visible: bool) -> None:
+        """Показать/скрыть пункт навигации (сам раздел скрывает окно)."""
+        button = self.button_for_tab(tab_index)
+        if button is not None:
+            button.setVisible(bool(visible))
+
+    def set_item_order(self, tab_indices: List[int]) -> None:
+        """
+        Порядок пунктов по номерам разделов.
+
+        Переставляются ТОЛЬКО кнопки: служебные рамки и заголовок раздела
+        остаются на месте. Номера разделов не меняются, поэтому переход на
+        страницу продолжает работать по прежнему `navigate`.
+        """
+        if not tab_indices:
+            return
+        buttons: List[QPushButton] = []
+        for tab_index in tab_indices:
+            button = self.button_for_tab(tab_index)
+            if button is not None:
+                buttons.append(button)
+        if len(buttons) < 2:
+            return
+        for button in buttons:
+            self._items_layout.removeWidget(button)
+        for button in buttons:
+            self._items_layout.addWidget(button)
+
+    def order(self) -> List[int]:
+        """
+        Номера разделов в порядке на экране.
+
+        Раскладка переставляет кнопки, поэтому `buttons()` (порядок
+        создания) и порядок на экране — разные вещи. Нужен диалогу
+        настроек и тестам.
+        """
+        result: List[int] = []
+        for position in range(self._items_layout.count()):
+            item = self._items_layout.itemAt(position)
+            widget = item.widget() if item is not None else None
+            value = widget.property(NAV_INDEX_PROPERTY) if widget is not None else None
+            if isinstance(value, int):
+                result.append(value)
+        return result
 
     def buttons(self) -> List[QPushButton]:
         """Кнопки пунктов (для тестов и обновления иконок)."""

@@ -46,6 +46,7 @@ from ui import theme
 from ui.controls.contract_type_selector import ContractTypeSelector
 from ui.icons import action_icon as _action_icon
 from ui.icons import tab_icon as _tab_icon
+from ui.layout_mixin import LayoutCustomizationMixin
 from ui.navigation import SideNav
 from ui.tabs.carrier_tab import CarrierTab
 from ui.tabs.contract_tab import ContractTab
@@ -60,7 +61,7 @@ from ui.tabs.vehicles_tab import VehiclesTab
 logger = logging.getLogger("ui.main_window")
 
 
-class LayoutMixin:
+class LayoutMixin(LayoutCustomizationMixin):
     """
     Раскладка окна и вспомогательные слоты.
 
@@ -69,6 +70,10 @@ class LayoutMixin:
     ссылаются все остальные миксины. Своего `__init__` у него нет — иначе
     MRO-цепочка `__init__` пошла бы не в том порядке; всю инициализацию
     делает `MainWindow.__init__`.
+
+    Наследует `LayoutCustomizationMixin` (UI-LAYOUT): раскладка разделов и
+    кнопок живёт общей примесью, а не копией в каждом окне. Порядок баз
+    `MainWindow` при этом не меняется — страж раскладки это проверяет.
     """
 
     # --------------------------------------------------------
@@ -87,6 +92,36 @@ class LayoutMixin:
         self._build_tabs(main_layout)
         self._build_status_bar()
         self._build_progress()
+
+        # ── Настраиваемая раскладка (UI-LAYOUT) ──
+        # Применяется ПОСЛЕ сборки окна: заводской профиль (пустой) ничего
+        # не меняет, сохранённый — прячет/переставляет разделы и кнопки.
+        self.apply_layout()
+
+    #: Ключи разделов «Экспедиторства» в порядке вкладок. Не совпадают с
+    #: заголовками намеренно: заголовки видны оператору и могут меняться,
+    #: а ключ раскладки — часть сохранённой настройки.
+    TAB_IDS = ("carrier", "driver", "trailer", "vehicles", "contract")
+
+    def _layout_tab_ids(self):
+        """Ключи разделов окна для раскладки (UI-LAYOUT)."""
+        return list(self.TAB_IDS)
+
+    def _layout_slots(self):
+        """
+        Места кнопок: шапка и панель действий (UI-LAYOUT).
+
+        Оба места — уже собранные QHBoxLayout; раскладка переставляет в них
+        существующие кнопки и переносит их между местами.
+        """
+        slots = {}
+        header = getattr(self, "_header_layout", None)
+        actions = getattr(self, "_action_layout", None)
+        if header is not None:
+            slots["header"] = header
+        if actions is not None:
+            slots["actions"] = actions
+        return slots
 
     def _build_header(self, parent_layout) -> None:
         """
@@ -128,6 +163,8 @@ class LayoutMixin:
         self.btn_create_contract.setIconSize(QSize(18, 18))
         self.btn_create_contract.clicked.connect(self._on_create_contract)
         header.addWidget(self.btn_create_contract)
+        # Кнопка известна раскладке: её можно скрыть или перенести в панель.
+        self.register_layout_button("create_contract", self.btn_create_contract)
 
         # ── «Выход» (ЭТАП 2C) ──
         # Крестик окна только прячет его (данные в формах не теряются),
@@ -138,6 +175,9 @@ class LayoutMixin:
         )
         self.btn_exit.clicked.connect(self.exit_requested)
         header.addWidget(self.btn_exit)
+        # Запоминаем раскладку шапки: по ней раскладка (UI-LAYOUT) ставит
+        # кнопки, а «Выход» остаётся крайним правым.
+        self._header_layout = header
         parent_layout.addWidget(header_frame)
 
     def _build_action_bar(self, parent_layout) -> None:
@@ -229,11 +269,39 @@ class LayoutMixin:
         self.btn_settings.clicked.connect(self._on_open_settings)
         top_bar.addWidget(self.btn_settings)
 
+        # ── «Интерфейс» (UI-LAYOUT) ──
+        # Рядом с «Настройками»: это и есть настройка окна — какие разделы и
+        # кнопки показывать. Диалог общий для всех открытых окон типов.
+        self.btn_layout = theme.secondary_button(
+            "Интерфейс",
+            tooltip="Разделы и кнопки окна: скрыть, показать, поменять порядок",
+        )
+        self.btn_layout.setIcon(_action_icon("settings.svg"))
+        self.btn_layout.setIconSize(QSize(18, 18))
+        self.btn_layout.clicked.connect(self._on_open_layout_settings)
+        top_bar.addWidget(self.btn_layout)
+
         # «Очистить вкладку» из шапки убрана (ЭТАП 2B): теперь у каждой вкладки
         # своя кнопка, и очищается только она (см. _on_clear_tab). Кнопка
         # «Создать договор» осталась в шапке — она действует на всё окно.
 
         top_bar.addStretch()
+
+        # Запоминаем панель для раскладки (UI-LAYOUT) и заявляем кнопки по
+        # именам команд: подпись может меняться, имя — нет.
+        self._action_layout = top_bar
+        for command_id, button in (
+            ("recognize", self.btn_recognize),
+            ("import_documents", self.btn_import_documents),
+            ("save_db", self.btn_save_db),
+            ("open_db", self.btn_open_db),
+            ("journal", self.btn_journal),
+            ("output_folder", self.btn_output_folder),
+            ("etrn", self.btn_etrn),
+            ("settings", self.btn_settings),
+            ("layout", self.btn_layout),
+        ):
+            self.register_layout_button(command_id, button)
 
         parent_layout.addWidget(action_frame)
 

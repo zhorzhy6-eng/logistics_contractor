@@ -153,7 +153,12 @@ def pytest_collection_modifyitems(config, items):
 # ─────────────────────────────────────────────────────────────
 
 #: Сюда складываются временные файлы тестов (папка в .gitignore).
-WORK_ROOT = PROJECT_ROOT / "tests" / "_tmp"
+#:
+#: Переменная окружения LC_TEST_WORK_ROOT переносит рабочую папку в другое
+#: место — нужно в ограниченных средах, где запись в tests/_tmp запрещена
+#: (песочница/антивирус), а прогон нужен. По умолчанию — как всегда.
+_WORK_ROOT_ENV = os.environ.get("LC_TEST_WORK_ROOT", "").strip()
+WORK_ROOT = Path(_WORK_ROOT_ENV) if _WORK_ROOT_ENV else PROJECT_ROOT / "tests" / "_tmp"
 
 
 @pytest.fixture
