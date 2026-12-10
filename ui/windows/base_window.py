@@ -36,7 +36,7 @@
 import logging
 import os
 import weakref
-from typing import Any, Dict, List, Optional, Tuple
+from typing import Any, Dict, List, Mapping, Optional, Tuple
 
 from PyQt5.QtCore import QSize, pyqtSignal
 from PyQt5.QtWidgets import (
@@ -222,6 +222,15 @@ class BaseContractWindow(DiagnosticsMenuMixin, QMainWindow):
     WINDOW_TITLE: str = ""
     #: Вкладки: (заголовок, ключ иконки в resources/icons/tabs/).
     TAB_CONFIGS: List[Tuple[str, str]] = []
+
+    #: Классы вкладок: заголовок из TAB_CONFIGS → класс настоящей вкладки.
+    #: Пусто — каркас ставит заглушку «в разработке». Окно типа объявляет
+    #: словарь и НЕ переопределяет _make_tab (ETRN-58).
+    TAB_CLASSES: Mapping[str, type] = {}
+
+    #: Старое имя того же словаря: окна типов, ещё не переименованные,
+    #: продолжают работать. Новый код использует TAB_CLASSES.
+    _TAB_BY_TITLE: Mapping[str, type] = {}
 
     #: Ключи вкладок окна по порядку — те же имена, что у сборщиков данных
     #: окон типов (data.build) и у плана зеркала (core/mirror.py).
@@ -468,18 +477,25 @@ class BaseContractWindow(DiagnosticsMenuMixin, QMainWindow):
 
     def _make_tab(self, title: str, icon_key: str) -> QWidget:
         """
-        Фабрика вкладки по заголовку. По умолчанию — заглушка.
+        Фабрика вкладки по заголовку из TAB_CONFIGS.
 
-        Окна типов, у которых вкладки уже написаны (ЭТАП 3.1.B, клиентский тип A),
-        переопределяют этот хук и возвращают настоящую вкладку. Каркас окна
-        при этом не меняется: порядок вкладок, сайдбар и сигналы остаются
-        общими для всех типов.
+        Класс берётся из `TAB_CLASSES` (новое имя) или старого
+        `_TAB_BY_TITLE`; класса нет — каркас отдаёт заглушку «в разработке».
+        Окна типов объявляют словарь классов и больше не переопределяют
+        этот хук ради одной строки (ETRN-58).
 
         :param title: заголовок вкладки из TAB_CONFIGS.
-        :param icon_key: ключ иконки вкладки (resources/icons/tabs/).
+        :param icon_key: ключ иконки вкладки (ресурсы каркаса).
         :return: виджет страницы QTabWidget.
         """
-        return self._make_placeholder_tab(title)
+        tab_class = self.TAB_CLASSES.get(title) or self._TAB_BY_TITLE.get(title)
+        if tab_class is None:
+            logger.debug(
+                "Окно типа %r: для вкладки %r класса нет — заглушка",
+                self.CONTRACT_TYPE, title,
+            )
+            return self._make_placeholder_tab(title)
+        return tab_class()
 
     def _make_placeholder_tab(self, title: str) -> QWidget:
         """Вкладка-заглушка: сообщение и панель действий."""
@@ -1028,6 +1044,60 @@ class BaseContractWindow(DiagnosticsMenuMixin, QMainWindow):
             self.CONTRACT_TYPE, os.path.basename(str(path)),
         )
         return path
+
+    # ---------------------------------------------------------
+    # Проверка данных перед генерацией
+    # ---------------------------------------------------------
+
+    def _confirm_validation(self, report) -> bool:
+        """
+        Показывает результат проверки данных и спрашивает, продолжать ли.
+
+        :return: True — можно создавать документ: замечаний нет или оператор
+            нажал «Создать договор»; False — оператор выбрал «Исправить».
+
+        Раньше этот диалог был скопирован в каждое окно типа (ETRN-58):
+        тексты и кнопки совпадали, отличался только префикс журнала. Теперь
+        диалог один на каркас; окна типов его не переопределяют.
+        """
+        if report.is_clean:
+            logger.info(
+                "Проверка данных [%s] пройдена без замечаний",
+                self.CONTRACT_TYPE,
+            )
+            return True
+
+        logger.warning(
+            "Проверка данных [%s]: ошибок=%s, замечаний=%s",
+            self.CONTRACT_TYPE, len(report.errors), len(report.warnings),
+        )
+
+        box = QMessageBox(self)
+        box.setWindowTitle(
+            "Проверьте данные" if report.has_errors else "Замечания к данным"
+        )
+        box.setIcon(
+            QMessageBox.Critical if report.has_errors else QMessageBox.Warning
+        )
+        box.setText(
+            "В данных есть ошибки. Договор можно создать, но проверьте "
+            "реквизиты."
+            if report.has_errors
+            else "В данных есть замечания. Поля, отмеченные ниже, останутся "
+                 "пустыми (у денежных полей будет 0.00, у текстовых — пусто)."
+        )
+        box.setInformativeText(report.format_text())
+        box.setStandardButtons(QMessageBox.Yes | QMessageBox.No)
+        box.setDefaultButton(QMessageBox.No)
+
+        yes_button = box.button(QMessageBox.Yes)
+        no_button = box.button(QMessageBox.No)
+        if yes_button is not None:
+            yes_button.setText("Создать договор")
+        if no_button is not None:
+            no_button.setText("Исправить")
+
+        return box.exec_() == QMessageBox.Yes
 
     # ---------------------------------------------------------
     # Заглушки действий
