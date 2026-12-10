@@ -35,6 +35,7 @@ from PyQt5.QtCore import QDate, QEvent, QSize, QTime, QTimer, Qt, pyqtSignal
 
 from core.dates import parse_date
 from core.utils.route_text import route_from_points
+from core.data.price_block import build_price_block
 from core.vat import (
     DEFAULT_ENTITY_TYPE, DEFAULT_VAT_RATE, ENTITY_TYPES, VAT_RATES,
     compute_carrier_type, compute_vat, normalize_entity_type,
@@ -1852,7 +1853,15 @@ class ContractTab(TabMixin, QWidget):
         except (ValueError, TypeError):
             price_with_vat = 0.0
 
-        vat = compute_vat(price_with_vat, vat_rate_text)
+        # Суммы — общим блоком ядра: то же правило, что у аренды и
+        # клиентских типов (ETRN-57). Ноль в поле итога — значение: для
+        # формы суммы 0.00 печатаются, а не «нет данных».
+        price = build_price_block(
+            total=price_with_vat,
+            vat_rate=vat_rate_text,
+            vat_rate_num=vat_rate_num,
+            zero_is_value=True,
+        )
 
         loadings = self._read_table(self.loadings_table)
         unloadings = self._read_table(self.unloadings_table)
@@ -1897,12 +1906,12 @@ class ContractTab(TabMixin, QWidget):
             "unloading_time_window": unloading_time_window,
             "entity_type": self.current_entity_type(),
             "carrier_type": self.computed_carrier_type(),
-            "vat_rate": vat_rate_text,
-            "vat_rate_num": vat_rate_num,
+            "vat_rate": price["vat_rate"],
+            "vat_rate_num": price["vat_rate_num"],
             "price_input": self.price_input.value(),
-            "price_with_vat": vat["sum_total"],
-            "price_without_vat": vat["sum_wo_nds"],
-            "vat_amount": vat["sum_nds"],
+            "price_with_vat": price["price_with_vat"],
+            "price_without_vat": price["price_without_vat"],
+            "vat_amount": price["vat_amount"],
             "payment_days": payment_days,
             "prepayment_amount": prepay_amount,
             "prepayment_percent": getattr(self, "_prepayment_percent", 0.0),
