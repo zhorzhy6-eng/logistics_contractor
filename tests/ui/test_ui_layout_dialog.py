@@ -15,11 +15,19 @@ import os
 
 os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 
+from pathlib import Path  # noqa: E402
+
 import pytest  # noqa: E402
 from PyQt5.QtCore import Qt  # noqa: E402
 
 from ui import layout_profile as lp  # noqa: E402
 from ui.layout_dialog import LayoutDialog, profile_from_lists  # noqa: E402
+
+#: Корень проекта — по маркеру (pytest.ini), а не по числу parents.
+PROJECT_ROOT = next(
+    _path for _path in Path(__file__).resolve().parents
+    if (_path / "pytest.ini").is_file()
+)
 
 TAB_IDS = ("carrier", "driver", "contract")
 BUTTON_IDS = ("create_contract", "recognize", "etrn")
@@ -196,3 +204,50 @@ def test_dialog_without_states_does_not_fail(qt_app):
     assert widget.result_profile() == lp.default_layout()
     widget.close()
     widget.deleteLater()
+
+
+# ─────────────────────────────────────────────────────────────
+# Экспорт и импорт раскладки
+# ─────────────────────────────────────────────────────────────
+def test_export_writes_json(dialog, work_file):
+    _item(dialog.tabs_list, "driver").setCheckState(Qt.Unchecked)
+    path = work_file("layout.json")
+    assert dialog.export_profile(str(path)) == ""
+
+    text = path.read_text(encoding="utf-8")
+    restored, error = lp.layout_from_json(text)
+    assert error == ""
+    assert lp.hidden_ids(restored, "perevozka", lp.KIND_TABS) == ["driver"]
+
+
+def test_export_to_bad_path_returns_message(dialog):
+    # Каталог вместо файла — запись невозможна, программа не падает.
+    error = dialog.export_profile(str(PROJECT_ROOT))
+    assert error
+
+
+def test_import_applies_profile(dialog, work_file):
+    profile = lp.with_layout(
+        lp.default_layout(), "perevozka", lp.KIND_TABS, hidden=["contract"],
+    )
+    path = work_file("imported.json")
+    path.write_text(lp.layout_to_json(profile), encoding="utf-8")
+
+    assert dialog.import_profile(str(path)) == ""
+    # Галочка обновилась в списке, а итоговый профиль содержит настройку.
+    assert _item(dialog.tabs_list, "contract").checkState() == Qt.Unchecked
+    result = dialog.result_profile()
+    assert lp.is_hidden(result, "perevozka", lp.KIND_TABS, "contract")
+
+
+def test_import_broken_file_keeps_profile(dialog, work_file):
+    path = work_file("broken.json")
+    path.write_text("{это не json", encoding="utf-8")
+    error = dialog.import_profile(str(path))
+    assert error
+    assert lp.is_default(dialog.result_profile())
+
+
+def test_import_missing_file_returns_message(dialog):
+    error = dialog.import_profile(str(PROJECT_ROOT / "нет-такого-файла.json"))
+    assert error

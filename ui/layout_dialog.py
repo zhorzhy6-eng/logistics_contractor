@@ -202,6 +202,16 @@ class LayoutDialog(QDialog):
         reset_button = QPushButton("Сбросить это окно")
         reset_button.clicked.connect(self._on_reset_window)
         bottom.addWidget(reset_button)
+
+        export_button = QPushButton("Экспорт…")
+        export_button.setToolTip("Сохранить раскладку в файл — можно перенести на другой компьютер")
+        export_button.clicked.connect(self._on_export)
+        bottom.addWidget(export_button)
+
+        import_button = QPushButton("Импорт…")
+        import_button.setToolTip("Загрузить раскладку из файла")
+        import_button.clicked.connect(self._on_import)
+        bottom.addWidget(import_button)
         bottom.addStretch()
 
         buttons = QDialogButtonBox(QDialogButtonBox.Save | QDialogButtonBox.Cancel)
@@ -394,6 +404,81 @@ class LayoutDialog(QDialog):
     def _on_accept(self) -> None:
         self._store_current_window()
         self.accept()
+
+    # ── Экспорт и импорт ──
+    def export_profile(self, path: str) -> str:
+        """
+        Пишет раскладку в файл.
+
+        :return: текст ошибки (пусто — сохранили).
+        """
+        try:
+            with open(path, "w", encoding="utf-8") as handle:
+                handle.write(lp.layout_to_json(self.result_profile()))
+        except OSError as e:
+            logger.warning("Раскладка: экспорт не удался (%s)", e)
+            return f"Не удалось записать файл: {e}"
+        return ""
+
+    def import_profile(self, path: str) -> str:
+        """
+        Читает раскладку из файла и сразу показывает её в списках.
+
+        Битый файл ничего не меняет: профиль остаётся прежним, оператору
+        возвращается понятное сообщение.
+
+        :return: текст ошибки (пусто — загрузили).
+        """
+        try:
+            with open(path, "r", encoding="utf-8") as handle:
+                text = handle.read()
+        except OSError as e:
+            logger.warning("Раскладка: импорт не прочитан (%s)", e)
+            return f"Не удалось прочитать файл: {e}"
+
+        profile, error = lp.layout_from_json(text)
+        if error:
+            return error
+        self._store_current_window()
+        self._profile = profile
+        # Показываем загруженную раскладку БЕЗ обратной записи списков в
+        # профиль: иначе _select_window перезаписал бы только что
+        # прочитанный файл прежним состоянием списков.
+        state = self._state_by_key(self._current_key)
+        if state is not None:
+            self._fill_lists(state)
+        elif self._states:
+            self._select_window(0)
+        return ""
+
+    def _on_export(self) -> None:
+        """Диалог сохранения файла раскладки."""
+        from PyQt5.QtWidgets import QFileDialog
+
+        path, _filter = QFileDialog.getSaveFileName(
+            self, "Сохранить раскладку", "раскладка-интерфейса.json",
+            "JSON (*.json)",
+        )
+        if not path:
+            return
+        error = self.export_profile(path)
+        if error:
+            from PyQt5.QtWidgets import QMessageBox
+
+            QMessageBox.warning(self, "Экспорт раскладки", error)
+
+    def _on_import(self) -> None:
+        """Диалог выбора файла раскладки."""
+        from PyQt5.QtWidgets import QFileDialog, QMessageBox
+
+        path, _filter = QFileDialog.getOpenFileName(
+            self, "Открыть раскладку", "", "JSON (*.json)",
+        )
+        if not path:
+            return
+        error = self.import_profile(path)
+        if error:
+            QMessageBox.warning(self, "Импорт раскладки", error)
 
 
 __all__ = ["LayoutDialog", "SLOT_LABELS", "profile_from_lists"]
