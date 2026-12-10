@@ -39,6 +39,7 @@ __all__ = [
     "MAX_VAT_RATE",
     "build_price_block",
     "format_rate",
+    "prepayment_values",
     "payment_days",
     "rate_number",
     "resolve_rate",
@@ -160,6 +161,29 @@ def payment_days(value: Any) -> Optional[int]:
     return days if days > 0 else None
 
 
+def prepayment_values(
+    total: Any,
+    amount: Any = None,
+    percent: Any = None,
+) -> Tuple[float, float]:
+    """
+    Предоплата: (сумма, процент) — что задано, то и главное.
+
+    Оператор называет либо сумму, либо процент; второе значение считается
+    от ИТОГА договора. Нет ни того ни другого — (0.0, 0.0).
+    """
+    prepay = max(to_float(amount) or 0.0, 0.0)
+    share = max(to_float(percent) or 0.0, 0.0)
+    total_number = to_float(total) or 0.0
+
+    if prepay <= 0 and share > 0 and total_number > 0:
+        prepay = round(total_number * share / 100.0, 2)
+    if share <= 0 and prepay > 0 and total_number > 0:
+        share = round(prepay / total_number * 100.0, 2)
+
+    return round(prepay, 2), round(share, 2)
+
+
 def build_price_block(
     *,
     total: Any = None,
@@ -170,6 +194,8 @@ def build_price_block(
     zero_is_value: bool = False,
     days: Any = None,
     special_conditions: Any = "",
+    prepayment_amount: Any = None,
+    prepayment_percent: Any = None,
 ) -> Dict[str, Any]:
     """
     Блок contract: ставка, суммы и срок оплаты.
@@ -202,6 +228,12 @@ def build_price_block(
         contract["vat_rate"] = format_rate(0.0)
         contract["vat_rate_num"] = 0.0
         _append_common(contract, days, special_conditions)
+        _append_prepayment(
+            contract,
+            total=contract.get("price_with_vat"),
+            amount=prepayment_amount,
+            percent=prepayment_percent,
+        )
         return contract
 
     if total_number is not None and (total_number > 0 or zero_is_value):
@@ -224,7 +256,23 @@ def build_price_block(
     contract["vat_rate_num"] = number
 
     _append_common(contract, days, special_conditions)
+    _append_prepayment(
+        contract,
+        total=contract.get("price_with_vat"),
+        amount=prepayment_amount,
+        percent=prepayment_percent,
+    )
     return contract
+
+
+def _append_prepayment(contract: Dict[str, Any], *, total: Any,
+                       amount: Any, percent: Any) -> None:
+    """Сумма и процент предоплаты: пишутся, только если предоплата есть."""
+    prepay, share = prepayment_values(total, amount, percent)
+    if prepay <= 0 and share <= 0:
+        return
+    contract["prepayment_amount"] = prepay
+    contract["prepayment_percent"] = share
 
 
 def _append_common(contract: Dict[str, Any], days: Any,

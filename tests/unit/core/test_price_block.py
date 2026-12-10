@@ -15,6 +15,7 @@ from core.data.price_block import (
     build_price_block,
     format_rate,
     payment_days,
+    prepayment_values,
     rate_number,
     resolve_rate,
     to_float,
@@ -156,3 +157,36 @@ def test_block_days_and_special_conditions():
     empty = build_price_block(total=1000.0, days=0, special_conditions="   ")
     assert "payment_days" not in empty
     assert "special_conditions" not in empty
+
+
+# ── предоплата ─────────────────────────────────────────────────────────
+
+@pytest.mark.parametrize(("total", "amount", "percent", "expected"), [
+    (100000.0, 30000.0, None, (30000.0, 30.0)),
+    (100000.0, None, 30.0, (30000.0, 30.0)),
+    (100000.0, 0.0, 0.0, (0.0, 0.0)),
+    (0.0, 5000.0, None, (5000.0, 0.0)),
+    (100000.0, "100 000", None, (100000.0, 100.0)),
+    (100000.0, -5.0, None, (0.0, 0.0)),
+])
+def test_prepayment_values(total, amount, percent, expected):
+    assert prepayment_values(total, amount, percent) == expected
+
+
+def test_block_writes_prepayment_only_when_set():
+    with_pay = build_price_block(total=100000.0, vat_rate="22%",
+                                 prepayment_amount=30000.0)
+    assert with_pay["prepayment_amount"] == 30000.0
+    assert with_pay["prepayment_percent"] == 30.0
+
+    without = build_price_block(total=100000.0, vat_rate="22%")
+    assert "prepayment_amount" not in without
+    assert "prepayment_percent" not in without
+
+
+def test_block_prepayment_in_single_sum_variant():
+    """«Без НДС»: предоплата тоже считается от единственной суммы."""
+    contract = build_price_block(total=50000.0, vat_rate="Без НДС",
+                                 single_sum=True, prepayment_percent=50.0)
+    assert contract["prepayment_amount"] == 25000.0
+    assert contract["prepayment_percent"] == 50.0
