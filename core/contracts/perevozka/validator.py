@@ -23,7 +23,13 @@ from typing import Any, List
 from core.contract_data import ContractData
 from core.contracts.base_validator import BaseValidator
 from core.contracts.contract_types import ContractType
-from core.validator import ValidationReport, Validator
+from core.contracts.base_checks import (
+    check_point_addresses,
+    check_route_text,
+    check_vat_sums,
+)
+from core.validation.validator import ValidationReport, Validator
+from core.vat import is_vat_free, vat_rate_number
 
 
 class PerevozkaValidator(BaseValidator):
@@ -63,10 +69,91 @@ class PerevozkaValidator(BaseValidator):
         длина корреспондентского счёта и длины, перепроверенные в цифрах
         (общий валидатор смотрит на «грязное» значение целиком, поэтому
         «Корреспондентский счет БИК 044030786» он считает мусором, а не
-        БИК из 9 цифр), и разбивка оплаты на предоплату и остаток.
+        БИК из 9 цифр), разбивка оплаты на предоплату и остаток, а также
+        общие проверки точек, маршрута и сумм НДС (ETRN-55): те же правила,
+        что у аренды ТС — одни и те же сообщения, одно место правки.
         """
         self._check_bank_requisites(cd, report)
         self._check_prepayment(cd, report)
+        self._check_points(cd, report)
+        self._check_route(cd, report)
+        self._check_vat_sums(cd, report)
+
+    # ─────────────────────────────────────────────────────────
+    # Точки, маршрут и НДС — общие проверки (ETRN-55)
+    # ─────────────────────────────────────────────────────────
+
+    @staticmethod
+    def _check_points(cd: ContractData, report: ValidationReport) -> None:
+        """
+        Адрес в каждой точке маршрута.
+
+        Наличие хотя бы одной точки проверяет общий `Validator`; здесь —
+        недозаполненные строки: дата или время есть, адреса нет.
+        """
+        check_point_addresses(report, cd.loadings)
+        check_point_addresses(report, cd.unloadings)
+
+    @staticmethod
+    def _check_route(cd: ContractData, report: ValidationReport) -> None:
+        """
+        Маршрут похож на «откуда — куда».
+
+        Пустой маршрут — ошибка общего `Validator` со своей формулировкой;
+        здесь только замечание о виде текста, чтобы формулировка не
+        задвоилась.
+        """
+        check_route_text(
+            report,
+            cd.contract.get("route"),
+            mismatch_message='Маршрут не похож на "откуда — куда"',
+        )
+
+    @staticmethod
+    def _check_vat_sums(cd: ContractData, report: ValidationReport) -> None:
+        """
+        Ставка НДС ↔ сумма налога.
+
+        Проверяем, только когда суммы НДС в данных действительно есть:
+        у старых записей и распознавания без итога с НДС «нулевой налог»
+        ничего не значит, и пугать оператора нечем.
+        """
+        contract = cd.contract if isinstance(cd.contract, dict) else {}
+        rate_raw = contract.get("vat_rate")
+        vat_free = is_vat_free(rate_raw)
+
+        vat_amount = None
+        if contract.get("vat_amount") not in (None, ""):
+            try:
+                vat_amount = float(contract.get("vat_amount") or 0)
+            except (TypeError, ValueError):
+                vat_amount = None
+        if vat_amount is None:
+            try:
+                with_vat = contract.get("price_with_vat")
+                without_vat = contract.get("price_without_vat")
+                if with_vat not in (None, "") and without_vat not in (None, ""):
+                    vat_amount = float(with_vat or 0) - float(without_vat or 0)
+            except (TypeError, ValueError):
+                vat_amount = None
+        if vat_amount is None:
+            return
+
+        known_rate = contract.get("vat_rate_num")
+        if known_rate in (None, ""):
+            rate_num = vat_rate_number(rate_raw, default=0.0) if not vat_free else 0.0
+        else:
+            try:
+                rate_num = 0.0 if vat_free else float(known_rate)
+            except (TypeError, ValueError):
+                rate_num = 0.0 if vat_free else vat_rate_number(rate_raw, default=0.0)
+
+        check_vat_sums(
+            report,
+            rate_num=rate_num,
+            vat_free=vat_free,
+            vat_amount=vat_amount,
+        )
 
     # ─────────────────────────────────────────────────────────
     # Предоплата

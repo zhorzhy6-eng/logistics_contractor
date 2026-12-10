@@ -1912,6 +1912,78 @@ def _carrier_requisites_warnings(report) -> list:
     ]
 
 
+# ─────────────────────────────────────────────────────────────
+# Общие проверки: точки, маршрут и суммы НДС (ETRN-55)
+# ─────────────────────────────────────────────────────────────
+
+def _shared_warnings(report) -> list:
+    """Замечания только новых общих проверок (точки/маршрут/НДС)."""
+    return [
+        text for text in report.warnings
+        if "адрес пуст" in text
+        or "не похож на" in text
+        or "сумма НДС" in text
+    ]
+
+
+def test_point_without_address_is_warning(perevozka_validator, contract_payload):
+    """Дата есть, адреса нет — недозаполненная точка (как в аренде)."""
+    payload = dict(contract_payload)
+    payload["loadings"] = [
+        {"address": "", "date": "2026-09-24", "time_window": "09:00-18:00"},
+    ]
+
+    report = perevozka_validator.check(payload)
+
+    assert "Точка №1: адрес пуст" in _shared_warnings(report)
+    assert not report.errors, "адрес точки — замечание, а не ошибка"
+
+
+def test_route_without_dash_is_warning(perevozka_validator, contract_payload):
+    payload = dict(contract_payload)
+    payload["contract"] = dict(
+        contract_payload["contract"], route="Мурманск Пятигорск"
+    )
+
+    report = perevozka_validator.check(payload)
+
+    assert any("не похож на" in w for w in _shared_warnings(report))
+
+
+def test_vat_free_with_vat_amount_is_warning(perevozka_validator,
+                                             contract_payload):
+    """«Без НДС», а в данных посчитан налог — противоречие ставки и суммы."""
+    payload = dict(contract_payload)
+    payload["contract"] = dict(
+        contract_payload["contract"], vat_rate="Без НДС", vat_rate_num=0
+    )
+
+    report = perevozka_validator.check(payload)
+
+    assert any("есть сумма НДС" in w for w in _shared_warnings(report))
+
+
+def test_rate_with_zero_vat_is_warning(perevozka_validator, contract_payload):
+    """Ставка 22%, а итог равен базе: налог нулевой — проверьте."""
+    payload = dict(contract_payload)
+    payload["contract"] = dict(
+        contract_payload["contract"],
+        price_with_vat=180300.0,
+        price_without_vat=180300.0,
+    )
+
+    report = perevozka_validator.check(payload)
+
+    assert any("сумма НДС нулевая" in w for w in _shared_warnings(report))
+
+
+def test_clean_payload_has_no_shared_warnings(perevozka_validator,
+                                              contract_payload):
+    report = perevozka_validator.check(contract_payload)
+
+    assert _shared_warnings(report) == [], _shared_warnings(report)
+
+
 def test_corr_account_and_bik_lengths_are_checked(perevozka_validator, contract_payload):
     """
     Корр. счёт — ровно 20 цифр, БИК — ровно 9: иначе замечание.
