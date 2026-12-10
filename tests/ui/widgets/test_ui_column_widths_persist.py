@@ -165,12 +165,23 @@ def test_restore_ignores_broken_values(qapp):
     table.deleteLater()
 
 
-def test_settings_are_isolated_to_tmp():
-    """Тесты пишут в файл tests/_tmp, а не в рабочие настройки оператора."""
+def test_settings_are_isolated_to_tmp(work_dir):
+    """
+    Тесты пишут в файл рабочей папки тестов, а не в настройки оператора.
+
+    Папка берётся фикстурой `work_dir` (tests/conftest.py). Обычно это
+    `tests/_tmp`; переменная LC_TEST_WORK_ROOT переносит её в ограниченных
+    средах, где `tests/_tmp` недоступна для записи. Поэтому проверяется
+    именно рабочая папка тестов, а не конкретный путь.
+    """
+    from pathlib import Path
+
     settings = QSettings(QSettings.IniFormat, QSettings.UserScope,
                          SETTINGS_ORGANIZATION, SETTINGS_APPLICATION)
     file_name = settings.fileName().replace("\\", "/")
-    assert "tests/_tmp" in file_name, file_name
+    expected = Path(work_dir).resolve().as_posix()
+    assert expected in file_name, file_name
+    assert "AppData/Roaming" not in file_name, file_name
 
 
 # ─────────────────────────────────────────────────────────────

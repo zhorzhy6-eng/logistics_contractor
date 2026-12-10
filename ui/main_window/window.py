@@ -53,7 +53,6 @@ from core.mirror import SOURCE_TYPE
 from core.settings_service import get_settings_service
 
 from ui.diagnostics_menu import DiagnosticsMenuMixin
-from ui.layout_mixin import LayoutCustomizationMixin
 from ui.main_window.close import CloseMixin
 from ui.main_window.contract import ContractMixin
 from ui.main_window.data import DataMixin
