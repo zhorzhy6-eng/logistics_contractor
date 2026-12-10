@@ -53,7 +53,6 @@ from PyQt5.QtWidgets import (
     QDialogButtonBox,
     QFileDialog,
     QHBoxLayout,
-    QHeaderView,
     QLabel,
     QLineEdit,
     QMenu,
@@ -73,6 +72,7 @@ from db.database import (
     list_contracts,
 )
 from ui import theme
+from ui.widgets.table_helpers import MODE_FIXED, setup_point_table
 
 logger = logging.getLogger("ui.contracts_journal")
 
@@ -80,18 +80,39 @@ logger = logging.getLogger("ui.contracts_journal")
 #: не бывает (116 за три месяца на 04.12.2026), а поиск идёт по загруженным.
 DEFAULT_LIMIT = 500
 
-#: Заголовки колонок и их ширины в пикселях (0 — растягивается).
+#: Заголовки колонок и их ширины «по умолчанию» в пикселях.
+#:
+#: С 10.12.2026 ВСЕ колонки Interactive: оператор тянет границы мышью.
+#: Раньше «Маршрут» стоял в режиме Stretch, и вертикальная линия между
+#: «Маршрут» и «Водитель» не двигалась вовсе — жалоба оператора. Ширины
+#: запоминаются между открытиями журнала (`WIDTHS_KEY`).
 COLUMNS = (
     ("Дата", 95),
     ("Номер", 150),
     ("Тип", 130),
-    ("Маршрут", 0),
+    ("Маршрут", 260),
     ("Водитель", 160),
     ("Заказчик", 150),
     ("Перевозчик", 150),
     ("Сумма с НДС", 110),
     ("Сохранён", 120),
 )
+
+#: Ключ QSettings: ширины колонок журнала (10.12.2026).
+WIDTHS_KEY = "ui/contracts_journal/widths"
+
+#: Ниже этого колонку сжать нельзя: в 60 px не видно ни даты, ни номера.
+COLUMN_MINIMUMS = {
+    "Дата": 80,
+    "Номер": 100,
+    "Тип": 90,
+    "Маршрут": 150,
+    "Водитель": 100,
+    "Заказчик": 100,
+    "Перевозчик": 100,
+    "Сумма с НДС": 90,
+    "Сохранён": 100,
+}
 
 #: Человекочитаемые названия типов договоров. Ключи — значения
 #: `core.contracts.contract_types.ContractType`. Пустой тип у договоров,
@@ -437,12 +458,17 @@ class ContractsJournalDialog(QDialog):
         self.table.setEditTriggers(QAbstractItemView.NoEditTriggers)
         self.table.setAlternatingRowColors(True)
         self.table.verticalHeader().setVisible(False)
-        for index, (_title, width) in enumerate(COLUMNS):
-            if width:
-                self.table.setColumnWidth(index, width)
-            else:
-                header = self.table.horizontalHeader()
-                header.setSectionResizeMode(index, QHeaderView.Stretch)
+        # Все колонки — фиксированная ширина, которую оператор меняет мышью
+        # (режим Interactive, см. `setup_point_table`). Последняя колонка не
+        # растягивается на остаток: иначе она заняла бы всю ширину таблицы и
+        # её граница снова оказалась бы неподвижной.
+        self.table.horizontalHeader().setStretchLastSection(False)
+        setup_point_table(
+            self.table,
+            [(title, MODE_FIXED, width) for title, width in COLUMNS],
+            storage_key=WIDTHS_KEY,
+            minimums=COLUMN_MINIMUMS,
+        )
         self.table.itemSelectionChanged.connect(self._on_selection_changed)
         # Двойной клик по строке — восстановить договор в форму (просьба
         # оператора 08.12.2026: «нажимаю — все параметры восстанавливаются»).

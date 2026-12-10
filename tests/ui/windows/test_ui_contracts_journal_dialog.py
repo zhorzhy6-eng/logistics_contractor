@@ -30,7 +30,7 @@ import pytest
 from PyQt5.QtCore import QPoint
 from PyQt5.QtGui import QDesktopServices
 from PyQt5.QtWidgets import (
-    QDialog, QFileDialog, QMenu, QMessageBox, QWidget,
+    QDialog, QFileDialog, QHeaderView, QMenu, QMessageBox, QWidget,
 )
 
 from core import data_paths
@@ -115,6 +115,65 @@ def test_table_has_columns_and_rows(qt_app, loader):
                for i in range(dialog.table.columnCount())]
     assert headers == [title for title, _ in journal.COLUMNS]
     assert dialog.table.rowCount() == 2
+
+
+def test_all_journal_columns_are_resizable(qt_app, loader):
+    """
+    Каждую колонку журнала можно растянуть мышью (10.12.2026).
+
+    Раньше «Маршрут» стоял в режиме Stretch, и вертикальная линия между
+    «Маршрут» и «Водитель» не двигалась — оператор не мог расширить колонку.
+    В режиме Interactive двигаются все границы.
+    """
+    dialog = make_dialog(qt_app)
+    header = dialog.table.horizontalHeader()
+
+    for column in range(dialog.table.columnCount()):
+        assert header.sectionResizeMode(column) == QHeaderView.Interactive, (
+            dialog.table.horizontalHeaderItem(column).text()
+        )
+
+
+def test_route_column_can_be_widened(qt_app, loader):
+    """Именно «Маршрут»: граница с «Водителем» двигается, ширина меняется."""
+    dialog = make_dialog(qt_app)
+    header = dialog.table.horizontalHeader()
+    route_column = [title for title, _ in journal.COLUMNS].index("Маршрут")
+    before = header.sectionSize(route_column)
+
+    header.resizeSection(route_column, before + 80)
+
+    assert header.sectionSize(route_column) == before + 80
+
+
+def test_journal_column_widths_are_remembered(qt_app, loader):
+    """Растянул колонку — при следующем открытии журнала она такая же."""
+    from ui.widgets.table_helpers import flush_widths_saver
+
+    dialog = make_dialog(qt_app)
+    header = dialog.table.horizontalHeader()
+    route_column = [title for title, _ in journal.COLUMNS].index("Маршрут")
+    header.resizeSection(route_column, 420)
+    flush_widths_saver(dialog.table)
+    dialog.close()
+    dialog.deleteLater()
+
+    again = make_dialog(qt_app)
+    try:
+        assert again.table.horizontalHeader().sectionSize(route_column) == 420
+    finally:
+        again.close()
+
+
+def test_journal_columns_have_minimum_width(qt_app, loader):
+    """Колонку нельзя сжать «в ноль»: минимумы заданы по смыслу колонки."""
+    dialog = make_dialog(qt_app)
+    header = dialog.table.horizontalHeader()
+
+    assert header.minimumSectionSize() <= min(journal.COLUMN_MINIMUMS.values())
+    for title, minimum in journal.COLUMN_MINIMUMS.items():
+        column = [name for name, _ in journal.COLUMNS].index(title)
+        assert header.sectionSize(column) >= minimum, title
 
 
 def test_row_values_are_human_readable(qt_app, loader):
