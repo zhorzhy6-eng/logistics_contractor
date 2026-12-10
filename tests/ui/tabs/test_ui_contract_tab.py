@@ -496,6 +496,19 @@ def test_loadings_widths_persist_between_sessions(qapp, isolated_db):
     second.deleteLater()
 
 
+def test_vat_tooltip_names_special_usn_rates(tab):
+    """
+    Подсказка у ставки: 5% и 7% — специальные ставки УСН (ETRN-54).
+
+    Раньше подсказка знала только «Без НДС» и «0%», и оператор не видел,
+    что 5/7% — это УСН без вычетов.
+    """
+    tip = tab.vat_rate.toolTip()
+    assert "Перевозчика" in tip
+    assert "5%" in tip and "7%" in tip
+    assert "УСН" in tip
+
+
 def test_tooltip_on_long_address(tab):
     """Наведение на длинный адрес показывает его целиком."""
     table = tab.loadings_table

@@ -1752,6 +1752,30 @@ def test_no_vat_for_ip_without_vat(generator, contract_payload):
     assert "не является плательщиком НДС" in replacements["nds_status_text"]
 
 
+@pytest.mark.parametrize("rate", ["5%", "7%"])
+def test_usn_special_rate_has_own_status_text(generator, contract_payload, rate):
+    """
+    Ставки 5% и 7% — УСН, а не общая система (ETRN-54).
+
+    Оговорка п. 4.2 обязана совпадать со ставкой: «общую систему» рядом с
+    «5%» печатать нельзя.
+    """
+    payload = dict(contract_payload)
+    payload["contract"] = dict(
+        contract_payload["contract"],
+        vat_rate=rate,
+        vat_rate_num=float(rate.rstrip("%")),
+    )
+
+    replacements = generator._build_replacements_map(payload)
+
+    status = replacements["nds_status_text"]
+    assert "упрощённую систему" in status
+    assert f"специальной ставке {rate.rstrip('%')}%" in status
+    assert "без применения налоговых вычетов" in status
+    assert "общую систему" not in status
+
+
 def test_sum_in_words(generator, contract_payload):
     replacements = generator._build_replacements_map(contract_payload)
     assert replacements["sum_total_words"].startswith("Двести девятнадцать тысяч")

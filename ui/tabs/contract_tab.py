@@ -492,8 +492,10 @@ class ContractTab(TabMixin, QWidget):
         self.vat_rate.addItems(list(VAT_RATES))
         self.vat_rate.setCurrentText(DEFAULT_VAT_RATE)
         self.vat_rate.setToolTip(
-            "Ставка НДС. «Без НДС» — перевозчик не плательщик налога "
-            "(УСН до 20 млн ₽), «0%» — ставка есть, налог нулевой."
+            "Ставка НДС Перевозчика (исполнителя). «Без НДС» — перевозчик "
+            "не плательщик налога (УСН до 20 млн ₽), «5%» и «7%» — "
+            "специальные ставки УСН без вычетов, «0%» — ставка есть, налог "
+            "нулевой."
         )
         price_layout.addRow("Ставка НДС", self.vat_rate)
 
