@@ -1113,6 +1113,26 @@ class BaseContractWindow(DiagnosticsMenuMixin, QMainWindow):
             f"появится в следующих версиях."
         )
 
+    def _on_import_table(self) -> None:
+        """
+        Импорт таблицы Excel заказчика (кнопка на вкладке «Груз», 10.12.2026).
+
+        Работает так же, как в Экспедиторстве: тот же диалог, тот же разбор
+        файла и тот же перенос `ui.table_import_apply` — окно типов только
+        даёт диалогу свои вкладки (секция маршрута и «Груз»). Файл выбирается
+        в диалоге, в базу ничего не пишется: данные попадают в ФОРМУ.
+
+        Импорт внутри метода: модуль тянет openpyxl и справочник адресов, а
+        нужен он только по нажатию кнопки.
+        """
+        from ui.table_import_dialog import TableImportDialog
+
+        logger.info(
+            "UI: окно типа %s — открыт импорт таблицы Excel", self.CONTRACT_TYPE
+        )
+        result = TableImportDialog(self).exec_()
+        logger.info("UI: импорт таблицы закрыт, результат=%s", result)
+
     def _on_clear_tab(self) -> None:
         """
         Очистка вкладки — заглушка (ЭТАП 2C).

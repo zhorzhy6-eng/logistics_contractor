@@ -10,6 +10,22 @@
 с живой формой. Функция `apply_import_plan` проверяема на «окне-заглушке»:
 достаточно двух объектов с методами вкладок.
 
+Окна бывают разные (10.12.2026)
+-------------------------------
+Импорт один для всех типов: в Экспедиторстве он переносит план во вкладки
+«Договор» и «Перевозимые авто», в «Разовой аренде» — в секцию маршрута
+вкладки «Договор» и во вкладку «Груз». Отличаются только имена вкладок и
+форма строки машины, поэтому модуль больше не знает их наперёд:
+
+  * точки маршрута ищутся у объекта с `get_loadings`/`get_unloadings`
+    (`contract_tab` Экспедиторства) или у объекта с `get_data`, который
+    отдаёт `loadings`/`unloadings` (секция маршрута окон типов);
+  * таблица машин — `vehicles_tab` (Экспедиторство) или `cargo_tab`
+    (окна типов, вкладка «Груз»);
+  * строки машины отдаются вкладке методом `fill_import`, если он есть:
+    «Груз» получает номера точек и сам превращает их в адреса, а
+    «Перевозимые авто» — готовые строки через `fill_data`.
+
 Что важно и почему именно так
 -----------------------------
   * **в базу не пишем.** Перенос идёт через обычные `fill_data` вкладок, как
@@ -58,9 +74,54 @@ MAX_REPORT_PROBLEMS = 3
 _MISSING = object()
 
 
+#: Где в окне может лежать таблица машин: Экспедиторство и окна типов.
+VEHICLES_ATTRS = ("vehicles_tab", "cargo_tab")
+
+#: Где лежат точки маршрута: «Договор» Экспедиторства и секция маршрута
+#: окон типов (окно держит её прокси-атрибутом `route_tab`).
+POINTS_ATTRS = ("contract_tab", "route_tab")
+
+
 def _tab(window: Any, name: str) -> Any:
     """Вкладка окна или None (в окне другого типа её может не быть)."""
     return getattr(window, name, None)
+
+
+def _vehicles_tab(window: Any) -> Any:
+    """Таблица машин окна: «Перевозимые авто» или «Груз»."""
+    for name in VEHICLES_ATTRS:
+        tab = getattr(window, name, None)
+        if tab is not None:
+            return tab
+    return None
+
+
+def _vehicles_title(window: Any) -> str:
+    """Название таблицы машин для отчёта — как её видит оператор."""
+    if getattr(window, "vehicles_tab", None) is not None:
+        return "Перевозимые авто"
+    if getattr(window, "cargo_tab", None) is not None:
+        return "Груз"
+    return "Перевозимые авто"
+
+
+def _points_tab(window: Any) -> Any:
+    """
+    Объект, у которого живут точки маршрута.
+
+    Годится любой, кто умеет отдать точки (`get_loadings`/`get_unloadings`
+    или `get_data` с ключами ``loadings``/``unloadings``) и принять их
+    (`fill_data`). В окнах типов это секция маршрута внутри «Договора».
+    """
+    for name in POINTS_ATTRS:
+        tab = getattr(window, name, None)
+        if tab is None or not callable(getattr(tab, "fill_data", None)):
+            continue
+        if callable(getattr(tab, "get_loadings", None)) or callable(
+            getattr(tab, "get_data", None)
+        ):
+            return tab
+    return None
 
 
 def _call(tab: Any, method: str, *args, **kwargs) -> Any:
@@ -100,9 +161,20 @@ def _emit(tab: Any, signal_name: str) -> None:
         emit()
 
 
-def _points_of(contract_tab: Any, method: str) -> List[Dict[str, Any]]:
-    """Точки из вкладки «Договор» (пустой список, если вкладки нет)."""
-    points = _call(contract_tab, method)
+def _points_of(points_tab: Any, method: str) -> List[Dict[str, Any]]:
+    """
+    Точки маршрута: погрузки (`method="get_loadings"`) или выгрузки.
+
+    Сначала спрашиваем отдельный метод (так устроена вкладка «Договор»
+    Экспедиторства), затем — `get_data()` с ключами `loadings`/`unloadings`
+    (так устроена секция маршрута в окнах типов). Пустой список — точек нет
+    или объекта нет.
+    """
+    points = _call(points_tab, method)
+    if not isinstance(points, (list, tuple)):
+        data = _call(points_tab, "get_data")
+        key = "loadings" if method.endswith("loadings") else "unloadings"
+        points = data.get(key) if isinstance(data, dict) else None
     if not isinstance(points, (list, tuple)):
         return []
     return [
@@ -126,8 +198,15 @@ def _route_of(contract_tab: Any) -> str:
 
 
 def existing_vins(window: Any) -> List[str]:
-    """VIN, уже заполненные в таблице «Перевозимые авто»."""
-    vehicles = _call(_tab(window, "vehicles_tab"), "get_data")
+    """
+    VIN, уже заполненные в таблице машин («Перевозимые авто» или «Груз»).
+
+    «Перевозимые авто» отдаёт список строк, «Груз» — словарь
+    `{"cargo_count": N, "vehicles": [...]}`: оба вида приводим к списку.
+    """
+    vehicles = _call(_vehicles_tab(window), "get_data")
+    if isinstance(vehicles, dict):
+        vehicles = vehicles.get("vehicles")
     if not isinstance(vehicles, (list, tuple)):
         return []
     return [
@@ -146,9 +225,9 @@ def form_is_filled(window: Any) -> bool:
     """
     if existing_vins(window):
         return True
-    contract_tab = _tab(window, "contract_tab")
-    return bool(_points_of(contract_tab, "get_loadings")
-                or _points_of(contract_tab, "get_unloadings"))
+    points_tab = _points_tab(window)
+    return bool(_points_of(points_tab, "get_loadings")
+                or _points_of(points_tab, "get_unloadings"))
 
 
 def _vehicle_rows(plan: ImportPlan, loading_offset: int,
@@ -198,10 +277,13 @@ def apply_import_plan(window: Any, plan: ImportPlan, *,
     }
     problems: List[str] = report["problems"]
 
-    contract_tab = _tab(window, "contract_tab")
-    vehicles_tab = _tab(window, "vehicles_tab")
+    contract_tab = _points_tab(window)
+    vehicles_tab = _vehicles_tab(window)
+    vehicles_title = _vehicles_title(window)
     if contract_tab is None and vehicles_tab is None:
-        problems.append("В этом окне нет вкладок «Договор» и «Перевозимые авто».")
+        problems.append(
+            "В этом окне нет ни точек маршрута, ни таблицы машин."
+        )
         return report
 
     # Пустой план ничего не трогает: иначе «замена» стёрла бы заполненную
@@ -245,13 +327,15 @@ def apply_import_plan(window: Any, plan: ImportPlan, *,
         _emit(contract_tab, "loadings_changed")
         _emit(contract_tab, "unloadings_changed")
     else:
-        problems.append("Вкладки «Договор» нет — точки маршрута не перенесены.")
+        problems.append("Точек маршрута в окне нет — они не перенесены.")
 
     report["route"] = new_route
 
     # ── 2. Машины ──
     if vehicles_tab is None:
-        problems.append("Вкладки «Перевозимые авто» нет — машины не перенесены.")
+        problems.append(
+            "В окне нет таблицы машин — машины не перенесены."
+        )
         return report
 
     loading_offset = len(existing_loadings) if not replace else 0
@@ -265,8 +349,15 @@ def apply_import_plan(window: Any, plan: ImportPlan, *,
         problems.append("Точки не перенесены — номера точек у машин не заполнены.")
         rows = [dict(row, loading_index=0, unloading_index=0) for row in rows]
 
-    if _call(vehicles_tab, "fill_data", rows, append=not replace) is _MISSING:
-        problems.append("Таблица «Перевозимые авто» не приняла машины.")
+    # Вкладка «Груз» умеет `fill_import`: получает номера точек и сама
+    # превращает их в адреса. «Перевозимые авто» принимает готовые строки
+    # через `fill_data`. Оба пути — один и тот же план.
+    if callable(getattr(vehicles_tab, "fill_import", None)):
+        result = _call(vehicles_tab, "fill_import", rows, append=not replace)
+    else:
+        result = _call(vehicles_tab, "fill_data", rows, append=not replace)
+    if result is _MISSING:
+        problems.append(f"Таблица «{vehicles_title}» не приняла машины.")
     else:
         report["vehicles"] = len(rows)
 

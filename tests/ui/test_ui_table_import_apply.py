@@ -10,6 +10,12 @@
 Вкладки подменены «заглушками» с тем же контрактом: `get_loadings`,
 `get_unloadings`, `get_data`, `fill_data` и два сигнала. Qt не нужен, но
 `sip`-циклов здесь тоже нет — объекты обычные Python.
+
+С 10.12.2026 импорт работает и в окнах типов («Разовая аренда»): там
+секция маршрута внутри «Договора» отдаёт точки через `get_data`, а таблица
+машин называется «Груз» и принимает строки методом `fill_import`.
+Проверяется, что перенос находит их по возможностям, а не по именам
+вкладок.
 """
 
 from __future__ import annotations
@@ -210,10 +216,24 @@ def test_window_without_contract_tab_still_fills_vehicles():
     report = apply_import_plan(window, plan_of())
     assert report["vehicles"] == 1
     assert report["loadings"] == 0
-    assert any("«Договор»" in problem for problem in report["problems"])
-    # Номера точек без вкладки договора не выставляются — иначе они ссылались
+    # Имя вкладки в сообщении не называется: у окон типов точки живут в
+    # секции «Договора», у Экспедиторства — в самой вкладке.
+    assert any("Точек маршрута" in problem for problem in report["problems"])
+    # Номера точек без точек маршрута не выставляются — иначе они ссылались
     # бы на несуществующие пункты списка.
     assert window.vehicles_tab.calls[-1]["rows"][0]["loading_index"] == 0
+
+
+def test_type_window_without_points_reports_generic_reason():
+    """В окне типа точек нет — в отчёте сказано это, без имени вкладки."""
+    class OnlyCargo:
+        def __init__(self):
+            self.cargo_tab = FakeCargoTab()
+
+    report = apply_import_plan(OnlyCargo(), plan_of())
+
+    assert report["vehicles"] == 1
+    assert any("Точек маршрута" in problem for problem in report["problems"])
 
 
 def test_broken_tab_does_not_raise():
@@ -261,3 +281,151 @@ def test_report_lines_mention_route_and_problems():
     assert "Машин: 2" in text
     assert "Чехов - Казань" in text
     assert "одна" in text
+
+
+# ── Окно типа: секция маршрута + вкладка «Груз» ────────────────────────────
+
+class FakeRouteSection:
+    """
+    Секция маршрута окна типа: точки через `get_data`, приём через `fill_data`.
+
+    Отдельных `get_loadings`/`get_unloadings` у неё нет — как у настоящей
+    `RouteTab` в окнах типов.
+    """
+
+    def __init__(self, loadings=None, unloadings=None, route=""):
+        self._loadings = list(loadings or [])
+        self._unloadings = list(unloadings or [])
+        self._route = route
+        self.filled = None
+        self.loadings_changed = FakeSignal()
+        self.unloadings_changed = FakeSignal()
+
+    def get_data(self):
+        return {
+            "route": self._route,
+            "loadings": list(self._loadings),
+            "unloadings": list(self._unloadings),
+        }
+
+    def fill_data(self, data):
+        self.filled = data
+        self._loadings = list(data.get("loadings") or [])
+        self._unloadings = list(data.get("unloadings") or [])
+        self._route = str(data.get("route") or "")
+
+
+class FakeCargoTab:
+    """Вкладка «Груз»: строки плана с НОМЕРАМИ точек, а не с адресами."""
+
+    def __init__(self, vehicles=None):
+        self._vehicles = list(vehicles or [])
+        self.calls = []
+
+    def get_data(self):
+        return {"cargo_count": len(self._vehicles), "vehicles": list(self._vehicles)}
+
+    def fill_import(self, rows, append=False):
+        """Принимает строки плана: сама превращает номера точек в адреса."""
+        self.calls.append({"rows": list(rows), "append": append})
+        converted = [
+            dict(row, loading_point=f"точка {row.get('loading_index')}",
+                 unloading_point=f"точка {row.get('unloading_index')}")
+            for row in rows
+        ]
+        if append:
+            self._vehicles.extend(converted)
+        else:
+            self._vehicles = converted
+        return len(self._vehicles)
+
+
+class FakeTypeWindow:
+    """Окно типа: «Договор» с секцией маршрута и вкладка «Груз»."""
+
+    def __init__(self, route=None, cargo=None):
+        self.contract_tab = object()  # без точек: у окна типа их даёт route_tab
+        self.route_tab = route if route is not None else FakeRouteSection()
+        self.cargo_tab = cargo if cargo is not None else FakeCargoTab()
+
+
+def test_type_window_gets_points_into_route_section():
+    """Точки плана попадают в секцию маршрута окна типа."""
+    window = FakeTypeWindow()
+
+    report = apply_import_plan(window, plan_of(), replace=True)
+
+    assert report["loadings"] == 1
+    assert report["unloadings"] == 2
+    addresses = [item["address"] for item in window.route_tab.filled["loadings"]]
+    assert addresses == ["Склад, Чехов"]
+    assert window.route_tab.loadings_changed.emitted == 1
+
+
+def test_type_window_uses_fill_import_with_point_numbers():
+    """
+    Строки плана уходят в «Груз» с НОМЕРАМИ точек — адреса находит вкладка.
+
+    У «Груза» точки лежат в списках колонок, поэтому адрес по номеру берёт
+    он сам: у импорта нет доступа к его таблице.
+    """
+    window = FakeTypeWindow()
+
+    report = apply_import_plan(window, plan_of(), replace=True)
+
+    assert report["vehicles"] == 1
+    call = window.cargo_tab.calls[-1]
+    assert call["append"] is False
+    assert call["rows"][0]["loading_index"] == 1
+    assert call["rows"][0]["unloading_index"] == 1
+    vehicles = window.cargo_tab.get_data()["vehicles"]
+    assert vehicles[0]["loading_point"] == "точка 1"
+
+
+def test_type_window_detects_filled_form_by_route_points():
+    """Форма считается заполненной и тогда, когда точки лежат в секции."""
+    window = FakeTypeWindow(route=FakeRouteSection(
+        loadings=[{"name": "", "address": "Старый склад", "date": ""}],
+    ))
+
+    assert form_is_filled(window) is True
+
+
+def test_type_window_detects_filled_form_by_cargo_vins():
+    """Машины в «Грузе» — тоже заполненная форма."""
+    window = FakeTypeWindow(cargo=FakeCargoTab(vehicles=[{"vin": "СТАРЫЙ-ВИН"}]))
+
+    assert form_is_filled(window) is True
+    assert existing_vins(window) == ["СТАРЫЙ-ВИН"]
+
+
+def test_type_window_append_keeps_route_points_and_shifts_indexes():
+    """«Добавить» в окне типа: прежние точки остаются, номера сдвигаются."""
+    route = FakeRouteSection(
+        loadings=[{"name": "", "address": "Старый склад", "date": ""}],
+        unloadings=[{"name": "", "address": "Старый салон", "date": ""}],
+        route="Москва - Ижевск",
+    )
+    window = FakeTypeWindow(route=route)
+
+    apply_import_plan(window, plan_of(), replace=False)
+
+    addresses = [item["address"] for item in route.filled["loadings"]]
+    assert addresses == ["Старый склад", "Склад, Чехов"]
+    call = window.cargo_tab.calls[-1]
+    assert call["append"] is True
+    assert call["rows"][0]["loading_index"] == 2
+
+
+def test_type_window_reports_table_name_from_cargo():
+    """В отчёте видно имя таблицы, которую окно реально имеет."""
+    class Nameless:
+        route_tab = FakeRouteSection()
+
+        def __getattr__(self, name):
+            raise AttributeError(name)
+
+    report = apply_import_plan(Nameless(), plan_of())
+
+    assert any("Таблица" in item or "таблицы машин" in item
+               for item in report["problems"])
