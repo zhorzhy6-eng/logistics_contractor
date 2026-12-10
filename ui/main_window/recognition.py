@@ -3,9 +3,9 @@
 Распознавание данных документа: задача, сигналы и слоты окна.
 
 Этап 6 (16.10.2026), подэтап 1.C: сюда переехали из прежнего
-`ui/main_window.py` классы `RecognitionSignals`, `RecognitionTask`,
-`BulkPasteDialog` и все слоты распознавания. Логика методов не менялась —
-только переезд.
+`ui/main_window.py` слоты распознавания, `BulkPasteDialog` и импорт
+реквизитов. С ETRN-56 сами `RecognitionSignals` / `RecognitionTask`
+живут в общем `ui/recognition_runner.py`: их используют все окна типов.
 
 ГЛАВНАЯ ГРАБЛЯ этого модуля (грабли 2B.7): `lambda` и `functools.partial`
 в `connect` ЗАПРЕЩЕНЫ. И то и другое держит сильную ссылку на окно, а сама
@@ -25,12 +25,12 @@ from PyQt5.QtWidgets import (
     QTextEdit, QVBoxLayout,
 )
 
-from core.gigachat_client import GigaChatClient, normalized_source_text
 from core.recognizer import DataMapper, filled_only, filled_only_list
 from core.trace import filled_fields_summary
 from services.requisites import import_requisites
 
 from ui import theme
+from ui.recognition_runner import RecognitionSignals, RecognitionTask
 
 #: Фильтр диалога «Импорт реквизитов из файла». Первым идёт общий набор:
 #: оператор не обязан знать, в каком формате ему прислали реквизиты.
@@ -45,96 +45,6 @@ REQUISITES_FILE_FILTER = (
 # `config/logging_config.py` (APP_LOGGERS = "core", "ui", "db", ...) и
 # `tests/test_logging_config.py`, который их проверяет.
 logger = logging.getLogger("ui.main_window")
-
-
-class RecognitionSignals(QObject):
-    """Сигналы задачи распознавания (Шаг 8 оптимизации)."""
-
-    finished = pyqtSignal(dict, str)  # данные распознавания, исходный текст
-    error = pyqtSignal(str)
-    cancelled = pyqtSignal()
-    progress = pyqtSignal(int, str)   # процент, текст статуса
-
-    def __init__(self, task=None):
-        super().__init__()
-        # Ссылка на задачу-владельца СЛАБАЯ. Сильная дала бы цикл
-        # «задача → сигналы → задача», а связать слот с конкретной задачей
-        # через lambda или functools.partial нельзя: и то и другое держит
-        # сильную ссылку на окно, а связь живёт в C++ объекте сигналов —
-        # получается цикл Python ↔ Qt, который роняет процесс при выходе
-        # (грабли 2B.7). Слот берёт задачу у отправителя: self.sender().owner().
-        self._task_ref = weakref.ref(task) if task is not None else None
-
-    def owner(self):
-        """Задача-владелец сигналов (None, если её уже собрал сборщик мусора)."""
-        return self._task_ref() if self._task_ref is not None else None
-
-
-class RecognitionTask(QRunnable):
-    """
-    Задача распознавания для QThreadPool (Шаг 8 оптимизации).
-
-    Отличие от прежнего QThread:
-      * пул потоков управляет жизненным циклом — объект не «теряется»
-        при повторном запуске (раньше self.recognition_thread перезаписывался);
-      * есть отмена: HTTP-запрос прервать нельзя, но результат отменённой
-        задачи не применяется к интерфейсу;
-      * есть прогресс: пользователь видит, на каком шаге распознавание.
-    """
-
-    def __init__(self, client: GigaChatClient, text: str):
-        super().__init__()
-        self.client = client
-        self.text = text
-        self.signals = RecognitionSignals(self)
-        self._cancelled = False
-
-    # ── Отмена ──
-    def cancel(self) -> None:
-        self._cancelled = True
-        logger.info("Задача распознавания помечена как отменённая")
-
-    @property
-    def is_cancelled(self) -> bool:
-        return self._cancelled
-
-    def run(self):
-        try:
-            self.signals.progress.emit(5, "Подготовка текста...")
-
-            if self._cancelled:
-                self.signals.cancelled.emit()
-                return
-
-            self.signals.progress.emit(
-                20, f"Отправка в GigaChat ({len(self.text)} символов)..."
-            )
-            data = self.client.recognize_text(self.text)
-
-            # Результат отменённой задачи не применяем
-            if self._cancelled:
-                logger.info("Распознавание отменено — результат не применяется")
-                self.signals.cancelled.emit()
-                return
-
-            self.signals.progress.emit(90, "Разбор ответа модели...")
-
-            if data is None:
-                self.signals.error.emit("Модель вернула пустой ответ")
-                return
-
-            self.signals.progress.emit(100, "Распознавание завершено")
-            # Исходный текст уходит вместе с данными: по нему список ТС
-            # выравнивается после ответа модели (см. _on_recognition_finished).
-            # Текст берётся нормализованный — ровно тот, что ушёл в модель.
-            self.signals.finished.emit(data, normalized_source_text(self.text))
-
-        except Exception as e:
-            if self._cancelled:
-                self.signals.cancelled.emit()
-                return
-            logger.exception("Ошибка в задаче распознавания")
-            self.signals.error.emit(str(e))
 
 
 class RequisitesImportSignals(QObject):
@@ -338,7 +248,9 @@ class RecognitionMixin:
             f"Отправка в GigaChat ({len(text)} символов)..."
         )
 
-        task = RecognitionTask(self.gigachat, text)
+        # with_source=True: «Экспедиторство» выравнивает список ТС по
+        # исходному тексту (см. _on_recognition_finished).
+        task = RecognitionTask(self.gigachat, text, with_source=True)
         self.recognition_task = task
 
         # Сигналы привязываем к КОНКРЕТНОЙ задаче: результат «старой»
