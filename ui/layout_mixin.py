@@ -134,10 +134,16 @@ class LayoutCustomizationMixin:
         self._create_optional_buttons(layout, window_key)
         slots = self._layout_slots()
         if slots:
+            # «Интерфейс» не скрывается никогда: это единственная дорога
+            # назад к настройке, которую оператор спрятал.
+            hidden_buttons = [
+                item for item in lp.hidden_ids(layout, window_key, lp.KIND_BUTTONS)
+                if item != command_registry.LAYOUT_COMMAND_ID
+            ]
             apply_button_layout(
                 layouts=slots,
                 buttons=self.layout_buttons(),
-                hidden=lp.hidden_ids(layout, window_key, lp.KIND_BUTTONS),
+                hidden=hidden_buttons,
                 order=lp.order_ids(layout, window_key, lp.KIND_BUTTONS),
                 slots=lp.slot_map(layout, window_key),
                 tail_widgets=self._layout_tails(),

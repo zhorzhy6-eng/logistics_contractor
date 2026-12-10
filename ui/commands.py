@@ -44,6 +44,10 @@ KIND_SECONDARY = "secondary"
 #: Префикс команд-кнопок зеркала: `mirror:<ключ типа-источника>`.
 MIRROR_PREFIX = "mirror:"
 
+#: Команда «Интерфейс»: открывает диалог раскладки. Скрыть её нельзя —
+#: иначе оператор не вернётся к настройке, которую сам спрятал.
+LAYOUT_COMMAND_ID = "layout"
+
 #: Окно «Экспедиторство» (значение ContractType.PEREVOZKA).
 WINDOW_PEREVOZKA = "perevozka"
 #: Окно «Разовая аренда» (значение ContractType.ARENDA_TS).

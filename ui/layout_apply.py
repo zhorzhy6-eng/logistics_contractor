@@ -89,7 +89,7 @@ def apply_tab_layout(
     side_nav.set_item_order(desired)
 
     # 3. Текущий раздел не должен оказаться скрытым.
-    _ensure_visible_current(tabs, ids, hidden_set)
+    _ensure_visible_current(tabs, side_nav, ids, hidden_set)
     side_nav.set_current_index(tabs.currentIndex())
 
 
@@ -108,7 +108,8 @@ def _set_tab_visible(tabs: QTabWidget, index: int, visible: bool) -> None:
     tabs.setTabEnabled(index, visible)
 
 
-def _ensure_visible_current(tabs: QTabWidget, ids: Sequence[str],
+def _ensure_visible_current(tabs: QTabWidget, side_nav: SideNav,
+                            ids: Sequence[str],
                             hidden_set: Iterable[str]) -> None:
     """Если текущий раздел скрыт — переключаемся на первый видимый."""
     hidden = {str(item) for item in hidden_set}
@@ -119,6 +120,14 @@ def _ensure_visible_current(tabs: QTabWidget, ids: Sequence[str],
         if item not in hidden:
             tabs.setCurrentIndex(index)
             return
+    if ids:
+        # Оператор скрыл ВСЕ разделы: пустое окно без разделов — тупик, из
+        # которого он сам не выберется. Показываем первый раздел и его пункт.
+        logger.warning(
+            "Раскладка: скрыты все разделы окна — показываю первый %r", ids[0]
+        )
+        _set_tab_visible(tabs, 0, True)
+        side_nav.set_item_visible(0, True)
 
 
 # ─────────────────────────────────────────────────────────────

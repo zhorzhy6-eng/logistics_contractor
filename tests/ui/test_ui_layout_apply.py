@@ -229,6 +229,14 @@ def test_tab_layout_of_other_window_does_not_touch_this_one(window):
         assert window.tabs.isTabVisible(index)
 
 
+def test_all_tabs_hidden_keeps_first_visible(window):
+    """Скрыть все разделы нельзя: окно осталось бы без выхода к настройке."""
+    window.apply_layout(_profile(tabs={"hidden": list(TAB_IDS)}))
+    visible = [index for index in range(window.tabs.count()) if window.tabs.isTabVisible(index)]
+    assert visible == [0]
+    assert window.side_nav.button_for_tab(0).isVisibleTo(window.side_nav) is True
+
+
 # ─────────────────────────────────────────────────────────────
 # Кнопки
 # ─────────────────────────────────────────────────────────────
@@ -293,6 +301,22 @@ def test_apply_is_idempotent(window):
     window.apply_layout(layout)
     assert _nav_titles(window) == first_nav
     assert window.tabs.isTabVisible(3) is False
+
+
+def test_layout_button_cannot_be_hidden(qt_app):
+    """«Интерфейс» — дорога назад к настройке, её скрыть нельзя."""
+    class _WithLayoutButton(_Harness):
+        def __init__(self):
+            super().__init__()
+            self.btn_layout = QPushButton("Интерфейс")
+            self._action_layout.addWidget(self.btn_layout)
+            self.register_layout_button("layout", self.btn_layout)
+
+    harness = _WithLayoutButton()
+    layout = _profile(buttons={"hidden": ["layout"]})
+    harness.apply_layout(layout)
+    assert harness.btn_layout.isVisibleTo(harness.actions_frame) is True
+    harness.tabs.deleteLater()
 
 
 # ─────────────────────────────────────────────────────────────
