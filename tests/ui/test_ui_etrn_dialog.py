@@ -118,7 +118,7 @@ OOO_ROW = {
 }
 IP_ROW = {
     "full_name": "ИП Хейгетян Артур Ашотович",
-    "inn": "770123456789",
+    "inn": "770123456005",
     "phone": "+79001112233",
     "director_name": "Хейгетян Артур Ашотович",
     "director_position": "Индивидуальный предприниматель",
@@ -887,14 +887,14 @@ def test_collect_extra_passes_lease(dialog):
     dialog.owner_type.setCurrentIndex(2)          # аренда
     dialog.lease_number.setText("25-02/28")
     dialog.lease_date.setText("28.02.2025")
-    dialog.lease_inn.setText("7701234567")
+    dialog.lease_inn.setText("7701234560")
 
     extra = dialog.collect_extra()
 
     assert extra["vehicle"]["owner_type"] == "3"
     assert extra["vehicle"]["lease"]["number"] == "25-02/28"
     assert extra["vehicle"]["lease"]["date"] == "28.02.2025"
-    assert extra["vehicle"]["lease"]["inn"] == "7701234567"
+    assert extra["vehicle"]["lease"]["inn"] == "7701234560"
 
 
 def test_trailer_lease_separate_from_vehicle(dialog):
@@ -984,12 +984,12 @@ def test_customer_fields_exist(dialog):
 
 
 def test_customer_fields_reach_title(dialog):
-    dialog.customer_inn.setText("7701234567")
+    dialog.customer_inn.setText("7701234560")
     dialog.customer_name.setText("ООО Новый заказчик")
 
     data = dialog.collect_data()
 
-    assert data["customer"]["inn"] == "7701234567"
+    assert data["customer"]["inn"] == "7701234560"
     assert data["customer"]["name"] == "ООО Новый заказчик"
 
 
@@ -1084,7 +1084,7 @@ def test_point_record_prefers_address_id(monkeypatch, qt_app, isolated_db, tmp_p
 
     addr_id = save_address(
         "unloading", "141870, Московская обл, с. Белый Раст, влд. 112",
-        salon_name="ООО Салон", salon_inn="7701234567",
+        salon_name="ООО Салон", salon_inn="7701234560",
     )
     set_address_details(addr_id, {"salon_phone": "+79001234567"})
     contract = make_contract()
@@ -1109,7 +1109,7 @@ def test_point_record_prefers_address_id(monkeypatch, qt_app, isolated_db, tmp_p
     )
     try:
         assert window.consignee_name.text() == "ООО Салон"
-        assert window.consignee_inn.text() == "7701234567"
+        assert window.consignee_inn.text() == "7701234560"
         assert window.consignee_phone.text() == "+79001234567"
     finally:
         window.deleteLater()
@@ -1418,12 +1418,12 @@ def test_save_terminal_to_directory(dialog, quiet, monkeypatch):
         module, "save_terminal", lambda data: saved.append(data) or 1
     )
     dialog.terminal_name.setText("Новый склад")
-    dialog.terminal_inn.setText("7701234567")
+    dialog.terminal_inn.setText("7701234560")
 
     dialog._on_save_terminal()
 
     assert saved and saved[0]["name"] == "Новый склад"
-    assert saved[0]["inn"] == "7701234567"
+    assert saved[0]["inn"] == "7701234560"
 
 
 def test_save_terminal_without_name_warns(dialog, quiet):
@@ -1869,13 +1869,13 @@ def test_each_block_has_its_own_salon(monkeypatch, qt_app, tmp_path):
     window = _make_window(monkeypatch, qt_app, tmp_path, contract=_two_unloadings())
     try:
         window.unloading_rows[1]["name"].setText('ООО "Алькор"')
-        window.unloading_rows[1]["inn"].setText("5904200000")
+        window.unloading_rows[1]["inn"].setText("5904200002")
         window.unloading_rows[1]["phone"].setText("+73422000000")
 
         payload = window.collect_extra()["unloading_points"]
         assert payload[0]["salon_name"] == 'ООО "Автосалон"'
         assert payload[1]["salon_name"] == 'ООО "Алькор"'
-        assert payload[1]["salon_inn"] == "5904200000"
+        assert payload[1]["salon_inn"] == "5904200002"
     finally:
         window.deleteLater()
 
@@ -1920,7 +1920,7 @@ def test_add_unloading_creates_second_point(monkeypatch, qt_app, tmp_path):
     )
     window = _make_window(monkeypatch, qt_app, tmp_path)
     try:
-        window.consignee_inn.setText("7701234567")
+        window.consignee_inn.setText("7701234560")
         window.consignee_phone.setText("+79001234567")
 
         window._on_add_unloading()
@@ -1967,7 +1967,7 @@ def test_generate_all_with_manual_salon(monkeypatch, qt_app, tmp_path, quiet):
         vehicles=_two_vehicles_for_two_salons(),
     )
     try:
-        window.consignee_inn.setText("7701234567")
+        window.consignee_inn.setText("7701234560")
         window.consignee_phone.setText("+79001234567")
         window.consignee_kpp.setText("")
         window._on_add_unloading()
@@ -2007,7 +2007,7 @@ def test_unloadings_come_from_vehicles(monkeypatch, qt_app, isolated_db, tmp_pat
                          salon_inn="5904205635")
     set_address_details(first, {"salon_phone": "+73422921309"})
     second = save_address("unloading", "Адрес 2", salon_name='ООО "Алькор"',
-                          salon_inn="5904200000")
+                          salon_inn="5904200002")
     set_address_details(second, {"salon_phone": "+73422000000"})
 
     contract = make_contract()
@@ -2029,7 +2029,7 @@ def test_unloadings_come_from_vehicles(monkeypatch, qt_app, isolated_db, tmp_pat
         assert len(window.unloading_rows) == 2
         second = window.unloading_rows[1]
         assert second["name"].text() == 'ООО "Алькор"'
-        assert second["inn"].text() == "5904200000"
+        assert second["inn"].text() == "5904200002"
         assert second["phone"].text() == "+73422000000"
     finally:
         window.deleteLater()
@@ -2391,9 +2391,9 @@ def _incoming_title():
         "sender": {"name": "ООО Отправитель", "inn": "9709112631",
                    "kpp": "770801001", "phone": "+79011112233",
                    "address": "Москва, ул Погрузочная, 1"},
-        "consignee": {"name": "АО Получатель", "inn": "7701234567"},
+        "consignee": {"name": "АО Получатель", "inn": "7701234560"},
         "carrier": {"name": "ООО Перевозчик", "inn": "6320033101"},
-        "customer": {"name": "ООО Заказчик", "inn": "7717156897",
+        "customer": {"name": "ООО Заказчик", "inn": "7717156893",
                      "kpp": "771701001", "phone": "+79007654321"},
         "driver": {"fio": "Петров Пётр Петрович", "phone": "+79005556677",
                    "license_series": "6312", "license_number": "998877",
@@ -2644,5 +2644,104 @@ def test_cargo_table_stretches_columns(monkeypatch, qt_app, tmp_path):
     try:
         mode = window.cargo_table.horizontalHeader().sectionResizeMode(0)
         assert mode == QHeaderView.Stretch
+    finally:
+        window.deleteLater()
+
+
+# ─────────────────────────────────────────────────────────────
+# ИНН салона: контрольная сумма и сверка с названием
+# ─────────────────────────────────────────────────────────────
+
+def _salon_row(window):
+    """Блок грузополучателя (первый салон)."""
+    return window.unloading_rows[0]
+
+
+def test_bad_inn_warns_and_falls_back_to_name(monkeypatch, qt_app, tmp_path,
+                                              quiet):
+    """ИНН с неверной контрольной суммой: предупреждение, поиск по названию."""
+    from services.etrn import salon_lookup
+
+    called = []
+    monkeypatch.setattr(
+        salon_lookup, "find_salon",
+        lambda *args, **kwargs: called.append(args) or None,
+    )
+    window = _make_window(monkeypatch, qt_app, tmp_path)
+    try:
+        row = _salon_row(window)
+        row["name"].setText("ООО Салон")
+        row["inn"].setText("7707083892")       # битая контрольная сумма
+        monkeypatch.setattr(
+            window, "_pick_salon_candidate", lambda *a, **k: None,
+        )
+
+        window._on_find_salon_inn()
+
+        assert called, "по названию не искали"
+        warnings = [args for args in quiet if args]
+        assert any("контрольная сумма" in str(args) for args in warnings)
+    finally:
+        window.deleteLater()
+
+
+def test_inn_points_to_other_company_asks_before_substitute(
+        monkeypatch, qt_app, tmp_path, quiet):
+    """
+    ИНН принадлежит другой организации — сначала вопрос оператору.
+
+    «Нет» означает: название в поле оставляем как есть, чужой ИНН не
+    подставляем.
+    """
+    from infrastructure.api import dadata as dadata_module
+    from ui import etrn_dialog as module
+
+    monkeypatch.setattr(
+        dadata_module.DadataClient, "find_party_by_inn",
+        lambda self, inn: {"name": 'ООО "ЧУЖОЙ САЛОН"', "inn": inn,
+                           "kpp": "770701001"},
+    )
+    monkeypatch.setattr(
+        module.QMessageBox, "question",
+        staticmethod(lambda *args, **kwargs: module.QMessageBox.No),
+    )
+    window = _make_window(monkeypatch, qt_app, tmp_path)
+    try:
+        row = _salon_row(window)
+        row["name"].setText("ООО Наш Салон")
+        row["inn"].setText("7707083893")       # валидный ИНН
+
+        window._on_find_salon_inn()
+
+        assert row["name"].text() == "ООО Наш Салон"
+    finally:
+        window.deleteLater()
+
+
+def test_inn_points_to_other_company_yes_substitutes(
+        monkeypatch, qt_app, tmp_path, quiet):
+    """Ответ «Да» — название и реквизиты заменяются данными найденной фирмы."""
+    from infrastructure.api import dadata as dadata_module
+    from ui import etrn_dialog as module
+
+    monkeypatch.setattr(
+        dadata_module.DadataClient, "find_party_by_inn",
+        lambda self, inn: {"name": 'ООО "НАЙДЕННЫЙ САЛОН"', "inn": "7707083893",
+                           "kpp": "770701001"},
+    )
+    monkeypatch.setattr(
+        module.QMessageBox, "question",
+        staticmethod(lambda *args, **kwargs: module.QMessageBox.Yes),
+    )
+    window = _make_window(monkeypatch, qt_app, tmp_path)
+    try:
+        row = _salon_row(window)
+        row["name"].setText("ООО Наш Салон")
+        row["inn"].setText("7707083893")
+
+        window._on_find_salon_inn()
+
+        assert row["name"].text() == 'ООО "НАЙДЕННЫЙ САЛОН"'
+        assert row["kpp"].text() == "770701001"
     finally:
         window.deleteLater()

@@ -1251,6 +1251,23 @@ class EtrnDialog(QDialog):
                 "Сначала заполните наименование грузополучателя.",
             )
             return
+
+        # Если ИНН уже введён — проверяем его и сверяем с названием.
+        # Опечатка в одной цифре делает ИНН чужим, поэтому проверка нужна
+        # до запроса в DaData по названию.
+        inn_text = row["inn"].text().strip()
+        if inn_text:
+            from core.etrn.requisites import inn_problems
+            problems = inn_problems(inn_text)
+            if problems:
+                QMessageBox.warning(
+                    self, "ИНН салона",
+                    "\n".join(problems) + "\n\nПоиск продолжится по названию.",
+                )
+            else:
+                if self._salon_by_inn(inn_text, row):
+                    return
+
         city, street = self._point_geo(row)
 
         self.setCursor(Qt.WaitCursor)
@@ -1274,6 +1291,66 @@ class EtrnDialog(QDialog):
             f"Найден ИНН {found['inn']}. Проверьте название и сохраните "
             "салон в справочник.",
         )
+
+    def _salon_by_inn(self, inn: str, row: Dict[str, Any]) -> bool:
+        """
+        Сверяет введённый ИНН с названием через DaData.
+
+        Возвращает True, если реквизиты найдены и заполнены (дальше искать
+        по названию не нужно). Если ИНН принадлежит другой организации —
+        спрашивает оператора: подставить её данные или нет. Молча подменять
+        название нельзя: в накладной должен быть тот салон, куда едет машина.
+        """
+        from services.etrn.salon_lookup import normalize_company_name
+
+        try:
+            from infrastructure.api.dadata import DadataClient
+
+            found = DadataClient().find_party_by_inn(inn)
+        except Exception as exc:  # noqa: BLE001 — сеть не должна ронять окно
+            logger.warning("DaData по ИНН: %s", type(exc).__name__)
+            QMessageBox.warning(
+                self, "ИНН салона",
+                "DaData недоступен. Поиск продолжится по названию.",
+            )
+            return False
+        if not found:
+            QMessageBox.information(
+                self, "ИНН салона",
+                f"DaData не нашёл организацию с ИНН {inn}.\n"
+                "Проверьте цифры или найдите салон по названию.",
+            )
+            return False
+
+        found_name = str(found.get("name") or "").strip()
+        field_name = row["name"].text().strip()
+        same = (
+            not field_name
+            or normalize_company_name(field_name)
+            == normalize_company_name(found_name)
+        )
+        if not same:
+            answer = QMessageBox.question(
+                self, "ИНН принадлежит другой организации",
+                f"ИНН {found.get('inn') or inn} принадлежит "
+                f"«{found_name}».\nВ поле указано «{field_name}».\n\n"
+                "Подставить реквизиты найденной организации?",
+                QMessageBox.Yes | QMessageBox.No,
+            )
+            if answer != QMessageBox.Yes:
+                return False
+            row["name"].setText(found_name)
+
+        row["inn"].setText(str(found.get("inn") or inn))
+        if found.get("kpp"):
+            row["kpp"].setText(str(found["kpp"]))
+        self._found_salon = found
+        QMessageBox.information(
+            self, "ИНН салона",
+            f"ИНН {found.get('inn') or inn} принадлежит «{found_name}». "
+            "Реквизиты проверены, сохраните салон в справочник.",
+        )
+        return True
 
     def _pick_salon_candidate(self, name: str, city: str,
                               street: str = "") -> Optional[Dict[str, Any]]:

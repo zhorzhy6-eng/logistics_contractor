@@ -56,6 +56,7 @@ from datetime import datetime
 from typing import Any, Dict, List, Optional
 from xml.etree import ElementTree as ET
 
+from core.etrn.requisites import inn_problems, kpp_is_valid, ogrn_problems
 from core.etrn.format import (
     COUNTRY_CODE,
     DEFAULT_CARGO_STATE,
@@ -196,9 +197,13 @@ def _party_problems(party: Dict[str, Any], label: str) -> List[str]:
     problems: List[str] = []
     if not text(party.get("name")):
         problems.append(f"{label}: не заполнено наименование")
+    # ИНН: длина и контрольная сумма (методика ФНС). Опечатка в одной
+    # цифре делает документ недействительным, а иногда — валидным для
+    # чужой организации.
     inn = digits(party.get("inn"))
-    if len(inn) not in (10, 12):
-        problems.append(f"{label}: ИНН должен быть 10 или 12 цифр (сейчас {len(inn)})")
+    problems.extend(
+        f"{label}: {problem}" for problem in inn_problems(inn)
+    )
     address = party.get("address") or {}
     if not address_filled(address):
         problems.append(f"{label}: не заполнен адрес")
@@ -211,12 +216,15 @@ def _party_problems(party: Dict[str, Any], label: str) -> List[str]:
         problems.append(f"{label}: не заполнен телефон (в Т1 он обязателен)")
     ogrn = digits(party.get("ogrn"))
     if ogrn:
-        expected = 15 if len(inn) == 12 else 13
-        if len(ogrn) != expected:
-            problems.append(
-                f"{label}: ОГРН{'ИП' if expected == 15 else ''} должен быть "
-                f"{expected} цифр (сейчас {len(ogrn)})"
-            )
+        problems.extend(
+            f"{label}: {problem}" for problem in ogrn_problems(ogrn)
+        )
+    kpp = digits(party.get("kpp"))
+    if kpp and not kpp_is_valid(kpp):
+        problems.append(
+            f"{label}: КПП должен быть 9 цифр, код причины не «00» "
+            f"(сейчас {kpp})"
+        )
     return problems
 
 

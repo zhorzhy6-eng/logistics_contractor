@@ -26,14 +26,14 @@ from services.etrn import (
 
 OWN_ORG = {
     "full_name": 'ООО "Тест-Логистик"',
-    "inn": "7701234567",
+    "inn": "7701234560",
     "kpp": "770101001",
-    "ogrn": "1027700000001",
+    "ogrn": "1027700132195",
     "entity_type": "ООО",
     "phone": "+79001234567",
     "director_name": "Ахмедов Тимур Артурович",
     "director_position": "Генеральный директор",
-    "participant_id": "2BM-7701234567-770101001-202601010000000000001",
+    "participant_id": "2BM-7701234560-770101001-202601010000000000001",
     "legal_address": "г Москва, ул Земляной Вал, 9",
 }
 
@@ -130,7 +130,7 @@ def lookup(address):
 
 def test_party_from_prefers_full_name():
     party = party_from({"full_name": 'ООО "Полное"', "short_name": "ООО К",
-                        "inn": "7701234567"})
+                        "inn": "7701234560"})
     assert party["name"] == 'ООО "Полное"'
 
     party = party_from({"name": "ООО «Из формы»"})
@@ -178,12 +178,12 @@ def test_expeditor_role_builds_customer_and_flag():
     )
 
     assert data["sender"]["is_expeditor"] is True
-    assert data["sender"]["inn"] == "7701234567"
+    assert data["sender"]["inn"] == "7701234560"
     assert data["customer"]["name"] == 'ООО "Клиент"'
     # Основание перевозки — заявка с номером и датой договора.
     assert data["customer"]["basis"]["number"] == "ТЛ-894"
     assert data["customer"]["basis"]["date"] == "28.11.2026"
-    assert data["customer"]["basis"]["sender_inn"] == "7701234567"
+    assert data["customer"]["basis"]["sender_inn"] == "7701234560"
 
 
 def test_shipper_role_has_no_customer():
@@ -294,7 +294,7 @@ def test_vehicle_lease_is_passed_through():
         EXTRA["vehicle"],
         owner_type="3",
         lease={"doc_name": "Договор аренды", "number": "25-02/28",
-               "date": "28.02.2025", "inn": "7701234567"},
+               "date": "28.02.2025", "inn": "7701234560"},
     )
 
     data = build_title_data(
@@ -304,7 +304,7 @@ def test_vehicle_lease_is_passed_through():
 
     assert data["vehicle"]["owner_type"] == "3"
     assert data["vehicle"]["lease"]["number"] == "25-02/28"
-    assert data["vehicle"]["lease"]["inn"] == "7701234567"
+    assert data["vehicle"]["lease"]["inn"] == "7701234560"
 
 
 def test_customer_phone_from_window_overrides_card():
@@ -323,7 +323,7 @@ def test_customer_phone_from_window_overrides_card():
 def test_customer_inn_and_name_from_window_override_card():
     """ИНН и наименование заказчика, введённые в окне, главнее карточки."""
     extra = dict(EXTRA)
-    extra["customer_inn"] = "7701234567"
+    extra["customer_inn"] = "7701234560"
     extra["customer_name"] = "ООО Новый заказчик"
 
     data = build_title_data(
@@ -331,7 +331,7 @@ def test_customer_inn_and_name_from_window_override_card():
         role="expeditor", address_of=lookup, extra=extra,
     )
 
-    assert data["customer"]["inn"] == "7701234567"
+    assert data["customer"]["inn"] == "7701234560"
     assert data["customer"]["name"] == "ООО Новый заказчик"
 
 

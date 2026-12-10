@@ -45,7 +45,7 @@ def sample() -> dict:
         },
         "sender": {
             "name": 'ООО "Тест-Логистик"',
-            "inn": "7701234567",
+            "inn": "7701234560",
             "kpp": "770101001",
             "entity_type": "ООО",
             "phone": "+79001234567",
@@ -67,7 +67,7 @@ def sample() -> dict:
             "basis": {
                 "number": "893", "date": "28.11.2026",
                 "extra": "к договору №ТЭ0909/01 от 09.09.2026",
-                "sender_inn": "7701234567", "customer_inn": "9717156897",
+                "sender_inn": "7701234560", "customer_inn": "9717156897",
             },
         },
         "consignee": {
@@ -175,9 +175,9 @@ def test_file_is_deterministic_with_fixed_moment():
 # ─────────────────────────────────────────────────────────────
 
 def test_id_file_follows_order_rule():
-    guid = "11111111-2222-3333-4444-555555555555"
+    guid = "11111111-2222-3333-4444-555555555540"
     id_file = make_id_file(
-        sender_id="2BM-7701234567-770101001-202601010000000000001",
+        sender_id="2BM-7701234560-770101001-202601010000000000001",
         carrier_id="2BE0123456789abcdef0123456789abcde",
         consignee_id="2BM-0276971419-027601001-202601010000000000002",
         moment=MOMENT,
@@ -274,15 +274,15 @@ def test_expeditor_flag():
 def test_ip_sender_uses_svip():
     data = sample()
     data["sender"].update({
-        "name": "ИП Петров Пётр Петрович", "inn": "770123456789",
-        "kpp": "", "ogrn": "310770000000012", "entity_type": "ИП",
+        "name": "ИП Петров Пётр Петрович", "inn": "770123456005",
+        "kpp": "", "ogrn": "304500116000016", "entity_type": "ИП",
     })
     root = parse(build_xml(data, moment=MOMENT))
 
     ip = root.find("Документ/СодИнфГО/СвГО/РекИдентГО/ИдСв/СвИП")
     assert ip is not None
-    assert ip.get("ИННФЛ") == "770123456789"
-    assert ip.get("ОГРНИП") == "310770000000012"
+    assert ip.get("ИННФЛ") == "770123456005"
+    assert ip.get("ОГРНИП") == "304500116000016"
     assert ip.find("ФИО").get("Фамилия") == "Петров"
 
 
@@ -500,7 +500,7 @@ def test_vehicle_lease_document():
             "doc_name": "Договор аренды транспортного средства",
             "number": "25-02/28",
             "date": "28.02.2025",
-            "inn": "7701234567",
+            "inn": "7701234560",
         },
     })
 
@@ -514,7 +514,7 @@ def test_vehicle_lease_document():
     assert lease.get("НаимДок") == "Договор аренды транспортного средства"
     assert lease.get("НомерДок") == "25-02/28"
     assert lease.get("ДатаДок") == "28.02.2025"
-    assert lease.find("ИдРекСост/ИННЮЛ").text == "7701234567"
+    assert lease.find("ИдРекСост/ИННЮЛ").text == "7701234560"
 
 
 def test_trailer_lease_document():
@@ -522,7 +522,7 @@ def test_trailer_lease_document():
     data = sample()
     data["trailer"].update({
         "owner_type": "4",
-        "lease": {"number": "ЛЗ-7", "date": "01.03.2025", "inn": "770999888777"},
+        "lease": {"number": "ЛЗ-7", "date": "01.03.2025", "inn": "770999888741"},
     })
 
     root = parse(build_xml(data, moment=MOMENT))
@@ -618,7 +618,7 @@ def test_signer_from_director():
 
 def test_additional_recipients():
     data = sample()
-    data["additional_recipients"] = ["2BM-1111111111-111101001-202601010000000000001"]
+    data["additional_recipients"] = ["2BM-1111111117-111101001-202601010000000000001"]
     root = parse(build_xml(data, moment=MOMENT))
 
     assert len(root.findall("ИдПолИной")) == 1

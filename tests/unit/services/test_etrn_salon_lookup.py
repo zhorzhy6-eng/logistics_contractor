@@ -30,7 +30,7 @@ AVTO_5 = {
 }
 AVTO_5_OTHER_CITY = {
     "full_name": "ООО «АВТО-5»",
-    "inn": "7701234567",
+    "inn": "7701234560",
     "legal_address": "105064, г Москва",
     "status": "ACTIVE",
 }
@@ -42,7 +42,7 @@ AVTO_TRADE = {
 }
 CLOSED = {
     "full_name": "ООО «АВТО-5»",
-    "inn": "1215000000",
+    "inn": "1215000002",
     "legal_address": "424000, Респ Марий Эл, г Йошкар-Ола",
     "status": "LIQUIDATED",
 }
@@ -123,7 +123,7 @@ def test_pick_without_city_accepts_any():
     found = pick_salon([AVTO_5_OTHER_CITY], "АВТО-5")
 
     assert found is not None
-    assert found["inn"] == "7701234567"
+    assert found["inn"] == "7701234560"
 
 
 def test_pick_skips_liquidated():

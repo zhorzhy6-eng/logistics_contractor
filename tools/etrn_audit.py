@@ -141,9 +141,9 @@ def _party(kind: str, with_phone: bool, with_email: bool) -> dict:
     is_ip = kind == "ip"
     party = {
         "name": "ИП Иванов Иван Иванович" if is_ip else 'ООО "Тест"',
-        "inn": "770123456789" if is_ip else "7701234567",
+        "inn": "770123456005" if is_ip else "7701234560",
         "kpp": "" if is_ip else "770101001",
-        "ogrn": "310770000000012" if is_ip else "1027700000001",
+        "ogrn": "304500116000016" if is_ip else "1027700132195",
         "entity_type": "ИП" if is_ip else "ООО",
         "address": {
             "postal_code": "105064", "region_code": "77", "city": "Москва",
@@ -172,7 +172,7 @@ def _scenario(options: dict) -> dict:
     if options["owner_type"] in ("3", "4"):
         vehicle["lease"] = {
             "doc_name": "Договор аренды транспортного средства",
-            "number": "1", "date": "01.01.2026", "inn": "7701234567",
+            "number": "1", "date": "01.01.2026", "inn": "7701234560",
         }
     data = {
         "document": {

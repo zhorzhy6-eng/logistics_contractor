@@ -42,7 +42,7 @@ OOO = {
 
 IP = {
     "full_name": "ИП Хейгетян Артур Ашотович",
-    "inn": "770123456789",
+    "inn": "770123456005",
     "kpp": "",
     "ogrn": "310770000000012",
     "entity_type": "ИП без НДС",
@@ -124,11 +124,11 @@ def test_two_organizations_are_kept_apart(tmp_path):
     assert save_profile(profile_from_organization(IP), path) is True
 
     stored = all_profiles(path)
-    assert set(stored) == {"9709112631", "770123456789"}
-    assert stored["770123456789"]["full_name"] == "ИП Хейгетян Артур Ашотович"
+    assert set(stored) == {"9709112631", "770123456005"}
+    assert stored["770123456005"]["full_name"] == "ИП Хейгетян Артур Ашотович"
 
     # Последняя сохранённая выбирается по умолчанию.
-    assert load_profile(path)["inn"] == "770123456789"
+    assert load_profile(path)["inn"] == "770123456005"
     assert load_profile(path, inn="9709112631")["inn"] == "9709112631"
 
 
@@ -155,33 +155,33 @@ def test_legacy_flat_file_is_read(tmp_path):
     """Файл первой версии (один профиль без обёртки) тоже читается."""
     path = tmp_path / "profile.json"
     path.write_text(json.dumps({
-        "full_name": 'ООО "Старое"', "inn": "7701234567",
+        "full_name": 'ООО "Старое"', "inn": "7701234560",
     }, ensure_ascii=False), encoding="utf-8")
 
     profile = load_profile(str(path))
     assert profile["full_name"] == 'ООО "Старое"'
-    assert profile["organization_inn"] == "7701234567"
+    assert profile["organization_inn"] == "7701234560"
 
 
 def test_unknown_keys_are_dropped(tmp_path):
     path = str(tmp_path / "profile.json")
-    save_profile({"inn": "7701234567", "secret": "нет"}, path)
+    save_profile({"inn": "7701234560", "secret": "нет"}, path)
 
-    stored = all_profiles(path)["7701234567"]
+    stored = all_profiles(path)["7701234560"]
     assert "secret" not in stored
     assert set(stored) <= set(FIELDS) | {"address"}
 
 
 def test_empty_values_are_not_stored(tmp_path):
     path = str(tmp_path / "profile.json")
-    save_profile({"inn": "7701234567", "kpp": "  "}, path)
+    save_profile({"inn": "7701234560", "kpp": "  "}, path)
 
-    assert "kpp" not in all_profiles(path)["7701234567"]
+    assert "kpp" not in all_profiles(path)["7701234560"]
 
 
 def test_address_limited_to_known_fields():
     cleaned = clean_profile({
-        "inn": "7701234567",
+        "inn": "7701234560",
         "address": {"city": "Москва", "чужое": "поле"},
     })
     assert cleaned["address"] == {"city": "Москва"}
@@ -211,7 +211,7 @@ def test_merge_keeps_card_requisites_and_adds_saved():
 
 
 def test_merge_fills_empty_card_fields():
-    base = profile_from_organization({"inn": "7701234567", "full_name": "ООО"})
+    base = profile_from_organization({"inn": "7701234560", "full_name": "ООО"})
     merged = merge_profiles(base, {"phone": "+79001234567", "kpp": "770101001"})
 
     assert merged["phone"] == "+79001234567"
@@ -248,4 +248,4 @@ def test_organizations_deduplicates_by_inn(monkeypatch):
     monkeypatch.setattr(database, "get_all_organizations", fake)
 
     rows = organizations()
-    assert [row["inn"] for row in rows] == ["770123456789", "9709112631"]
+    assert [row["inn"] for row in rows] == ["770123456005", "9709112631"]

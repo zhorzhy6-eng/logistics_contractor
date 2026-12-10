@@ -104,7 +104,7 @@ def test_round_trip_of_generated_file(helpers):
     title = parse_title(payload)
 
     assert title["order_number"] is not None
-    assert title["sender"]["inn"] == "7701234567"
+    assert title["sender"]["inn"] == "7701234560"
     assert title["carrier"]["inn"] == "6320033101"
     assert title["consignee"]["inn"] == "0276971419"
     assert title["driver"]["fio"].startswith("Иванов")

@@ -79,7 +79,7 @@ def test_driver_inn_and_licence_together_is_error(helpers):
     from core.etrn.t1 import validate
 
     data = _data(helpers)
-    data["driver"]["inn"] = "770912345678"
+    data["driver"]["inn"] = "770912345616"
 
     problems = validate(data)
 
@@ -93,7 +93,7 @@ def test_driver_inn_without_licence_is_valid(helpers):
     data = _data(helpers)
     data["driver"] = {
         "fio": "Иванов Иван Иванович", "phone": "+79001112233",
-        "inn": "770912345678",
+        "inn": "770912345616",
     }
 
     problems = validate(data)
