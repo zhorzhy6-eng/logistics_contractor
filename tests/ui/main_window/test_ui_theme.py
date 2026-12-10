@@ -256,6 +256,63 @@ def _restore_classic(qt_app):
     theme.apply_theme(qt_app, "classic")
 
 
+# ─────────────────────────────────────────────────────────────
+# Рамка внимания (ETRN-60)
+# ─────────────────────────────────────────────────────────────
+
+def test_attention_qss_uses_theme_warning_colors():
+    """Рамка предупреждения — из палитры темы, а не зашита в код."""
+    for name in theme.available_themes():
+        theme_name = name[0] if isinstance(name, tuple) else name
+        palette = theme.palette(theme_name)
+        stylesheet = theme.attention_qss("warn", theme_name)
+
+        assert "QFrame#attentionBox" in stylesheet
+        assert palette["warn_border"] in stylesheet
+        assert palette["warn_bg"] in stylesheet
+
+
+def test_attention_qss_calm_uses_primary():
+    palette = theme.palette()
+    stylesheet = theme.attention_qss("calm")
+
+    assert palette["primary"] in stylesheet
+    assert palette["warn_bg"] not in stylesheet
+
+
+def test_attention_frame_and_title_are_built(qt_app):
+    frame = theme.attention_frame(tooltip="проверьте")
+    title = theme.attention_title("Заказчик договора *")
+
+    assert frame.objectName() == "attentionBox"
+    assert frame.attention_level == "warn"
+    assert frame.toolTip() == "проверьте"
+    assert "bold" in title.styleSheet()
+    assert title.property("attentionTitle") == "Заказчик договора *"
+
+    frame.set_attention_level("calm")
+    assert frame.attention_level == "calm"
+    assert theme.palette()["primary"] in frame.styleSheet()
+
+    frame.deleteLater()
+    title.deleteLater()
+
+
+def test_theme_switch_repaints_attention_widgets(qt_app):
+    """Смена темы перекрашивает рамку и подпись (стиль вне общего QSS)."""
+    frame = theme.attention_frame()
+    title = theme.attention_title("Проверьте заказчика")
+
+    updated = theme._refresh_themed_widgets(qt_app)
+
+    assert updated >= 2
+    assert "QFrame#attentionBox" in frame.styleSheet()
+    assert "bold" in title.styleSheet()
+
+    frame.deleteLater()
+    title.deleteLater()
+
+
 def test_all_themes_have_complete_palette():
     """У каждой темы заполнены все роли: шаблон QSS не зависит от темы."""
     from ui import theme_palettes

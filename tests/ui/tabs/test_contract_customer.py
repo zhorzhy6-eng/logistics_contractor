@@ -106,6 +106,43 @@ def test_selector_keeps_preferred_customer(tab, seeded):
     assert tab.current_customer_id() == seeded
 
 
+def test_selector_is_highlighted_for_the_operator(tab):
+    """
+    Заказчик стоит в рамке внимания, а не обычной строкой формы (ETRN-60).
+
+    Ошибка выбора заказчика — самая дорогая из «тихих»: договор печатается
+    с чужими реквизитами. Поэтому поле выделено цветом предупреждения темы,
+    подпись жирная, подсказка прямо говорит «Проверьте заказчика».
+    """
+    from ui import theme
+
+    box = tab.customer_box
+    assert box.objectName() == "attentionBox"
+    assert box.attention_level == "warn"
+    assert "QFrame#attentionBox" in box.styleSheet()
+    assert theme.palette()["warn_border"] in box.styleSheet()
+
+    assert tab.customer_title.text() == "Заказчик договора *"
+    assert "Проверьте заказчика" in tab.customer_hint.text()
+    assert "проверьте" in box.toolTip()
+
+
+def test_selector_controls_live_inside_the_frame(tab):
+    """Селектор и кнопка «Реквизиты…» — внутри рамки, а не сбоку от неё."""
+    assert tab.customer_box.isAncestorOf(tab.customer_combo)
+    assert tab.customer_box.isAncestorOf(tab.btn_customer_details)
+
+
+def test_selector_frame_survives_theme_switch(tab):
+    """После перекраски темы рамка остаётся выделенной."""
+    from ui import theme
+
+    theme._refresh_themed_widgets(QApplication.instance())
+
+    assert "QFrame#attentionBox" in tab.customer_box.styleSheet()
+    assert theme.palette()["warn_border"] in tab.customer_box.styleSheet()
+
+
 def test_selected_record_returns_all_requisites(tab):
     """
     Из селектора приходят ВСЕ реквизиты записи, а не только название.

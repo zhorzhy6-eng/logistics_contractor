@@ -48,7 +48,8 @@ from typing import Any, Dict, List, Optional, Tuple
 from PyQt5.QtCore import Qt, QSize
 from PyQt5.QtGui import QColor, QIcon, QPainter, QPalette, QPen, QPixmap
 from PyQt5.QtWidgets import (
-    QApplication, QFormLayout, QGroupBox, QLabel, QLineEdit, QPushButton, QWidget,
+    QApplication, QFormLayout, QFrame, QGroupBox, QLabel, QLineEdit,
+    QPushButton, QWidget,
 )
 
 from ui import theme_palettes as palettes
@@ -584,6 +585,98 @@ def qss(theme_name: Any = None) -> str:
 
 
 # ─────────────────────────────────────────────────────────────
+# Рамка внимания: поле, на которое оператор обязан посмотреть
+# ─────────────────────────────────────────────────────────────
+
+#: Цвет подсказки/рамки: берётся из палитры темы, а не зашит в код.
+def attention_qss(level: str = "warn", theme_name: Any = None) -> str:
+    """
+    Стиль рамки внимания.
+
+    :param level: "warn" — предупреждение (жёлтая рамка и фон из палитры),
+        "calm" — спокойное состояние (рамка цветом primary).
+    """
+    p = palette(theme_name)
+    if level == "calm":
+        border = p.get("primary") or p.get("border_input") or "#1E5FA8"
+        background = p.get("surface_alt") or p.get("surface") or "transparent"
+    else:
+        border = p.get("warn_border") or p.get("primary") or "#E6C86E"
+        background = p.get("warn_bg") or p.get("surface_alt") or "transparent"
+    return (
+        "QFrame#attentionBox {"
+        f" border: 2px solid {border};"
+        " border-radius: 8px;"
+        f" background: {background};"
+        "}"
+    )
+
+
+def attention_label_qss(level: str = "warn", theme_name: Any = None) -> str:
+    """Стиль подписи рамки внимания: жирная, цветом предупреждения темы."""
+    p = palette(theme_name)
+    color = (
+        p.get("warn_text") if level != "calm" else p.get("primary")
+    ) or p.get("text") or "#000000"
+    return f"font-weight: bold; font-size: 10pt; color: {color};"
+
+
+class AttentionFrame(QFrame):
+    """
+    Рамка внимания вокруг важного поля (ETRN-60).
+
+    Зачем класс: при смене темы такой стиль хранится вне общего QSS, и его
+    нужно пересобрать по новой палитре — этим занимается
+    `_refresh_themed_widgets` (см. ниже).
+
+    :param level: "warn" (по умолчанию) или "calm".
+    """
+
+    def __init__(self, level: str = "warn", tooltip: str = "",
+                 parent: Optional[QWidget] = None):
+        super().__init__(parent)
+        self.setObjectName("attentionBox")
+        self._level = "calm" if level == "calm" else "warn"
+        if tooltip:
+            self.setToolTip(tooltip)
+        self.refresh_attention_style()
+
+    @property
+    def attention_level(self) -> str:
+        return self._level
+
+    def set_attention_level(self, level: str) -> None:
+        """Переключает «предупреждение» ↔ «спокойно» и перекрашивает рамку."""
+        self._level = "calm" if level == "calm" else "warn"
+        self.refresh_attention_style()
+
+    def refresh_attention_style(self) -> None:
+        """Перекрашивает рамку по активной теме."""
+        self.setStyleSheet(attention_qss(self._level))
+
+
+def attention_frame(level: str = "warn", tooltip: str = "",
+                    parent: Optional[QWidget] = None) -> AttentionFrame:
+    """Готовая рамка внимания (фабрика, чтобы вкладки не собирали QFrame)."""
+    return AttentionFrame(level=level, tooltip=tooltip, parent=parent)
+
+
+def attention_title(text: str, level: str = "warn",
+                    parent: Optional[QWidget] = None) -> QLabel:
+    """
+    Подпись рамки внимания: жирная и цветом предупреждения темы.
+
+    Оформление пересобирается при смене темы: у подписи сохраняются исходный
+    текст и уровень в свойствах (см. `_refresh_themed_widgets`).
+    """
+    label = QLabel(text, parent)
+    label.setProperty("attentionTitle", str(text))
+    label.setProperty("attentionLevel", level)
+    label.setStyleSheet(attention_label_qss(level))
+    return label
+
+
+# ─────────────────────────────────────────────────────────────
 # Палитра Qt (QPalette)
 #
 # QSS не перекрашивает то, что Qt рисует сам: стрелки QComboBox/QSpinBox,
@@ -657,6 +750,19 @@ def _refresh_themed_widgets(application: QApplication) -> int:
         base_text = widget.property("requiredText")
         if base_text is not None and isinstance(widget, QLabel):
             set_label_required(widget, str(base_text), bool(widget.property("isRequired")))
+            updated += 1
+            continue
+
+        # Рамки внимания и их подписи: стиль хранится вне общего QSS
+        if isinstance(widget, AttentionFrame):
+            widget.refresh_attention_style()
+            updated += 1
+            continue
+        attention_title_text = widget.property("attentionTitle")
+        if attention_title_text is not None and isinstance(widget, QLabel):
+            widget.setStyleSheet(attention_label_qss(
+                str(widget.property("attentionLevel") or "warn")
+            ))
             updated += 1
             continue
 

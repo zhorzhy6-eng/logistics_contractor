@@ -299,12 +299,43 @@ class ContractTab(TabMixin, QWidget):
         self.btn_customer_details.clicked.connect(
             self._on_customer_details_clicked
         )
+        # ── Рамка внимания вокруг заказчика (ETRN-60) ──
+        # Ошибка выбора заказчика — самая дорогая из «тихих»: договор
+        # печатается с чужими реквизитами и подписантом. Поэтому поле стоит
+        # не обычной строкой формы, а рамкой цвета предупреждения темы:
+        # жирная подпись, подсказка «проверьте», обводка. Оформление — из
+        # ui/theme.py (AttentionFrame), чтобы смена темы перекрашивала её.
+        self.customer_box = theme.attention_frame(
+            tooltip=(
+                "Выбор заказчика определяет реквизиты, банк и подписанта "
+                "в договоре — проверьте его перед созданием документа"
+            )
+        )
+        box_layout = QVBoxLayout(self.customer_box)
+        box_layout.setContentsMargins(12, 8, 12, 8)
+        box_layout.setSpacing(6)
+
+        self.customer_title = theme.attention_title("Заказчик договора *")
+        box_layout.addWidget(self.customer_title)
+
+        self.customer_hint = QLabel(
+            "Проверьте заказчика: от него зависят реквизиты, банк и подпись "
+            "в договоре"
+        )
+        self.customer_hint.setWordWrap(True)
+        self.customer_hint.setStyleSheet(
+            f"color: {theme.palette().get('text_muted')}; font-size: 9pt;"
+        )
+        box_layout.addWidget(self.customer_hint)
+
         customer_row = QHBoxLayout()
         customer_row.setContentsMargins(0, 0, 0, 0)
         customer_row.setSpacing(6)
         customer_row.addWidget(self.customer_combo, 1)
         customer_row.addWidget(self.btn_customer_details)
-        main_layout.addRow("Заказчик", customer_row)
+        box_layout.addLayout(customer_row)
+
+        main_layout.addRow(self.customer_box)
 
         layout.addWidget(main_group)
 
