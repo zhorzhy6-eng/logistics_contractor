@@ -521,3 +521,39 @@ def test_saved_layout_with_one_place_role_is_not_stale():
     assert not saved_layout_is_stale(
         {ROLE_VIN: 1, ROLE_LOADING: 4}, profiles
     )
+
+
+# ── Адрес с МКАД и километрами (ETRN-61) ─────────────────────────────
+MKAD_ADDRESS = "108820, МКАД, 44-й километр, д.1"
+BELIY_RAST = ('ТЛЦ "Белый Раст", Московская обл., Дмитровский район, '
+              "с. Белый Раст, влад. 112")
+AGERMES = "АВТОГЕРМЕС-ЗАПАД ООО"
+
+
+def test_mkad_address_is_recognized_as_address():
+    """«108820, МКАД, 44-й километр, д.1» — адрес, а не пустая колонка."""
+    assert is_address(MKAD_ADDRESS)
+    assert is_address("Ленинградское шоссе, 44-й километр")
+
+
+def test_detect_roles_finds_unloading_after_terminal_address():
+    """
+    Файл оператора: погрузка ТЛЦ «Белый Раст», затем салон и его адрес.
+
+    Колонка «АВТОГЕРМЕС-ЗАПАД ООО» — получатель: она не должна становиться
+    наименованием погрузки (жалоба оператора, ETRN-61).
+    """
+    rows = [
+        ("10.12.2026", "16889", "SOUEAST S07", VIN_1, BELIY_RAST,
+         AGERMES, MKAD_ADDRESS),
+        ("10.12.2026", "16889", "SOUEAST S07", VIN_2, BELIY_RAST,
+         AGERMES, MKAD_ADDRESS),
+    ]
+    sheet = sheet_of(rows)
+
+    roles = detect_roles(profile_columns(sheet))
+
+    assert roles[ROLE_LOADING] == 4
+    assert roles[ROLE_UNLOADING] == 6
+    assert roles[ROLE_UNLOADING_NAME] == 5
+    assert ROLE_LOADING_NAME not in roles

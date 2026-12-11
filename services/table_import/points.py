@@ -235,6 +235,20 @@ def _find_strict(address: str, directory: Sequence[DirectoryRecord],
     return best
 
 
+def _is_nameless_terminal(record: DirectoryRecord, point_type: str) -> bool:
+    """
+    Запись справочника — НАШ терминал/склад без наименования.
+
+    Так в базе заведены Белый Раст, Клин, Чехов, Кучино: адрес есть, имени
+    нет. Для них имя точки берётся только из базы (пустое), а не из
+    колонки «получатель» файла: салон выгрузки к погрузке не относится
+    (ETRN-61, жалоба оператора про АВТОГЕРМЕС на месте «Белый Раст»).
+    """
+    return (point_type == POINT_LOADING
+            and record.point_type == POINT_LOADING
+            and not str(record.name or "").strip())
+
+
 # ── Транслитерация и разбор кода склада ────────────────────────────────────
 
 def transliterate(text: str) -> str:
@@ -649,7 +663,12 @@ def resolve_point(raw: str, directory: Sequence[DirectoryRecord],
             return ResolvedPoint(
                 raw=text,
                 address=record.address,
-                name=name or record.name,
+                # Имя получателя из файла важнее базы (Мэйджор, а не
+                # «ТЕРРА АВТО»), НО у нашего терминала без имени в базе
+                # подсказка из файла — это салон выгрузки (АВТОГЕРМЕС),
+                # к погрузке он не относится (ETRN-61).
+                name=("" if _is_nameless_terminal(record, point_type)
+                      else name or record.name),
                 city=city_of(record, text),
                 record_id=record.id,
                 how=HOW_STRICT,

@@ -58,6 +58,7 @@ from core.vat import (
     normalize_entity_type, normalize_vat_rate,
 )
 from db.database import journal_ready
+from services.table_import.source_files import copy_imports_for_document
 from ui.windows.manager import current_window_manager
 
 # Имя логгера задано ЯВНО (а не __name__): после переезда в пакет
@@ -354,6 +355,9 @@ class ContractMixin:
             logger.info("Создание договора: генерация файла")
             path = self.contract_generator.generate(data)
             logger.info(f"Договор создан: {path}")
+            # Загруженный в импорт Excel — рядом с договором (ETRN-61):
+            # через месяц видно, откуда взялись машины рейса.
+            copy_imports_for_document(path)
             # Созданный договор сразу становится строкой журнала (08.12.2026):
             # раньше «Создать договор» в базу не писал, и в журнале оператора
             # не было половины договоров — только те, где он дополнительно

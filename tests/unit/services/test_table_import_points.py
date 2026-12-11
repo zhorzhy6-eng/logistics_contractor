@@ -302,3 +302,27 @@ def test_record_from_row_with_empty_fields():
     assert record.address == ""
     assert record.city == ""
     assert record.usage == 0
+
+
+# ── Терминал в базе без имени (ETRN-61) ──────────────────────────────
+BELIY_RAST_ADDRESS = ('ТЛЦ "Белый Раст", Московская обл., Дмитровский район, '
+                      "с. Белый Раст, влад. 112")
+
+
+def test_nameless_terminal_ignores_salon_name():
+    """
+    Погрузка — наш терминал без имени в базе: «АВТОГЕРМЕС» из файла не имя.
+
+    Раньше наименование салона выгрузки попадало на погрузку, и в договоре
+    появлялась «Погрузка 1 — АВТОГЕРМЕС-ЗАПАД» вместо Белого Раста.
+    """
+    directory = [DirectoryRecord(id=2, point_type=POINT_LOADING,
+                                 address=BELIY_RAST_ADDRESS)]
+
+    resolved = resolve_point(BELIY_RAST_ADDRESS, directory, POINT_LOADING,
+                             name_hint="АВТОГЕРМЕС-ЗАПАД ООО")
+
+    assert resolved.found
+    assert resolved.how == HOW_STRICT
+    assert resolved.name == ""
+    assert resolved.address == BELIY_RAST_ADDRESS

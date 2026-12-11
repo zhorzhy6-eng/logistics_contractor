@@ -46,6 +46,7 @@ from PyQt5.QtCore import Qt, QTimer
 from PyQt5.QtGui import QBrush, QColor
 
 from core import data_paths
+from services.table_import.source_files import copy_imports_for_document
 from core.contracts.paths import contract_output_path
 from db.crud.terminals import get_terminals, save_terminal
 from db.crud.vehicle_sizes import get_vehicle_sizes, save_vehicle_sizes
@@ -2978,6 +2979,8 @@ class EtrnDialog(QDialog):
             return None
 
         self.last_path = path
+        # Файл импорта — рядом с XML: он источник данных накладной (ETRN-61).
+        copy_imports_for_document(path)
         # Один рейс — один файл: прежние XML-накладные этого рейса убираем
         # ПОСЛЕ записи всех нужных файлов (см. `_on_generate_all`).
         if show_ready:

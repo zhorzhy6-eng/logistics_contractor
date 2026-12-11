@@ -83,6 +83,7 @@ from services.table_import.layout_store import (
 )
 from services.table_import.plan import ImportPlan
 from ui import theme
+from services.table_import.source_files import register_import
 from ui.table_import_apply import (
     MODE_APPEND,
     MODE_CANCEL,
@@ -755,6 +756,9 @@ class TableImportDialog(QDialog):
             report.get("mode"), report.get("vehicles"),
             len(report.get("problems") or ()),
         )
+        # Исходный файл — источник данных рейса. Запоминаем его: при создании
+        # договора и ЭТрН он будет скопирован рядом с документами (ETRN-61).
+        register_import(self._path)
         salon_report = self._save_salons()
         self._show_summary(report, salon_report)
         self.accept()
