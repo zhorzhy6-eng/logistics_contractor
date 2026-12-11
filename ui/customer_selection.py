@@ -191,6 +191,32 @@ __all__ = [
     "digits",
     "find_customer",
     "name_variants",
+    "preferred_customer_index",
     "normalize_name",
     "unique_customers",
 ]
+
+
+def preferred_customer_index(records: List[Dict[str, Any]],
+                             current_id: Any = None,
+                             default_inn: str = "") -> int:
+    """
+    Индекс заказчика для выбора в селекторе.
+
+    Порядок: текущий выбор → заказчик по умолчанию (JCS по ИНН) → первая
+    запись. Раньше при отсутствии выбора бралась первая запись, и
+    заказчиком оказывалась наша организация (дефект 11.12.2026).
+    """
+    items = list(records or [])
+    if not items:
+        return -1
+    if current_id not in (None, ""):
+        for index, record in enumerate(items):
+            if str(record.get("id")) == str(current_id):
+                return index
+    target = digits(default_inn)
+    if target:
+        for index, record in enumerate(items):
+            if digits(record.get("inn")) == target:
+                return index
+    return 0

@@ -52,6 +52,7 @@ from ui import theme
 from ui.address_book_dialog import AddressBookDialog
 from ui.customer_selection import (
     customer_title, find_customer, unique_customers,
+    preferred_customer_index,
 )
 from db.database import get_addresses, get_all_organizations, load_organization_by_id
 
@@ -1084,7 +1085,17 @@ class ContractTab(TabMixin, QWidget):
                 self.customer_combo.addItem(
                     self._pending_customer_title(), None
                 )
-            self._select_index_by_id(current_id)
+            # Выбор: текущий → заказчик по умолчанию (JCS) → первый.
+            from db.crud.default_parties import default_customer_inn
+
+            index = preferred_customer_index(
+                self._customer_records, current_id,
+                default_inn=default_customer_inn(),
+            )
+            if index >= 0:
+                self.customer_combo.setCurrentIndex(index)
+            else:
+                self._select_index_by_id(current_id)
         finally:
             self.customer_combo.blockSignals(blocked)
         logger.info(

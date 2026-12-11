@@ -65,19 +65,19 @@ class CustomerTab(DadataFillMixin, DadataBankMixin, QWidget):
         general_group = QGroupBox("Общие сведения")
         general_layout = QFormLayout(general_group)
 
-        self.full_name = PasteableLineEdit("ООО «Ромашка»")
+        self.full_name = PasteableLineEdit("")
         general_layout.addRow("Полное наименование *", self.full_name)
 
-        self.short_name = PasteableLineEdit("ООО «Ромашка»")
+        self.short_name = PasteableLineEdit("")
         general_layout.addRow("Сокращённое наименование", self.short_name)
 
-        self.inn = PasteableLineEdit("7701234567")
+        self.inn = PasteableLineEdit("")
         self.inn.setMaxLength(12)
         # Кнопка «🔎» — заполнение реквизитов по ИНН из DaData.
         # Запрос уходит только по нажатию: у поля ИНН нет обработчиков ввода.
         general_layout.addRow("ИНН *", self._setup_dadata_fill(self.inn))
 
-        self.kpp = PasteableLineEdit("770101001")
+        self.kpp = PasteableLineEdit("")
         self.kpp.setMaxLength(9)
         general_layout.addRow("КПП *", self.kpp)
 

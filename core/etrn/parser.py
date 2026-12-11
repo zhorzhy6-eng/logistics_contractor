@@ -268,7 +268,10 @@ def parse_title(payload: bytes) -> Dict[str, Any]:
     if not carrier.get("inn"):
         # У перевозчика реквизиты лежат без обёртки РекИдентПер.
         carrier = _org(carrier_node)
-    customer = _org(_child(info, "СвЗак"))
+    customer_node = _child(info, "СвЗак")
+    customer = _org(_child(customer_node, "РекИдентЗак"))
+    if not customer.get("inn"):
+        customer = _org(customer_node)
 
     vehicles_node = _child(info, "СвТС")
     tractor = _vehicle(_child(vehicles_node, "ТС"))
