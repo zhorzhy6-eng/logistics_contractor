@@ -6,7 +6,7 @@ os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 
 from PyQt5.QtCore import QPoint, QPointF, Qt, QDate, QTime
 from PyQt5.QtGui import QWheelEvent
-from PyQt5.QtWidgets import QApplication
+from PyQt5.QtWidgets import QApplication, QGroupBox
 
 from ui import theme
 from ui.tabs.contract_tab import ContractTab
@@ -17,6 +17,66 @@ def wheel_event():
         QPointF(5, 5), QPointF(5, 5), QPoint(), QPoint(0, 120),
         Qt.NoButton, Qt.NoModifier, Qt.NoScrollPhase, False,
     )
+
+
+def group_titles(tab) -> list:
+    """Заголовки блоков вкладки в порядке на экране (сверху вниз)."""
+    content = tab._scroll_area.widget()
+    layout = content.layout()
+    titles = []
+    for index in range(layout.count()):
+        item = layout.itemAt(index)
+        widget = item.widget() if item is not None else None
+        if isinstance(widget, QGroupBox):
+            titles.append(widget.title())
+    return titles
+
+
+# ─────────────────────────────────────────────────────────────
+# Место блока на экране (11.12.2026, задание оператора)
+# ─────────────────────────────────────────────────────────────
+def test_plan_dates_stand_right_under_main_conditions():
+    """
+    «Плановые даты» — сразу ПОД «Основные условия», то есть под заказчиком.
+
+    Задание оператора 11.12.2026: эти даты печатаются в договоре и
+    проверяются вместе с заказчиком, а не после длинной таблицы точек
+    маршрута.
+    """
+    app = QApplication.instance() or QApplication([])
+    tab = ContractTab()
+
+    titles = group_titles(tab)
+    main_index = titles.index("Основные условия")
+    plan_index = titles.index("Плановые даты (печатаются в договоре)")
+    route_index = titles.index("Маршрут и погрузка/выгрузка")
+
+    assert plan_index == main_index + 1, titles
+    assert route_index > plan_index, titles
+    assert app is not None
+
+
+def test_customer_field_is_above_plan_dates_inside_its_group():
+    """Внутри «Основных условий» заказчик — последняя строка перед датами."""
+    app = QApplication.instance() or QApplication([])
+    tab = ContractTab()
+
+    main_group = None
+    content = tab._scroll_area.widget()
+    layout = content.layout()
+    for index in range(layout.count()):
+        item = layout.itemAt(index)
+        widget = item.widget() if item is not None else None
+        if isinstance(widget, QGroupBox) and widget.title() == "Основные условия":
+            main_group = widget
+            break
+    assert main_group is not None
+
+    form = main_group.layout()
+    row, role = form.getWidgetPosition(tab.customer_box)
+    assert row >= 0, "заказчик не найден в «Основных условиях»"
+    assert row == form.rowCount() - 1, (row, form.rowCount())
+    assert app is not None
 
 
 def test_plan_fields_have_calendar_and_ignore_mouse_wheel():
