@@ -557,3 +557,10 @@ def test_detect_roles_finds_unloading_after_terminal_address():
     assert roles[ROLE_UNLOADING] == 6
     assert roles[ROLE_UNLOADING_NAME] == 5
     assert ROLE_LOADING_NAME not in roles
+
+
+def test_model_with_parentheses_is_recognized():
+    """Модель со скобками — как в файле «Объединение» (ETRN-63)."""
+    assert is_model_like("EX5 EM-R (P145)")
+    assert is_model_like("X5 EM-R (P145)")
+    assert is_model_like("JETOUR DASHING")
