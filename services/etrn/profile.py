@@ -307,3 +307,47 @@ __all__ = [
     "profile_path",
     "save_profile",
 ]
+
+#: Имя файла с идентификаторами участников ЭДО (ИНН → id).
+PARTICIPANTS_FILENAME = "etrn_participants.json"
+
+
+def participants_path() -> Path:
+    """Путь к файлу идентификаторов участников ЭДО."""
+    return Path(data_paths.config_path()).parent / PARTICIPANTS_FILENAME
+
+
+def load_participant_ids() -> Dict[str, str]:
+    """Идентификаторы участников ЭДО, введённые оператором (ИНН → id)."""
+    path = participants_path()
+    try:
+        data = json.loads(path.read_text(encoding="utf-8") or "{}")
+    except (OSError, ValueError):
+        return {}
+    if not isinstance(data, dict):
+        return {}
+    return {str(key): _clean(value) for key, value in data.items()
+            if _clean(value)}
+
+
+def save_participant_id(inn: Any, value: Any) -> None:
+    """Запоминает идентификатор участника ЭДО по ИНН (пусто — удаляет)."""
+    inn_text = "".join(ch for ch in str(inn or "") if ch.isdigit())
+    if not inn_text:
+        return
+    identifiers = load_participant_ids()
+    value_text = _clean(value)
+    if value_text:
+        identifiers[inn_text] = value_text
+    else:
+        identifiers.pop(inn_text, None)
+    path = participants_path()
+    try:
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_text(
+            json.dumps(identifiers, ensure_ascii=False, indent=2),
+            encoding="utf-8",
+        )
+    except OSError as error:  # noqa: BLE001 — не важнее генерации
+        logger.warning("Идентификаторы ЭДО: не сохранены (%s)", error)
+

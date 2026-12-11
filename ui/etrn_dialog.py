@@ -62,6 +62,8 @@ from services.etrn.model_specs import (
     save_spec,
 )
 from core.data.contract_data import ContractData
+from core.etrn.participants import known_participant_id, participant_problems
+from services.etrn.profile import load_participant_ids, save_participant_id
 from ui.customer_selection import preferred_customer_index, unique_customers
 from core.etrn.format import (
     DEFAULT_LEASE_DOC,
@@ -284,7 +286,13 @@ class OrganizationProfileDialog(QDialog):
         self.director_position.setPlaceholderText("Генеральный директор")
         form.addRow("Должность *:", self.director_position)
 
-        self.participant_id = QLineEdit(profile.get("participant_id", ""))
+        own_inn = str(profile.get("organization_inn") or profile.get("inn") or "")
+        saved_id = str(profile.get("participant_id") or "").strip()
+        if not saved_id:
+            # Значение из таблицы известных участников Контура: оператору
+            # не нужно искать его вручную (иначе ИдФайл уходил с заглушкой).
+            saved_id = known_participant_id(own_inn)
+        self.participant_id = QLineEdit(saved_id)
         self.participant_id.setPlaceholderText(
             "идентификатор участника ЭДО (если известен)"
         )
@@ -1005,6 +1013,17 @@ class EtrnDialog(QDialog):
 
         # Телефон перевозчика — та же история, что у заказчика.
         self.carrier_phone = QLineEdit(str(carrier.get("phone", "")))
+        # Идентификатор участника ЭДО перевозчика: нужен в ИдФайл, иначе
+        # Контур не находит перевозчика (дефект 11.12.2026). Известный по
+        # ИНН подставляется, введённый оператором — главнее и запоминается.
+        carrier_inn = str(carrier.get("inn") or "")
+        saved_ids = load_participant_ids()
+        self.carrier_edo_id = QLineEdit(
+            saved_ids.get("".join(ch for ch in carrier_inn if ch.isdigit()))
+            or known_participant_id(carrier_inn)
+        )
+        self.carrier_edo_id.setPlaceholderText("2BM-ИНН-КПП-…")
+        form.addRow("Ид перевозчика (ЭДО):", self.carrier_edo_id)
         self.carrier_phone.setPlaceholderText("")
         carrier_row = QHBoxLayout()
         carrier_row.setContentsMargins(0, 0, 0, 0)
@@ -1102,6 +1121,16 @@ class EtrnDialog(QDialog):
         phone_widget.setLayout(phone_row)
         box_form.addRow("Телефон *:", phone_widget)
 
+        # Идентификатор участника ЭДО салона: операторы у салонов разные
+        # (Контур/Тензор), поэтому значение хранится по ИНН и правится тут.
+        salon_inn = inn.text().strip()
+        edo_id = QLineEdit(
+            load_participant_ids().get(salon_inn)
+            or known_participant_id(salon_inn)
+        )
+        edo_id.setPlaceholderText("2BM-ИНН-КПП-… или 2BE…")
+        box_form.addRow("Ид грузополучателя (ЭДО):", edo_id)
+
         save_button = QPushButton("💾 Сохранить салон в справочник")
         save_button.clicked.connect(self._on_save_salon)
         box_form.addRow("", save_button)
@@ -1111,8 +1140,9 @@ class EtrnDialog(QDialog):
         self.unloadings_holder.addWidget(box)
         row = {
             "point": point, "box": box, "name": name, "inn": inn,
-            "kpp": kpp, "phone": phone, "find_inn": find_inn,
-            "find_phone": find_phone, "save": save_button,
+            "kpp": kpp, "phone": phone, "edo_id": edo_id,
+            "find_inn": find_inn, "find_phone": find_phone,
+            "save": save_button,
         }
         self.unloading_rows.append(row)
         if number == 1:
@@ -1121,6 +1151,7 @@ class EtrnDialog(QDialog):
             self.consignee_inn = inn
             self.consignee_kpp = kpp
             self.consignee_phone = phone
+            self.consignee_edo_id = edo_id
         return row
 
     # ─────────────────────────────────────────────────────────
@@ -1285,6 +1316,7 @@ class EtrnDialog(QDialog):
             "inn": row["inn"].text().strip(),
             "kpp": row["kpp"].text().strip(),
             "phone": row["phone"].text().strip(),
+            "edo_id": row["edo_id"].text().strip(),
         }
 
     def _on_loading_point_changed(self, _index: int) -> None:
@@ -2723,6 +2755,9 @@ class EtrnDialog(QDialog):
             # и добавленные вручную. Сервис делает по файлу на каждый.
             "unloading_points": self._unloading_points_payload(),
             "carrier_phone": self.carrier_phone.text().strip(),
+            # Идентификаторы участников ЭДО для ИдФайл.
+            "carrier_id": self.carrier_edo_id.text().strip(),
+            "consignee_id": self.consignee_edo_id.text().strip(),
             "consignee_name": self.consignee_name.text().strip(),
             "consignee_inn": self.consignee_inn.text().strip(),
             "consignee_kpp": self.consignee_kpp.text().strip(),
@@ -2991,6 +3026,11 @@ class EtrnDialog(QDialog):
         грузополучатель один. Спрашиваем, иначе оператор получает одну
         накладную вместо трёх (жалоба 07.12.2026).
         """
+        # ИдФайл: если идентификаторы не контурные, файл отклонят. Спрашиваем
+        # один раз и явно, а не молча пишем заглушку (дефект 11.12.2026).
+        if not self._confirm_participants():
+            return
+
         rows = getattr(self, "unloading_rows", []) or []
         if len(rows) > 1:
             box = QMessageBox(self)
@@ -3012,6 +3052,43 @@ class EtrnDialog(QDialog):
                 return
         self._generate_one()
 
+    def _confirm_participants(self) -> bool:
+        """
+        Проверяет идентификаторы участников ЭДО в ``ИдФайл``.
+
+        Если хоть один не контурный (заглушка ``2BE…`` или пусто), Контур
+        ответит «Доступ запрещён». Спрашиваем оператора: сформировать всё
+        равно или сначала исправить идентификаторы.
+        """
+        try:
+            data = self.collect_data()
+        except Exception as exc:  # noqa: BLE001 — проверка не важнее сборки
+            logger.warning("Участники ЭДО: данные не собраны (%s)",
+                           type(exc).__name__)
+            return True
+        problems = participant_problems(
+            (data.get("sender") or {}).get("id"),
+            (data.get("carrier") or {}).get("id"),
+            (data.get("consignee") or {}).get("id"),
+        )
+        if not problems:
+            return True
+        answer = QMessageBox.question(
+            self, "Идентификаторы участников ЭДО",
+            "Файл может быть отклонён Контуром:\n\n"
+            + "\n".join(f"• {problem}" for problem in problems)
+            + "\n\nПродолжить формирование?",
+            QMessageBox.Yes | QMessageBox.No, QMessageBox.Yes,
+        )
+        if answer == QMessageBox.Yes:
+            return True
+        QMessageBox.information(
+            self, "Идентификаторы участников ЭДО",
+            "Введите точные идентификаторы участников ЭДО "
+            "(2BM-ИНН-КПП-… / 2BE…) и повторите.",
+        )
+        return False
+
     def _generate_one(self, show_ready: bool = True,
                       extra: Optional[Dict[str, Any]] = None) -> Optional[str]:
         """
@@ -3022,6 +3099,12 @@ class EtrnDialog(QDialog):
         :return: путь файла или None, если данные неполные / запись не удалась
         """
         data = self.collect_data(extra)
+        # Введённые идентификаторы участников ЭДО запоминаем по ИНН,
+        # чтобы не вводить заново в следующем рейсе.
+        for party in (data.get("carrier"), data.get("consignee")):
+            party = party or {}
+            if str(party.get("inn") or "").strip() and str(party.get("id") or "").strip():
+                save_participant_id(party["inn"], party["id"])
         problems = validate(data)
         if problems:
             QMessageBox.warning(
@@ -3033,11 +3116,18 @@ class EtrnDialog(QDialog):
 
         # ИдФайл собираем здесь же: имя файла на диске обязано с ним
         # совпадать (правило Schematron внутри схемы).
-        id_file = make_id_file(
-            sender_id=(data.get("sender") or {}).get("id", ""),
-            carrier_id=(data.get("carrier") or {}).get("id", ""),
-            consignee_id=(data.get("consignee") or {}).get("id", ""),
-        )
+        try:
+            id_file = make_id_file(
+                sender_id=(data.get("sender") or {}).get("id", ""),
+                carrier_id=(data.get("carrier") or {}).get("id", ""),
+                consignee_id=(data.get("consignee") or {}).get("id", ""),
+            )
+        except EtrnDataError as exc:
+            QMessageBox.warning(
+                self, "Идентификаторы участников ЭДО",
+                "Файл не сформирован: " + str(exc),
+            )
+            return None
         try:
             payload = build_xml(data, id_file=id_file)
         except EtrnDataError as exc:
@@ -3206,6 +3296,8 @@ class EtrnDialog(QDialog):
                 "«Сформировать XML».",
             )
             return
+        if not self._confirm_participants():
+            return
         if not self._check_cargo_distribution():
             return
 
@@ -3239,6 +3331,8 @@ class EtrnDialog(QDialog):
                     "consignee_inn": values["inn"],
                     "consignee_kpp": values["kpp"],
                     "consignee_phone": values["phone"],
+                    # У каждого салона свой оператор ЭДО и свой идентификатор.
+                    "consignee_id": str(values.get("edo_id") or ""),
                 }
                 path = self._generate_one(show_ready=False, extra=override)
                 if path:

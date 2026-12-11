@@ -36,6 +36,10 @@ from datetime import datetime
 from typing import Any, Callable, Dict, List, Optional
 
 from core.data.contract_data import ContractData
+from core.etrn.participants import (
+    known_participant_id,
+    placeholder_participant_id,
+)
 
 logger = logging.getLogger("services.etrn")
 
@@ -319,7 +323,13 @@ def build_title_data(
         unloadings = manual_points
 
     sender = party_from(own_org, address_of)
-    sender["id"] = _text(own_org.get("participant_id"))
+    # Идентификатор участника ЭДО: окно/профиль главнее, иначе — из
+    # таблицы известных участников Контура по ИНН (иначе Контур отвечает
+    # «Доступ запрещён» — дефект 11.12.2026).
+    sender["id"] = (_text(own_org.get("participant_id"))
+                    or known_participant_id(sender.get("inn"))
+                    or placeholder_participant_id(sender.get("inn"),
+                                                  sender.get("kpp")))
     sender["is_expeditor"] = role != "shipper"
 
     customer: Dict[str, Any] = {}
@@ -357,7 +367,10 @@ def build_title_data(
     carrier = party_from(contract.carrier or {}, address_of)
     if _text(extra.get("carrier_phone")):
         carrier["phone"] = _text(extra.get("carrier_phone"))
-    carrier["id"] = _text(extra.get("carrier_id"))
+    carrier["id"] = (_text(extra.get("carrier_id"))
+                     or known_participant_id(carrier.get("inn"))
+                     or placeholder_participant_id(carrier.get("inn"),
+                                                   carrier.get("kpp")))
 
     # Грузополучатель — салон из выбранной точки выгрузки. В Т1 он один:
     # на несколько салонов оформляются отдельные накладные (см. окно ЭТрН,
@@ -383,6 +396,11 @@ def build_title_data(
                   or _text(unloading_record.get("salon_phone"))),
         "address": address_from(unloading_address, unloading_record),
     }
+    # Идентификатор участника ЭДО в ИдФайл: окно главнее, иначе — по ИНН.
+    consignee["id"] = (_text(extra.get("consignee_id"))
+                       or known_participant_id(consignee.get("inn"))
+                       or placeholder_participant_id(consignee.get("inn"),
+                                                     consignee.get("kpp")))
 
     driver_source = contract.driver or {}
     driver = {

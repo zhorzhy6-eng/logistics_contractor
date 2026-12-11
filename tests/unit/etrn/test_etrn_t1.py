@@ -218,10 +218,14 @@ def test_id_file_parts_fit_46_chars():
 
 
 def test_missing_participant_ids_get_placeholder():
-    """Нет идентификатора — подставляется корректный по форме с 2BE."""
+    """Нет идентификатора — заглушка по форме с оператором Контура.
+
+    Отправляем из Контура, поэтому и заглушка контурная: идентификатор
+    Тензора в имени файла давал «Доступ запрещён» (дефект 11.12.2026).
+    """
     id_file = make_id_file(sender_id="", carrier_id="", consignee_id="", moment=MOMENT)
     for part in id_file.split("_")[2:5]:
-        assert part.startswith("2BE")
+        assert part.startswith("2BM")
         assert len(part) > 3
 
 
@@ -740,3 +744,21 @@ def test_lease_with_owner_inn_is_valid():
     problems = validate(data)
 
     assert not any("документа-основания" in problem for problem in problems)
+
+
+def test_make_id_file_uses_given_participants():
+    """ИдФайл собирается из переданных идентификаторов участников."""
+    from core.etrn import make_id_file
+
+    id_file = make_id_file(
+        sender_id="2BM-9709112631-770901001-202407250455393944168",
+        carrier_id="2BM-616610295207-20250214124831515881300000000",
+        consignee_id="2BM-7708607959-2012052808352428302630000000000",
+        moment=MOMENT,
+    )
+
+    assert id_file.startswith(
+        "ON_TRNACLGROT_2BM-616610295207-20250214124831515881300000000"
+        "_2BM-7708607959-2012052808352428302630000000000"
+        "_2BM-9709112631-770901001-202407250455393944168_0_"
+    )

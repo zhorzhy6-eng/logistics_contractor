@@ -127,6 +127,9 @@ def participant_id(value: Any, default_operator: str = OPERATOR_CODE_DEFAULT) ->
     raw = text(value)
     if raw:
         return raw[:46]
+    # Последний резерв: заглушка по форме с оператором по умолчанию.
+    # Точный идентификатор должен подставить сервис (по ИНН/КПП из
+    # справочника) или оператор в окне — иначе Контур участника не найдёт.
     return f"{default_operator}{uuid.uuid4().hex}"
 
 

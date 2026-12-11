@@ -752,3 +752,33 @@ def test_customer_record_from_dialog_wins():
     assert data["customer"]["inn"] == "9717156897"
     assert data["customer"]["kpp"] == "771701001"
     assert "ДЖЕЙСИСИТИЭС" in data["customer"]["name"]
+
+
+def test_participant_ids_from_known_table_and_placeholder():
+    """
+    ИдФайл: известный участник — из таблицы Контура, неизвестный — по форме.
+
+    Иначе в имя файла уходил идентификатор Тензора (2BE) и Контур отвечал
+    «Доступ запрещён» (дефект 11.12.2026).
+    """
+    contract = make_contract()
+    contract.carrier = {"full_name": "ИП Хейгетян", "inn": "616610295207",
+                        "phone": "+79005556677"}
+    contract.customer = {"full_name": 'ООО "ДЖЕЙСИСИТИЭС"',
+                         "inn": "9717156897", "kpp": "771701001"}
+    profile = dict(OWN_ORG)
+    profile.pop("participant_id", None)
+
+    data = build_title_data(
+        contract, VEHICLES, own_org=profile, role="expeditor",
+        address_of=lookup, extra=dict(EXTRA),
+    )
+
+    # Перевозчик есть в таблице известных участников Контура.
+    assert data["carrier"]["id"] == (
+        "2BM-616610295207-20250214124831515881300000000"
+    )
+    # Наша организация и салон в таблице не указаны — заглушка по форме.
+    assert data["sender"]["id"].startswith("2BM-7701234560-")
+    assert data["consignee"]["id"].startswith("2BM-")
+    assert "-000000000000000" in data["consignee"]["id"]

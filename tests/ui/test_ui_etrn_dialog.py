@@ -2143,6 +2143,13 @@ def test_generate_all_uses_distinct_numbers(monkeypatch, qt_app, tmp_path, quiet
 # ─────────────────────────────────────────────────────────────
 
 class _ChoiceBox:
+    #: Заглушка модальных окон: `_confirm_participants` спрашивает про
+    #: идентификаторы ЭДО — отвечаем «Да», чтобы тест шёл дальше.
+    Yes = 0x4000
+    No = 0x10000
+    Question = 4
+    question = staticmethod(lambda *args, **kwargs: 0x4000)
+
     """QMessageBox, у которого можно выбрать нажатую кнопку."""
 
     Information = 1
