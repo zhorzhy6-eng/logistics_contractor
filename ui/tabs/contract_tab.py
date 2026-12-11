@@ -1091,6 +1091,9 @@ class ContractTab(TabMixin, QWidget):
             index = preferred_customer_index(
                 self._customer_records, current_id,
                 default_inn=default_customer_inn(),
+                # «Заказчик у нас всегда JCS»: по умолчанию он главнее
+                # сохранённого выбора (дефект 11.12.2026).
+                prefer_default=True,
             )
             if index >= 0:
                 self.customer_combo.setCurrentIndex(index)

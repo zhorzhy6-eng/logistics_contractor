@@ -39,3 +39,10 @@ def test_inn_compared_without_separators():
     """ИНН с пробелами/дефисами сравнивается по цифрам."""
     records = [{"id": 7, "inn": "9717 156 897"}, {"id": 8, "inn": "7707083893"}]
     assert preferred_customer_index(records, None, JCS_INN) == 0
+
+
+def test_prefer_default_overrides_saved_choice():
+    """«Заказчик всегда JCS»: по умолчанию JCS главнее сохранённого выбора."""
+    assert preferred_customer_index(RECORDS, current_id=1,
+                                    default_inn=JCS_INN,
+                                    prefer_default=True) == 1

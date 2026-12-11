@@ -960,6 +960,11 @@ def test_customer_phone_taken_from_profile_for_own_org(monkeypatch, qt_app, tmp_
     """Заказчик перевозки — наша организация: телефон берётся из профиля."""
     from ui import etrn_dialog as module
 
+    monkeypatch.setattr(
+        "db.crud.organizations.get_all_organizations",
+        lambda **kwargs: [],
+    )
+
     monkeypatch.setattr(module, "load_profile", lambda: dict(PROFILE))
     monkeypatch.setattr(module, "all_profiles", lambda: {"9709112631": dict(PROFILE)})
     monkeypatch.setattr(module, "organizations", lambda: [OOO_ROW])

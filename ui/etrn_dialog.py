@@ -934,7 +934,7 @@ class EtrnDialog(QDialog):
         self._customer_records: List[Dict[str, Any]] = []
         self._customer_record: Optional[Dict[str, Any]] = None
         self._fill_customer_combo(customer)
-        form.addRow("Заказчик (справочник):", self.customer_combo)
+        form.addRow("Заказчик перевозки (выберите):", self.customer_combo)
 
         # Заказчик перевозки: в Т1 у него обязательны наименование, ИНН и
         # телефон. Если в заявке его нет (частая ситуация), ввести можно
@@ -1586,25 +1586,30 @@ class EtrnDialog(QDialog):
                     f"{title} (ИНН {record.get('inn', '')})", record.get("id"),
                 )
 
-            index = 0
-            desired_inn = "".join(
-                ch for ch in str(customer.get("inn") or "") if ch.isdigit()
-            )
-            if desired_inn:
-                for position, record in enumerate(records):
-                    inn = "".join(
-                        ch for ch in str(record.get("inn") or "") if ch.isdigit()
-                    )
-                    if inn == desired_inn:
-                        index = position + 1
-                        break
-            if not index:
-                from db.crud.default_parties import default_customer_inn
+            # Заказчик у нас всегда JCS: он выбирается даже если в договоре
+            # записана наша организация (дефект 11.12.2026 — «Контур всё
+            # равно подгружает нас в заказчика»).
+            from db.crud.default_parties import default_customer_inn
 
-                default_index = preferred_customer_index(
-                    records, None, default_inn=default_customer_inn(),
+            default_index = preferred_customer_index(
+                records, None, default_inn=default_customer_inn(),
+                prefer_default=True,
+            )
+            index = default_index + 1 if default_index >= 0 else 0
+            if index == 0:
+                # JCS в справочнике нет — тогда заказчик из договора.
+                desired_inn = "".join(
+                    ch for ch in str(customer.get("inn") or "") if ch.isdigit()
                 )
-                index = default_index + 1 if default_index >= 0 else 0
+                if desired_inn:
+                    for position, record in enumerate(records):
+                        inn = "".join(
+                            ch for ch in str(record.get("inn") or "")
+                            if ch.isdigit()
+                        )
+                        if inn == desired_inn:
+                            index = position + 1
+                            break
             self.customer_combo.setCurrentIndex(index)
         finally:
             self.customer_combo.blockSignals(blocked)
