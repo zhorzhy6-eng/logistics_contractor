@@ -56,6 +56,44 @@ def test_plan_dates_stand_right_under_main_conditions():
     assert app is not None
 
 
+def test_price_services_stand_right_under_plan_dates():
+    """
+    «Стоимость услуг» — сразу ПОД «Плановыми датами» (11.12.2026).
+
+    Даты и деньги заполняются вместе; длинная таблица точек маршрута идёт
+    ниже и больше не разрывает эту пару. Блок «Особые условия» остаётся
+    последним.
+    """
+    app = QApplication.instance() or QApplication([])
+    tab = ContractTab()
+
+    titles = group_titles(tab)
+    plan_index = titles.index("Плановые даты (печатаются в договоре)")
+    price_index = titles.index("Стоимость услуг")
+    route_index = titles.index("Маршрут и погрузка/выгрузка")
+    special_index = titles.index("Особые условия")
+
+    assert price_index == plan_index + 1, titles
+    assert route_index > price_index, titles
+    assert special_index > route_index, titles
+    assert app is not None
+
+
+def test_block_order_on_contract_tab() -> None:
+    """Полный порядок блоков на вкладке — как договорились с оператором."""
+    app = QApplication.instance() or QApplication([])
+    tab = ContractTab()
+
+    assert group_titles(tab) == [
+        "Основные условия",
+        "Плановые даты (печатаются в договоре)",
+        "Стоимость услуг",
+        "Маршрут и погрузка/выгрузка",
+        "Особые условия",
+    ]
+    assert app is not None
+
+
 def test_customer_field_is_above_plan_dates_inside_its_group():
     """Внутри «Основных условий» заказчик — последняя строка перед датами."""
     app = QApplication.instance() or QApplication([])

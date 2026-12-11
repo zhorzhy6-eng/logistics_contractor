@@ -635,7 +635,12 @@ class ContractTab(TabMixin, QWidget):
         prepayment_row.addWidget(self.prepayment_percent, 1)
         price_layout.addRow("Предоплата", prepayment_row)
 
-        layout.addWidget(price_group)
+        # ── Место на экране (11.12.2026, задание оператора) ──
+        # «Стоимость услуг» — сразу ПОД «Плановыми датами»: даты и деньги
+        # заполняются вместе, а длинная таблица точек маршрута уходит ниже
+        # и не разрывает эту пару. Порядок задаётся вставкой по индексу:
+        # блок собирается ЗДЕСЬ, но показывается выше маршрута.
+        layout.insertWidget(layout.indexOf(plan_group) + 1, price_group)
 
         # ── Особые условия ──
         special_group = QGroupBox("Особые условия")
