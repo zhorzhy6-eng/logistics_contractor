@@ -62,6 +62,7 @@ from services.etrn.model_specs import (
     save_spec,
 )
 from core.data.contract_data import ContractData
+from ui.customer_selection import preferred_customer_index, unique_customers
 from core.etrn.format import (
     DEFAULT_LEASE_DOC,
     OWNERSHIP_TYPES,
@@ -898,6 +899,10 @@ class EtrnDialog(QDialog):
             "названию — она запомнится и появится в списке."
         )
 
+    def _apply_selected_customer(self) -> None:
+        """Переносит выбранного заказчика в поля (после их создания)."""
+        self._apply_customer_record(self.customer_combo.currentIndex())
+
     def _fill_organization_combo(self) -> None:
         """Заполняет список нашими организациями (сохранённые профили)."""
         self.org_combo.blockSignals(True)
@@ -920,6 +925,16 @@ class EtrnDialog(QDialog):
         own_inn = str(
             self.profile.get("organization_inn") or self.profile.get("inn") or ""
         ).strip()
+
+        # Заказчик выбирается списком из справочника: их несколько
+        # (JCS, ИП и другие), и вводить реквизиты руками каждый раз не
+        # нужно (требование 11.12.2026). Поля ниже остаются для правки:
+        # запись справочника главнее, ручной ввод — для разовых случаев.
+        self.customer_combo = QComboBox()
+        self._customer_records: List[Dict[str, Any]] = []
+        self._customer_record: Optional[Dict[str, Any]] = None
+        self._fill_customer_combo(customer)
+        form.addRow("Заказчик (справочник):", self.customer_combo)
 
         # Заказчик перевозки: в Т1 у него обязательны наименование, ИНН и
         # телефон. Если в заявке его нет (частая ситуация), ввести можно
@@ -1031,6 +1046,9 @@ class EtrnDialog(QDialog):
         self.btn_generate_all.clicked.connect(self._on_generate_all)
         self.btn_generate_all.setEnabled(len(self.unloading_rows) > 1)
         form.addRow("", self.btn_generate_all)
+
+        # Поля заказчика уже созданы — переносим выбранную запись списка.
+        self._apply_selected_customer()
 
     def _add_unloading_row(self, point: Dict[str, Any], number: int) -> Dict[str, Any]:
         """
@@ -1538,6 +1556,85 @@ class EtrnDialog(QDialog):
             QMessageBox.warning(
                 self, "Салон", "Не удалось сохранить: нет данных для записи."
             )
+
+    def _fill_customer_combo(self, customer: Dict[str, Any]) -> None:
+        """
+        Заполняет список заказчиков из справочника.
+
+        По умолчанию выбирается заказчик из договора (по ИНН), а если его
+        нет — заказчик по умолчанию (JCS). Пункт «ввести вручную» нужен для
+        разового заказчика, которого нет в справочнике.
+        """
+        try:
+            from db.crud.organizations import get_all_organizations
+
+            records = unique_customers(get_all_organizations(is_carrier=False))
+        except Exception as exc:  # noqa: BLE001 — окно не должно падать
+            logger.warning("Заказчики: справочник не прочитан (%s)",
+                           type(exc).__name__)
+            records = []
+        self._customer_records = records
+
+        blocked = self.customer_combo.blockSignals(True)
+        try:
+            self.customer_combo.clear()
+            self.customer_combo.addItem("— ввести вручную —", None)
+            for record in records:
+                title = (record.get("short_name")
+                         or record.get("full_name") or "без названия")
+                self.customer_combo.addItem(
+                    f"{title} (ИНН {record.get('inn', '')})", record.get("id"),
+                )
+
+            index = 0
+            desired_inn = "".join(
+                ch for ch in str(customer.get("inn") or "") if ch.isdigit()
+            )
+            if desired_inn:
+                for position, record in enumerate(records):
+                    inn = "".join(
+                        ch for ch in str(record.get("inn") or "") if ch.isdigit()
+                    )
+                    if inn == desired_inn:
+                        index = position + 1
+                        break
+            if not index:
+                from db.crud.default_parties import default_customer_inn
+
+                default_index = preferred_customer_index(
+                    records, None, default_inn=default_customer_inn(),
+                )
+                index = default_index + 1 if default_index >= 0 else 0
+            self.customer_combo.setCurrentIndex(index)
+        finally:
+            self.customer_combo.blockSignals(blocked)
+        self.customer_combo.currentIndexChanged.connect(
+            self._on_customer_record_changed
+        )
+
+    def _customer_record_at(self, index: int) -> Optional[Dict[str, Any]]:
+        """Запись справочника по индексу списка (0 — ручной ввод)."""
+        if index <= 0 or index > len(self._customer_records):
+            return None
+        return self._customer_records[index - 1]
+
+    def _on_customer_record_changed(self, index: int) -> None:
+        """Выбор заказчика в списке: реквизиты переносятся в поля."""
+        self._apply_customer_record(index)
+
+    def _apply_customer_record(self, index: int) -> None:
+        """Заполняет поля заказчика выбранной записью справочника."""
+        record = self._customer_record_at(index)
+        self._customer_record = record
+        if not record:
+            return
+        name = (record.get("full_name") or record.get("short_name") or "").strip()
+        if name:
+            self.customer_name.setText(name)
+        if record.get("inn"):
+            self.customer_inn.setText(str(record["inn"]))
+        if record.get("phone"):
+            self.customer_phone.setText(str(record["phone"]))
 
     def _build_vehicle_block(self) -> None:
         form = self._group("Водитель и транспорт")
@@ -2611,6 +2708,9 @@ class EtrnDialog(QDialog):
             # Телефоны сторон: в Т1 они обязательны, а в карточках их
             # часто нет — введённое в окне главнее карточки.
             "customer_phone": self.customer_phone.text().strip(),
+            # Запись справочника (КПП, адрес, руководитель): сервис берёт
+            # её реквизиты целиком, поля окна — только правку.
+            "customer_record": self._customer_record,
             # Точки маршрута: в Т1 по одному месту погрузки и выгрузки.
             "loading_index": int(self.loading_combo.currentData() or 0),
             "unloading_index": 1,

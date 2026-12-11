@@ -151,6 +151,11 @@ def dialog(monkeypatch, qt_app, tmp_path):
         "616610295207": dict(IP_PROFILE),
     })
     monkeypatch.setattr(module, "organizations", lambda: [OOO_ROW, IP_ROW])
+    # Справочник заказчиков: пуст, иначе окно подставляет JCS из рабочей базы.
+    monkeypatch.setattr(
+        "db.crud.organizations.get_all_organizations",
+        lambda **kwargs: [],
+    )
     # Справочник складов тоже подменяем: тест не должен читать рабочую базу.
     monkeypatch.setattr(module, "get_terminals", lambda: [dict(TERMINAL_ROW)])
     monkeypatch.setattr(module, "save_terminal", lambda data: 1)
@@ -159,6 +164,12 @@ def dialog(monkeypatch, qt_app, tmp_path):
     monkeypatch.setattr(module, "get_vehicle_tech", lambda plates: {})
     monkeypatch.setattr(module, "save_vehicle_tech", lambda items: 0)
     # Справочник моделей: пусто и заглушка записи — тест не должен лезть в базу.
+    # Справочник заказчиков: в тестах пуст, иначе окно читает рабочую базу
+    # и подставляет JCS — тесты полей заказчика ждут свои данные.
+    monkeypatch.setattr(
+        "db.crud.organizations.get_all_organizations",
+        lambda **kwargs: [],
+    )
     monkeypatch.setattr(module, "get_spec", lambda kind, model: {})
     monkeypatch.setattr(module, "save_spec", lambda *a, **k: True)
 
@@ -996,6 +1007,11 @@ def test_customer_fields_reach_title(dialog):
 def test_customer_inn_taken_from_profile_when_same_org(monkeypatch, qt_app, tmp_path):
     """Заказчик без ИНН, но это наша организация — ИНН из профиля."""
     from ui import etrn_dialog as module
+
+    monkeypatch.setattr(
+        "db.crud.organizations.get_all_organizations",
+        lambda **kwargs: [],
+    )
 
     monkeypatch.setattr(module, "load_profile", lambda: dict(PROFILE))
     monkeypatch.setattr(module, "all_profiles", lambda: {"9709112631": dict(PROFILE)})
@@ -2858,5 +2874,81 @@ def test_watchers_label_for_soueast(monkeypatch, qt_app, tmp_path):
     window = _make_window(monkeypatch, qt_app, tmp_path, vehicles=vehicles)
     try:
         assert "Наблюдатели" in window.watchers_label.text()
+    finally:
+        window.deleteLater()
+
+
+# ─────────────────────────────────────────────────────────────
+# Выбор заказчика из справочника
+# ─────────────────────────────────────────────────────────────
+
+def _customer_records():
+    """Заказчики для списка: JCS, наша организация и ИП."""
+    return [
+        {"id": 14, "full_name": 'ООО "ДЖЕЙСИСИТИЭС ИНТЕРНЕЙШНЛ ЛОГИСТИКС РУС"',
+         "short_name": 'ООО "JCS"', "inn": "9717156897",
+         "kpp": "771701001", "phone": "+79652882220",
+         "legal_address": "129226, г. Москва, ул. Вильгельма Пика, д 16"},
+        {"id": 2, "full_name": 'ООО "ТЕХНОЛОГИСТИКА"', "inn": "9709112631",
+         "kpp": "770801001", "phone": "+79018300309"},
+        {"id": 5, "full_name": "ИП Хейгетян", "inn": "616610295207",
+         "phone": "+79005556677"},
+    ]
+
+
+def test_customer_combo_selects_default_jcs(monkeypatch, qt_app, tmp_path):
+    """Список заказчиков: по умолчанию выбран JCS, а не наша организация."""
+    from ui import etrn_dialog as module
+
+    monkeypatch.setattr(
+        "db.crud.organizations.get_all_organizations",
+        lambda **kwargs: _customer_records(),
+    )
+    window = _make_window(monkeypatch, qt_app, tmp_path)
+    try:
+        assert window.customer_combo.count() == 4      # «вручную» + 3 записи
+        assert window.customer_inn.text() == "9717156897"
+        assert window.customer_phone.text() == "+79652882220"
+        assert window._customer_record["id"] == 14
+    finally:
+        window.deleteLater()
+
+
+def test_customer_combo_switches_requisites(monkeypatch, qt_app, tmp_path):
+    """Выбор другой записи переносит её реквизиты в поля."""
+    from ui import etrn_dialog as module
+
+    monkeypatch.setattr(
+        "db.crud.organizations.get_all_organizations",
+        lambda **kwargs: _customer_records(),
+    )
+    window = _make_window(monkeypatch, qt_app, tmp_path)
+    try:
+        position = next(
+            index for index in range(window.customer_combo.count())
+            if window.customer_combo.itemData(index) == 5
+        )
+        window.customer_combo.setCurrentIndex(position)  # ИП Хейгетян
+        assert window.customer_inn.text() == "616610295207"
+        assert window._customer_record["id"] == 5
+    finally:
+        window.deleteLater()
+
+
+def test_customer_manual_entry_is_sent_as_text(monkeypatch, qt_app, tmp_path):
+    """Ручной ввод: запись справочника не выбрана, поля идут в extra."""
+    from ui.etrn_dialog import CARGO_FIELD_COLUMNS  # noqa: F401 — структура окна
+
+    window = _make_window(monkeypatch, qt_app, tmp_path)
+    try:
+        window.customer_combo.setCurrentIndex(0)      # «ввести вручную»
+        window.customer_name.setText("ООО Ручной заказчик")
+        window.customer_inn.setText("9709112631")
+
+        extra = window.collect_extra()
+
+        assert extra["customer_name"] == "ООО Ручной заказчик"
+        assert extra["customer_inn"] == "9709112631"
+        assert extra["customer_record"] is None
     finally:
         window.deleteLater()

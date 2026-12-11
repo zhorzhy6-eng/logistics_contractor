@@ -725,3 +725,30 @@ def test_cargo_filtered_by_loading_and_unloading_pair():
 
     assert len(data["cargo"]["items"]) == 1
     assert "VIN11" in data["cargo"]["items"][0]["name"]
+
+
+def test_customer_record_from_dialog_wins():
+    """
+    Заказчик, выбранный в окне (запись справочника), главнее карточки.
+
+    Дефект 11.12.2026: в СвЗак уходила наша организация, потому что окно
+    не передавало выбранного заказчика, а договор содержал свою.
+    """
+    contract = make_contract()
+    contract.customer = {"full_name": 'ООО "ТЕХНОЛОГИСТИКА"',
+                         "inn": "9709112631", "kpp": "770801001"}
+    extra = dict(EXTRA)
+    extra["customer_record"] = {
+        "full_name": 'ООО "ДЖЕЙСИСИТИЭС ИНТЕРНЕЙШНЛ ЛОГИСТИКС РУС"',
+        "inn": "9717156897", "kpp": "771701001", "phone": "+79652882220",
+        "legal_address": "129226, г. Москва, ул. Вильгельма Пика, д 16",
+    }
+
+    data = build_title_data(
+        contract, VEHICLES, own_org=OWN_ORG, role="expeditor",
+        address_of=lookup, extra=extra,
+    )
+
+    assert data["customer"]["inn"] == "9717156897"
+    assert data["customer"]["kpp"] == "771701001"
+    assert "ДЖЕЙСИСИТИЭС" in data["customer"]["name"]

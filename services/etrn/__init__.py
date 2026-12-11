@@ -324,7 +324,14 @@ def build_title_data(
 
     customer: Dict[str, Any] = {}
     if role != "shipper":
-        customer = party_from(contract.customer or {}, address_of)
+        # Заказчик из справочника (выбран в окне ЭТрН): запись главнее
+        # карточки договора — иначе в СвЗак уходила наша организация
+        # (дефект 11.12.2026).
+        customer_record = extra.get("customer_record")
+        if isinstance(customer_record, dict) and customer_record:
+            customer = party_from(customer_record, address_of)
+        else:
+            customer = party_from(contract.customer or {}, address_of)
         # Телефон, ИНН и наименование могли ввести в окне: в карточке их
         # часто нет, а в Т1 они обязательны. Значение из окна главнее.
         if _text(extra.get("customer_phone")):
