@@ -122,6 +122,10 @@ METHOD_HOMES = {
         # UX-1 (08.12.2026): к подсказке вкладки «Договор» окно добавляет
         # ошибки, которые видит только оно (пустой список «Перевозимые авто»).
         "_add_window_missing",
+        # UI-LAYOUT (11.12.2026): окно сообщает раскладке свои ключи
+        # разделов и места кнопок (шапка, панель действий). Само применение
+        # раскладки живёт в общей примеси ui/layout_mixin.py.
+        "_layout_tab_ids", "_layout_slots",
     ),
     "ui.main_window.settings": ("_init_gigachat_client", "_on_open_settings"),
     "ui.main_window.theme": (
@@ -391,10 +395,23 @@ def test_recognition_classes_available_from_package():
     assert RecognitionTask is T2
 
 
-def test_recognition_classes_live_in_recognition_module():
+def test_recognition_classes_live_in_runner_module():
+    """
+    Классы распознавания живут в ОДНОМ месте — `ui/recognition_runner.py`.
+
+    До ETRN-56 они были скопированы в каждое окно; теперь общий раннер один,
+    а `ui.main_window.recognition` только реэкспортирует те же объекты
+    (проверка «тот же объект» — выше).
+    """
     from ui.main_window.recognition import RecognitionSignals, RecognitionTask
-    assert RecognitionTask.__module__ == "ui.main_window.recognition"
-    assert RecognitionSignals.__module__ == "ui.main_window.recognition"
+    from ui.recognition_runner import (
+        RecognitionSignals as RunnerSignals, RecognitionTask as RunnerTask,
+    )
+
+    assert RecognitionTask.__module__ == "ui.recognition_runner"
+    assert RecognitionSignals.__module__ == "ui.recognition_runner"
+    assert RecognitionTask is RunnerTask
+    assert RecognitionSignals is RunnerSignals
 
 
 def test_bulk_paste_dialog_available_from_package():

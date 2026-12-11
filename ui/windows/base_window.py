@@ -57,6 +57,7 @@ from ui import theme
 from ui.controls.contract_type_selector import ContractTypeSelector
 from ui.diagnostics_menu import DiagnosticsMenuMixin
 from ui.icons import action_icon, tab_icon
+from ui.layout_mixin import LayoutCustomizationMixin
 from ui.navigation import SideNav
 from ui.qt_shutdown import cancel_running_tasks, wait_for_thread_pools, wait_for_threads
 
@@ -213,7 +214,7 @@ def find_expedition_window() -> Optional[Any]:
     """
     return find_source_window(SOURCE_TYPE)
 
-class BaseContractWindow(DiagnosticsMenuMixin, QMainWindow):
+class BaseContractWindow(LayoutCustomizationMixin, DiagnosticsMenuMixin, QMainWindow):
     """Общий каркас окна типа договора: шапка, сайдбар, вкладки-заглушки."""
 
     #: Ключ типа (значение ContractType) — обязателен у подкласса.
@@ -323,6 +324,23 @@ class BaseContractWindow(DiagnosticsMenuMixin, QMainWindow):
         self._sync_side_nav(self.tabs.currentIndex())
         self.statusBar().showMessage("Готово")
 
+        # ── Настраиваемая раскладка (UI-LAYOUT) ──
+        # Заводской профиль (пустой) ничего не меняет. Сохранённый — прячет
+        # и переставляет разделы окна «Разовая аренда» и других типов
+        # (каркас общий), а также создаёт необязательные кнопки.
+        self.apply_layout()
+
+    def _layout_slots(self):
+        """
+        Места кнопок окна типа: шапка (других панелей у каркаса нет).
+
+        UI-LAYOUT работает по этим местам: кнопку зеркала или созданную
+        «Создать договор» можно скрыть или переставить, «Выход» остаётся
+        крайним.
+        """
+        header = getattr(self, "_header_layout", None)
+        return {"header": header} if header is not None else {}
+
     def _build_header(self) -> QFrame:
         """
         Шапка: название окна, селектор типа и кнопки действий.
@@ -359,8 +377,11 @@ class BaseContractWindow(DiagnosticsMenuMixin, QMainWindow):
         # совместимости (тесты и старый код ищут именно его).
         self.mirror_buttons: Dict[str, Any] = self._build_mirror_buttons()
         self.btn_mirror = self.mirror_buttons.get(SOURCE_TYPE)
-        for button in self.mirror_buttons.values():
+        for source_type, button in self.mirror_buttons.items():
             header.addWidget(button)
+            # Кнопка зеркала — команда раскладки: её можно скрыть или
+            # переставить (UI-LAYOUT), действие при этом не меняется.
+            self.register_layout_button(f"mirror:{source_type}", button)
 
         self.btn_exit = theme.secondary_button(
             "Выход", tooltip="Закрыть программу"
@@ -368,6 +389,7 @@ class BaseContractWindow(DiagnosticsMenuMixin, QMainWindow):
         self.btn_exit.clicked.connect(self.exit_requested)
         header.addWidget(self.btn_exit)
 
+        self._header_layout = header
         return header_frame
 
     def mirror_button(self, source_type: str):
