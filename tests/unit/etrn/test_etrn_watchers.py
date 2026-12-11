@@ -48,7 +48,7 @@ def test_three_watchers_are_defined():
     inns = [party[1] for party in WATCHER_PARTIES]
     assert inns == ["9717156897", "9705235030", "9705256551"]
     assert all(party[3].startswith("2BM-") for party in WATCHER_PARTIES)
-    assert set(WATCHER_MARKS) == {"JETOUR", "VOTOUR"}
+    assert set(WATCHER_MARKS) == {"JETOUR", "VOTOUR", "SOUEAST"}
 
 
 def test_jetour_title_has_three_watchers(helpers):
@@ -102,3 +102,20 @@ def test_watchers_can_be_overridden(helpers):
     payload = helpers.build_xml(data, moment=helpers.MOMENT)
 
     assert _ids(payload) == ["TEST-WATCHER-1"]
+
+
+def test_soueast_title_has_three_watchers(helpers):
+    """
+    Soueast — та же группа, что Jetour: наблюдатели добавляются.
+
+    Требование оператора 11.12.2026: «это соуисты, те же джитуры».
+    """
+    data = helpers.sample()
+    data["cargo"]["items"] = [
+        {"name": "SOUEAST S07 EC37CUSA1TC201571", "places": 1, "mass": 1681},
+    ]
+
+    payload = helpers.build_xml(data, moment=helpers.MOMENT)
+
+    assert len(_ids(payload)) == 3
+    assert validate_bytes(payload) == []

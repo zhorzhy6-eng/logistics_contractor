@@ -2849,3 +2849,14 @@ def test_watchers_label_empty_for_other_brand(monkeypatch, qt_app, tmp_path):
         assert window.watchers_label.text() == ""
     finally:
         window.deleteLater()
+
+
+def test_watchers_label_for_soueast(monkeypatch, qt_app, tmp_path):
+    """Soueast — та же группа, что Jetour: метка наблюдателей появляется."""
+    vehicles = [{"vin": "EC37CUSA1TC201571", "brand_model": "SOUEAST S07",
+                 "mass": "1681"}]
+    window = _make_window(monkeypatch, qt_app, tmp_path, vehicles=vehicles)
+    try:
+        assert "Наблюдатели" in window.watchers_label.text()
+    finally:
+        window.deleteLater()

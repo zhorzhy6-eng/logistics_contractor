@@ -98,3 +98,32 @@ def test_builtin_specs_find_s7_and_jolion():
     assert s7.get("length_m") == "4.9"
     assert jolion and jolion.get("mass_kg") == "1420"
     assert jolion.get("width_m") == "1.874"
+
+
+def test_builtin_csv_has_soueast_s07():
+    """
+    В CSV есть SOUEAST S07 (дефект 11.12.2026: «не находит характеристики»).
+
+    Данные — официальный прайс soueast.ru: 4724x1900x1740 мм, 1681 кг.
+    Поиск по CSV проверяется ниже через normalize_model без записи в базу.
+    """
+    import csv
+    from pathlib import Path
+
+    from services.etrn.model_specs import KIND_CARGO, normalize_model
+
+    path = Path(__file__).resolve().parents[3] / "data" / "etrn" / "model_specs.csv"
+    rows = list(csv.DictReader(path.open(encoding="utf-8-sig")))
+    record = next(
+        (row for row in rows
+         if row["kind"] == KIND_CARGO
+         and normalize_model(row["model"]) == normalize_model("SOUEAST S07")),
+        None,
+    )
+
+    assert record is not None
+    assert record["mass_kg"] == "1681"
+    assert record["length_m"] == "4.724"
+    assert record["width_m"] == "1.9"
+    assert record["height_m"] == "1.74"
+    assert normalize_model("SOUEAST S07 1.5T") == normalize_model("SOUEAST S07")

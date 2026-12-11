@@ -95,7 +95,7 @@ WATCHER_PARTIES: Tuple[Tuple[str, str, str, str], ...] = (
 )
 
 #: Марки, по которым в накладную добавляются наблюдатели.
-WATCHER_MARKS: Tuple[str, ...] = ("JETOUR", "VOTOUR")
+WATCHER_MARKS: Tuple[str, ...] = ("JETOUR", "VOTOUR", "SOUEAST")
 
 
 def watchers_for_cargo(items: Iterable[Dict[str, Any]]) -> Tuple[str, ...]:
