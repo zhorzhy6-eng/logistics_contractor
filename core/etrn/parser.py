@@ -165,11 +165,26 @@ def _vehicle(node: Optional[ET.Element]) -> Dict[str, str]:
         result["volume"] = _value(params, "Вместим")
     lease = _child(node, "ОснАрЛиз")
     if lease is not None:
+        # ИНН владельца лежит в обязательном блоке `ИдРекСост`:
+        # у юрлица `ИННЮЛ`, у физлица `ИННФЛ`.
+        owner_inn = ""
+        for requisites in lease.findall("ИдРекСост"):
+            for tag in ("ИННЮЛ", "ИННФЛ"):
+                node_inn = _child(requisites, tag)
+                if node_inn is None:
+                    continue
+                # ИНН — текст элемента; атрибут встречается в других формах.
+                owner_inn = _value(node_inn, tag) or text(node_inn.text)
+                if owner_inn:
+                    break
+            if owner_inn:
+                break
         result["lease"] = {
             "doc_name": _value(lease, "НаимДок"),
             "number": _value(lease, "НомерДок"),
             "date": format_date(_value(lease, "ДатаДок")),
             "id": _value(lease, "ИдДок"),
+            "inn": owner_inn,
         }
     return result
 
@@ -181,15 +196,26 @@ def _cargo(node: Optional[ET.Element]) -> List[Dict[str, str]]:
         return items
     for item in node.findall("ОпГруз"):
         name = _value(item, "НаимГруз")
-        mass = _value(item, "МассаБрутто") or _value(node, "МасБрутто")
+        # Масса бывает трёх видов: атрибут позиции, отдельный блок
+        # `ПлМасГруз` (в накладных JCS) или общая масса груза.
+        mass = (
+            _value(item, "МассаБрутто")
+            or _value(_child(item, "ПлМасГруз"), "МасБрутЗнач")
+            or _value(node, "МасБрутто")
+        )
         dimensions = _child(item, "Габар")
         items.append({
             "name": name,
             "mass": mass,
-            "places": _value(item, "КолМест") or _value(node, "КолМест"),
-            "length": _value(dimensions, "Длина"),
-            "width": _value(dimensions, "Ширина"),
-            "height": _value(dimensions, "Высота"),
+            "places": (_value(item, "КолМест")
+                       or _value(item, "КолМестГр")
+                       or _value(node, "КолМест")),
+            "length": (_value(dimensions, "Длина")
+                       or _value(dimensions, "ДлЗнач")),
+            "width": (_value(dimensions, "Ширина")
+                      or _value(dimensions, "ШирЗнач")),
+            "height": (_value(dimensions, "Высота")
+                       or _value(dimensions, "ВысЗнач")),
         })
     return items
 

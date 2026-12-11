@@ -56,6 +56,7 @@ from datetime import datetime
 from typing import Any, Dict, List, Optional
 from xml.etree import ElementTree as ET
 
+from core.etrn.format import watchers_for_cargo
 from core.etrn.requisites import inn_problems, kpp_is_valid, ogrn_problems
 from core.etrn.format import (
     COUNTRY_CODE,
@@ -251,6 +252,14 @@ def _document_problems(lease: Any, label: str) -> List[str]:
         return problems
     if text(document.get("id")):
         return problems
+    # Схема требует в ОснАрЛиз обязательный `ИдРекСост` — сведения о
+    # владельце ТС. Без ИНН владельца файл не пройдёт XSD, поэтому
+    # проверка стоит до сборки.
+    if not digits(document.get("inn")):
+        problems.append(
+            f"{label}: при аренде/лизинге не заполнен ИНН владельца "
+            "(ИдРекСост обязателен в схеме)"
+        )
     # Наименование не проверяем: сборка подставляет документ по умолчанию
     # (DEFAULT_LEASE_DOC), поэтому пустым оно в файл не попадёт.
     if not text(document.get("number")):
@@ -860,6 +869,18 @@ def build_title(
         "ВерсФорм": VERSION_FORM,
         "ВерсПрог": text(version_program),
     })
+    # Наблюдатели: по автомобилям Jetour и Votour копия файла направляется
+    # трём участникам ЭДО (`Файл/ИдПолИной`). Явный список
+    # (`data["watchers"]` или старый `additional_recipients`) главнее:
+    # если его задали, марки не добавляют наблюдателей, чтобы не было
+    # дублей и неожиданных получателей.
+    watchers = data.get("watchers")
+    if watchers is None and not additional:
+        watchers = watchers_for_cargo((data.get("cargo") or {}).get("items") or [])
+    for watcher in watchers or ():
+        value = text(watcher)
+        if value and value not in additional:
+            additional.append(value)
 
     for value in additional:
         _text_node(root, "ИдПолИной", value)

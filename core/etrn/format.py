@@ -23,7 +23,7 @@ from __future__ import annotations
 
 import re
 from datetime import date, datetime, time
-from typing import Any, Dict, Optional, Tuple
+from typing import Any, Dict, Iterable, Optional, Tuple
 
 #: Номер версии формата (атрибут @ВерсФорм корневого элемента).
 VERSION_FORM = "5.01"
@@ -78,6 +78,42 @@ OWNERSHIP_TYPES: Tuple[Tuple[str, str], ...] = (
 
 #: Коды владения, при которых нужен документ-основание.
 OWNERSHIP_WITH_DOCUMENT = ("3", "4", "5")
+
+#: Наблюдатели по накладным с автомобилями Jetour и Votour.
+#: «Наблюдатель» в формате — элемент `Файл/ИдПолИной`: копия файла
+#: направляется этим участникам ЭДО. Идентификатор — не просто ИНН, а
+#: регистрационный номер организации у оператора ЭДО (`2BM-ИНН-КПП-…`),
+#: поэтому они зафиксированы значениями из реальных комплектов Контура.
+#: Кортеж: (наименование, ИНН, КПП, идентификатор участника ЭДО).
+WATCHER_PARTIES: Tuple[Tuple[str, str, str, str], ...] = (
+    ('ООО "ДЖЕЙСИСИТИЭС ИНТЕРНЕЙШНЛ ЛОГИСТИКС РУС"', "9717156897",
+     "771701001", "2BM-9717156897-771701001-202402290916582200694"),
+    ('ООО "ВОТУР МОТОР РУС"', "9705235030",
+     "770501001", "2BM-9705235030-770501001-202505240917288413575"),
+    ('ООО "ВОТУР РУС"', "9705256551",
+     "770501001", "2BM-9705256551-770501001-202605280941168033947"),
+)
+
+#: Марки, по которым в накладную добавляются наблюдатели.
+WATCHER_MARKS: Tuple[str, ...] = ("JETOUR", "VOTOUR")
+
+
+def watchers_for_cargo(items: Iterable[Dict[str, Any]]) -> Tuple[str, ...]:
+    """
+    Идентификаторы наблюдателей для груза.
+
+    Если в грузе есть хотя бы один автомобиль Jetour или Votour, в файл
+    добавляются копии для трёх участников ЭДО; иначе наблюдателей нет.
+    """
+    for item in items or ():
+        item = item or {}
+        # В собранных данных позиция груза — `name`, в окне ЭТрН машина —
+        # `brand_model`. Проверяем оба, иначе метка в окне пустая.
+        name = str(item.get("name") or item.get("brand_model") or "").casefold()
+        if any(mark.casefold() in name for mark in WATCHER_MARKS):
+            return tuple(party[3] for party in WATCHER_PARTIES)
+    return ()
+
 
 #: Наименование документа-основания по умолчанию (из образцов Контура).
 DEFAULT_LEASE_DOC = "Договор аренды транспортного средства"
@@ -317,8 +353,11 @@ def parse_geo_point(value: Any) -> Optional[Dict[str, str]]:
 __all__ = [
     "COUNTRY_CODE",
     "DEFAULT_LEASE_DOC",
+    "WATCHER_MARKS",
+    "WATCHER_PARTIES",
     "OWNERSHIP_TYPES",
     "OWNERSHIP_WITH_DOCUMENT",
+    "watchers_for_cargo",
     "DEFAULT_CARGO_STATE",
     "DEFAULT_MASS_METHOD",
     "DEFAULT_OWNER_TYPE",

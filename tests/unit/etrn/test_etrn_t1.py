@@ -709,3 +709,34 @@ def test_owner_in_property_has_no_lease_problems():
     problems = validate(data)
 
     assert not any("документа-основания" in problem for problem in problems)
+
+
+def test_lease_requires_owner_inn():
+    """
+    ОснАрЛиз требует ИдРекСост — без ИНН владельца файл не пройдёт XSD.
+
+    Найдено 11.12.2026 на импорте накладной JCS: аренда заполнена,
+    а ИНН арендодателя не переносился.
+    """
+    data = sample()
+    data["vehicle"]["owner_type"] = "3"
+    data["vehicle"]["lease"] = {
+        "doc_name": "Договор аренды", "number": "7", "date": "01.02.2026",
+    }
+
+    problems = validate(data)
+
+    assert any("ИНН владельца" in problem for problem in problems)
+
+
+def test_lease_with_owner_inn_is_valid():
+    data = sample()
+    data["vehicle"]["owner_type"] = "3"
+    data["vehicle"]["lease"] = {
+        "doc_name": "Договор аренды", "number": "7",
+        "date": "01.02.2026", "inn": "7707083893",
+    }
+
+    problems = validate(data)
+
+    assert not any("документа-основания" in problem for problem in problems)

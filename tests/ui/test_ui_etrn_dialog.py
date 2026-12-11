@@ -2745,3 +2745,107 @@ def test_inn_points_to_other_company_yes_substitutes(
         assert row["kpp"].text() == "770701001"
     finally:
         window.deleteLater()
+
+
+# ─────────────────────────────────────────────────────────────
+# Импорт накладной JCS: несколько VIN в позиции, ISO-даты, аренда
+# ─────────────────────────────────────────────────────────────
+
+def test_incoming_vehicles_split_multiple_vins():
+    """
+    Четыре VIN в одном наименовании → четыре машины, масса делится.
+
+    Так оформлены накладные JCS: «LMGMU1G89T1331711 M8MC LMGMU1G88T1331764 …».
+    Одна строка на четыре машины ломала импорт (дефект 11.12.2026).
+    """
+    from ui.etrn_dialog import EtrnDialog
+
+    title = {"cargo": [{
+        "name": ("LMGMU1G89T1331711 M8MC LMGMU1G88T1331764 M8MC "
+                 "LMGJU3G82T1066452 GS8IIFL LMGJU3G83T1066945 GS8IIFL"),
+        "mass": "10000", "length": "5", "width": "2", "height": "2",
+    }]}
+
+    vehicles = EtrnDialog._incoming_vehicles(title)
+
+    assert len(vehicles) == 4
+    assert [v["vin"] for v in vehicles] == [
+        "LMGMU1G89T1331711", "LMGMU1G88T1331764",
+        "LMGJU3G82T1066452", "LMGJU3G83T1066945",
+    ]
+    assert sum(int(v["mass"]) for v in vehicles) == 10000
+    assert all(v["brand_model"] for v in vehicles)
+
+
+def test_single_vin_keeps_brand_before_it():
+    """Обычный формат (марка + VIN в конце) не сломался."""
+    from ui.etrn_dialog import EtrnDialog
+
+    title = {"cargo": [{"name": "JETOUR DASHING EC3DLUFD2TC018297",
+                        "mass": "1963"}]}
+
+    vehicles = EtrnDialog._incoming_vehicles(title)
+
+    assert len(vehicles) == 1
+    assert vehicles[0]["vin"] == "EC3DLUFD2TC018297"
+    assert vehicles[0]["brand_model"] == "JETOUR DASHING"
+    assert vehicles[0]["mass"] == "1963"
+
+
+def test_split_datetime_from_iso_string():
+    """«02.11.2026T12:00:00+03:00» → дата, время, часовой пояс."""
+    from ui.etrn_dialog import EtrnDialog
+
+    parsed = EtrnDialog._split_datetime("02.11.2026T12:00:00+03:00")
+
+    assert parsed == {"date": "02.11.2026", "time": "12:00",
+                      "timezone": "+03:00"}
+    assert EtrnDialog._split_datetime("")["date"] == ""
+
+
+def test_apply_incoming_handles_jcs_fields(monkeypatch, qt_app, tmp_path,
+                                           quiet):
+    """Импорт JCS: дата без «T…», ИНН арендодателя и время убытия."""
+    window = _make_window(monkeypatch, qt_app, tmp_path)
+    try:
+        title = _incoming_title()
+        title["loading"] = {
+            "address": "", "datetime": "02.11.2026T12:00:00+03:00",
+            "arrive": "02.11.2026T10:00:00+03:00",
+        }
+        title["vehicle"]["owner_type"] = "3"
+        title["vehicle"]["lease"] = {"number": "ЖВ-403",
+                                     "date": "01.11.2026",
+                                     "inn": "616610295207"}
+        window._apply_incoming(title)
+
+        assert window.loading_date.text() == "02.11.2026"
+        assert window.loading_time.text() == "10:00"
+        assert window.loading_depart_time.text() == "12:00"
+        assert window.loading_timezone.text() == "+03:00"
+        assert window.lease_inn.text() == "616610295207"
+    finally:
+        window.deleteLater()
+
+
+def test_watchers_label_for_jetour(monkeypatch, qt_app, tmp_path):
+    """Jetour/Votour в грузе — метка показывает трёх наблюдателей."""
+    window = _make_window(monkeypatch, qt_app, tmp_path)
+    try:
+        label = window.watchers_label.text()
+        assert "Наблюдатели" in label
+        assert "9717156897" not in label      # в метке названия, не ИНН
+        assert "ВОТУР РУС" in label
+    finally:
+        window.deleteLater()
+
+
+def test_watchers_label_empty_for_other_brand(monkeypatch, qt_app, tmp_path):
+    """Другие марки — наблюдателей нет, метка пустая."""
+    vehicles = [{"vin": "KNADE21B1R0123456", "brand_model": "KIA RIO",
+                 "mass": "1500"}]
+    window = _make_window(monkeypatch, qt_app, tmp_path, vehicles=vehicles)
+    try:
+        assert window.watchers_label.text() == ""
+    finally:
+        window.deleteLater()

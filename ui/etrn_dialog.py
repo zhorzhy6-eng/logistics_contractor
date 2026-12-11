@@ -61,7 +61,12 @@ from services.etrn.model_specs import (
     save_spec,
 )
 from core.data.contract_data import ContractData
-from core.etrn.format import DEFAULT_LEASE_DOC, OWNERSHIP_TYPES
+from core.etrn.format import (
+    DEFAULT_LEASE_DOC,
+    OWNERSHIP_TYPES,
+    WATCHER_PARTIES,
+    watchers_for_cargo,
+)
 from core.etrn.naming import (
     file_name_matches,
     id_file_problems,
@@ -644,27 +649,89 @@ class EtrnDialog(QDialog):
             logger.warning("Журнал входящих: %s", type(exc).__name__)
 
     @staticmethod
+    def _split_datetime(value: Any) -> Dict[str, str]:
+        """
+        Разбирает дату-время файла: «02.11.2026T12:00:00+03:00».
+
+        Возвращает дату, время и часовой пояс. В накладных JCS время идёт
+        слитно с датой, и без разбора поле даты получало мусор
+        («02.11.2026T12:00:00+03:00»), из-за чего файл не проходил схему
+        (дефект 11.12.2026).
+        """
+        raw = str(value or "").strip()
+        match = re.match(
+            r"(\d{2}\.\d{2}\.\d{4})"
+            r"(?:[T ](\d{2}:\d{2})(?::\d{2})?([+-]\d{2}:\d{2})?)?",
+            raw,
+        )
+        if not match:
+            return {"date": raw, "time": "", "timezone": ""}
+        return {
+            "date": match.group(1),
+            "time": match.group(2) or "",
+            "timezone": match.group(3) or "",
+        }
+
+    @staticmethod
+    def _positive_int(value: Any) -> int:
+        """Целое положительное из строки («10 000» / «10000»), иначе 0."""
+        digits = "".join(ch for ch in str(value or "") if ch.isdigit())
+        try:
+            return int(digits)
+        except (TypeError, ValueError):
+            return 0
+
+    @staticmethod
     def _incoming_vehicles(title: Dict[str, Any]) -> List[Dict[str, str]]:
         """
         Позиции груза → перевозимые машины.
 
-        В ``НаимГруз`` VIN идёт в конце («JETOUR DASHING EC3DLUFD2TC018297»):
-        вытаскиваем его отдельно, остаток — марка/модель.
+        В ``НаимГруз`` VIN может идти в конце («JETOUR DASHING EC3...»),
+        а может быть склеено НЕСКОЛЬКО машин в одной позиции — так делают
+        накладные JCS: «LMGMU1G89T1331711 M8MC LMGMU1G88T1331764 M8MC ...».
+        Одна позиция на четыре машины ломала импорт: в таблице появлялась
+        одна строка без массы (дефект 11.12.2026).
+
+        Массу позиции при нескольких VIN делим между машинами: сумма
+        сохраняется, а оператор поправит точные значения.
         """
         vehicles: List[Dict[str, str]] = []
         for item in title.get("cargo") or []:
             name = str(item.get("name") or "").strip()
-            match = re.search(r"([A-HJ-NPR-Z0-9]{17})", name.upper())
-            vin = match.group(1) if match else ""
-            brand = name.replace(vin, "").strip(" -,")
-            vehicles.append({
-                "vin": vin,
-                "brand_model": brand or name,
-                "mass": str(item.get("mass") or ""),
-                "length": str(item.get("length") or ""),
-                "width": str(item.get("width") or ""),
-                "height": str(item.get("height") or ""),
-            })
+            upper = name.upper()
+            matches = list(re.finditer(r"[A-HJ-NPR-Z0-9]{17}", upper))
+            if not matches:
+                vehicles.append({
+                    "vin": "", "brand_model": name,
+                    "mass": str(item.get("mass") or ""),
+                    "length": str(item.get("length") or ""),
+                    "width": str(item.get("width") or ""),
+                    "height": str(item.get("height") or ""),
+                })
+                continue
+            total_mass = EtrnDialog._positive_int(item.get("mass"))
+            pieces = len(matches)
+            share = total_mass // pieces if total_mass else 0
+            for index, match in enumerate(matches):
+                vin = match.group(0)
+                # Марка — текст после VIN до следующего VIN; если пусто —
+                # текст перед первым VIN (наш обычный формат).
+                end = matches[index + 1].start() if index + 1 < pieces else len(name)
+                brand = name[match.end():end].strip(" -,;")
+                if not brand:
+                    brand = name[:matches[0].start()].strip(" -,;")
+                mass = str(share) if share else ""
+                if share and index == 0 and total_mass % pieces:
+                    mass = str(share + total_mass % pieces)
+                vehicles.append({
+                    "vin": vin,
+                    "brand_model": brand or name,
+                    "mass": mass,
+                    "length": str(item.get("length") or ""),
+                    "width": str(item.get("width") or ""),
+                    "height": str(item.get("height") or ""),
+                    "places": "1",
+                })
         return vehicles
 
     def _apply_incoming(self, title: Dict[str, Any]) -> None:
@@ -711,6 +778,8 @@ class EtrnDialog(QDialog):
             self.lease_number.setText(str(lease["number"]))
         if lease.get("date"):
             self.lease_date.setText(str(lease["date"]))
+        if lease.get("inn"):
+            self.lease_inn.setText(str(lease["inn"]))
 
         trailer = title.get("trailer") or {}
         if trailer.get("plate"):
@@ -725,6 +794,13 @@ class EtrnDialog(QDialog):
                 )
                 if index >= 0:
                     self.trailer_owner_type.setCurrentIndex(index)
+        trailer_lease = trailer.get("lease") or {}
+        if trailer_lease.get("number"):
+            self.trailer_lease_number.setText(str(trailer_lease["number"]))
+        if trailer_lease.get("date"):
+            self.trailer_lease_date.setText(str(trailer_lease["date"]))
+        if trailer_lease.get("inn"):
+            self.trailer_lease_inn.setText(str(trailer_lease["inn"]))
 
         vehicles = self._incoming_vehicles(title)
         if vehicles:
@@ -737,10 +813,20 @@ class EtrnDialog(QDialog):
             self.loading_address_label.setText(_clean_point_address(
                 loading["address"],
             ))
-        if loading.get("datetime"):
-            self.loading_date.setText(str(loading["datetime"]).split()[0])
-        if loading.get("arrive"):
-            self.loading_time.setText(str(loading["arrive"]).split()[-1][:5])
+        arrive = self._split_datetime(loading.get("arrive"))
+        depart = self._split_datetime(loading.get("datetime"))
+        date_value = arrive["date"] or depart["date"]
+        if date_value:
+            self.loading_date.setText(date_value)
+        if arrive["time"]:
+            self.loading_time.setText(arrive["time"])
+        elif depart["time"]:
+            self.loading_time.setText(depart["time"])
+        if depart["time"]:
+            self.loading_depart_time.setText(depart["time"])
+        timezone = arrive["timezone"] or depart["timezone"]
+        if timezone and not self.loading_timezone.text().strip():
+            self.loading_timezone.setText(timezone)
 
         QMessageBox.information(
             self, "Входящая ЭТрН",
@@ -1764,6 +1850,15 @@ class EtrnDialog(QDialog):
         self._fill_cargo_table()
         form.addRow(self.cargo_table)
 
+        # Наблюдатели: по автомобилям Jetour и Votour в файл добавляются
+        # копии для трёх участников ЭДО — оператор должен это видеть.
+        self.watchers_label = QLabel("")
+        self.watchers_label.setWordWrap(True)
+        self.watchers_label.setStyleSheet("color: #6c8ebf;")
+        form.addRow(self.watchers_label)
+        # Таблица уже заполнена до создания метки — выставляем текст сразу.
+        self._update_watchers_label()
+
         self.btn_save_models = QPushButton(
             "💾 Запомнить массу и габариты для этих моделей"
         )
@@ -1828,6 +1923,20 @@ class EtrnDialog(QDialog):
             self._set_cargo_loading_combo(row, vehicle)
             self._set_cargo_unloading_combo(row, vehicle)
         self._fit_cargo_table()
+        self._update_watchers_label()
+
+    def _update_watchers_label(self) -> None:
+        """Показывает, что в файл добавятся наблюдатели Jetour/Votour."""
+        if not hasattr(self, "watchers_label"):
+            return
+        watchers = watchers_for_cargo(self.vehicles)
+        if not watchers:
+            self.watchers_label.setText("")
+            return
+        names = ", ".join(party[0] for party in WATCHER_PARTIES)
+        self.watchers_label.setText(
+            f"Наблюдатели (Jetour/Votour): {len(watchers)} — {names}"
+        )
 
     def _fit_cargo_table(self) -> None:
         """

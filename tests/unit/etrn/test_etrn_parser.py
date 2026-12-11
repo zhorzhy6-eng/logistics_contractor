@@ -160,3 +160,48 @@ def test_rejects_file_not_passing_schema(helpers):
         parse_title(broken)
 
     assert "схем" in str(error.value)
+
+
+# ─────────────────────────────────────────────────────────────
+# Накладные JCS: несколько VIN в позиции, масса в ПлМасГруз
+# ─────────────────────────────────────────────────────────────
+
+def _jcs_title_file():
+    """Реальный файл JCS из папки проекта (если папка на месте)."""
+    pattern = str(PROJECT_ROOT / "ЭТРН" / "_unpacked" / "16 от 26.11.2026"
+                  / "1. ON_TRNACLGROT.xml")
+    from pathlib import Path
+
+    path = Path(pattern)
+    return path if path.is_file() else None
+
+
+def test_jcs_loading_cargo_mass_and_lease_inn():
+    """
+    В накладных JCS масса — в `ПлМасГруз`, ИНН владельца ТС — в `ИдРекСост`.
+
+    Без этого импорт давал машину без массы, и файл не формировался
+    (дефект 11.12.2026).
+    """
+    path = _jcs_title_file()
+    if path is None:
+        pytest.skip("нет накладной JCS в папке проекта")
+
+    title = parse_title(path.read_bytes())
+
+    assert title["cargo"], "позиции груза не разобраны"
+    assert title["cargo"][0]["mass"] == "10000", "масса не взята из ПлМасГруз"
+    assert title["cargo"][0]["length"] == "5", "длина не взята из Габар@ДлЗнач"
+    assert title["vehicle"]["lease"]["inn"] == "616610295207"
+
+
+def test_jcs_loading_has_no_address_but_has_datetime():
+    """Адрес в JCS задан кодом ГАР — парсер не выдумывает текст, но время читает."""
+    path = _jcs_title_file()
+    if path is None:
+        pytest.skip("нет накладной JCS в папке проекта")
+
+    title = parse_title(path.read_bytes())
+
+    assert title["loading"]["address"] == ""
+    assert "T" in title["loading"]["datetime"]
