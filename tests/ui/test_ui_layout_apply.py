@@ -231,9 +231,11 @@ def test_tab_layout_of_other_window_does_not_touch_this_one(window):
 
 def test_all_tabs_hidden_keeps_first_visible(window):
     """Скрыть все разделы нельзя: окно осталось бы без выхода к настройке."""
+    window.tabs.setCurrentIndex(3)
     window.apply_layout(_profile(tabs={"hidden": list(TAB_IDS)}))
     visible = [index for index in range(window.tabs.count()) if window.tabs.isTabVisible(index)]
     assert visible == [0]
+    assert window.tabs.currentIndex() == 0
     assert window.side_nav.button_for_tab(0).isVisibleTo(window.side_nav) is True
 
 
