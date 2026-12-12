@@ -3,7 +3,7 @@
 > Ведёт агент (AGENTS.md § 8). Архитектура — в ARCHITECTURE.md.
 > История шагов 27.09–18.10.2026 — в STATE_ARCHIVE.md.
 
-**Обновлено:** 2026-12-12
+**Обновлено:** 2026-12-13
 **HEAD:** `1c5d48b` — предыдущий коммит; актуальный HEAD показывает `git rev-parse HEAD`.
 **CI:** 13.12.2026 после CONTRACT-CITY-AND-NAMES: unit+integration — **5033 passed / 6 skipped**; 7 падений были ожиданиями под новый порядок (эталоны golden и состав шагов — исправлены, повторно `tests/unit/contracts` — **676 passed**); UI — **2435 passed**, 2 известных нативных падения `test_qt_shutdown_agent_pool.py` (PyQt5 5.15.11 + Python 3.14); приватные — **4439 passed / 1 skipped**, 7 падений (4 известных до шага + 3 воспроизводятся на baseline без правок шага: LogistiksRus/зеркало); ruff — 0 в публичной части.
 **Тесты:** 13.12.2026 после CONTRACT-CITY-AND-NAMES: unit+integration **5033 passed / 6 skipped** (до правки эталонов), UI **2435 passed**, приватные **4439 passed / 1 skipped**. Новых тестов **+36**: публичные +29 (`tests/unit/contracts/test_party_names.py` — 20, `test_contract_generator.py` — 9), приватные +7 (`test_arenda_ts_generator.py`).
