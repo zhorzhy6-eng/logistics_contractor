@@ -98,7 +98,8 @@ def test_route_tables_step_replaces_marker_with_heading_and_table(
     RouteTablesStep(generator).apply(doc, data)
 
     paragraphs = [p.text for p in doc.paragraphs]
-    assert "Погрузка 1: г. Мурманск, ул. Тестовая, д. 1" in paragraphs
+    # Одна точка — заголовок без номера (требование 12.12.2026).
+    assert "Погрузка: г. Мурманск, ул. Тестовая, д. 1" in paragraphs
     assert "LOADING_TABLE_HERE" not in paragraphs
 
     route_table = doc.tables[0]
@@ -306,7 +307,8 @@ def test_perevozka_steps_with_data(generator):
     steps = generator.postprocess_steps(ContractData())
     assert [step.name for step in steps] == [
         "convert_newlines", "route_tables", "expand_vehicle_rows",
-        "remove_empty_vehicle_rows", "normalize_spaces",
+        "remove_empty_vehicle_rows", "requisites_short_names",
+        "normalize_spaces",
     ]
 
 
@@ -314,7 +316,8 @@ def test_perevozka_steps_without_data_keeps_old_behaviour(generator):
     """Без данных таблицы маршрута не строятся — как в старом коде."""
     steps = generator.postprocess_steps(None)
     assert [step.name for step in steps] == [
-        "convert_newlines", "remove_empty_vehicle_rows", "normalize_spaces",
+        "convert_newlines", "remove_empty_vehicle_rows",
+        "requisites_short_names", "normalize_spaces",
     ]
 
 

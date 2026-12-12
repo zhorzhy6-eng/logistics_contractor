@@ -33,8 +33,17 @@ from core.contracts.base_generator import (
     PostprocessStep,
 )
 from core.contracts.contract_types import ContractType
+from core.contracts.base.postprocess import replace_paragraph_line
+from core.contracts.party_names import (
+    company_city,
+    company_short_name,
+    is_ip_party,
+    normalize_legal_form,
+    party_short_name,
+)
 from core.contracts.perevozka.postprocess import (
     RemoveEmptyVehicleRowsStep,
+    RequisitesShortNamesStep,
     RouteTablesStep,
 )
 from core.contracts.perevozka.validator import PerevozkaValidator
@@ -217,6 +226,10 @@ class PerevozkaGenerator(BaseContractGenerator):
             steps.append(RouteTablesStep(self))
             steps.append(ExpandVehicleRowsStep(self))
         steps.append(RemoveEmptyVehicleRowsStep(self))
+        # Раздел 9: «ООО …» / «ИП …» вместо полного наименования — после
+        # таблиц маршрута, чтобы правка не задела их (в них полных имён нет,
+        # но порядок фиксирован явно) и до косметики пробелов.
+        steps.append(RequisitesShortNamesStep(self))
         steps.append(NormalizeSpacesStep(self))
         return steps
 
@@ -420,6 +433,11 @@ class PerevozkaGenerator(BaseContractGenerator):
 
         elements = []
         cargo = self._cargo_vehicles(vehicles)
+        # Сколько блоков реально выйдет (точка с адресом и хотя бы одной
+        # машиной). Один блок — заголовок БЕЗ номера: «Погрузка: адрес»
+        # (требование оператора 12.12.2026). Считать заранее нужно потому,
+        # что номер печатается в том же проходе, где блоки собираются.
+        show_numbers = self._count_point_blocks(points, cargo, index_field) > 1
         shown = 0          # порядковый номер выведенного блока
         numbered = 0       # сколько машин уже пронумеровано в разделе
         hidden_ids = set()  # машины, чья точка пропущена из-за пустого адреса
@@ -448,7 +466,9 @@ class PerevozkaGenerator(BaseContractGenerator):
             shown += 1
             elements.append(self._make_point_heading(
                 doc, head_template,
-                self._point_title(title_prefix, shown, point),
+                self._point_title(
+                    title_prefix, shown if show_numbers else None, point
+                ),
             ))
             # Нумерация машин сквозная по разделу (1, 2, 3, 4, 5…), а не
             # своя в каждой таблице: см. _make_vehicle_table.
@@ -500,6 +520,33 @@ class PerevozkaGenerator(BaseContractGenerator):
             f"скрыто из-за пустых точек {len(hidden_ids)}"
         )
         return shown
+
+    def _count_point_blocks(
+        self,
+        points: List[Dict[str, Any]],
+        cargo: List[Dict[str, Any]],
+        index_field: str,
+    ) -> int:
+        """
+        Сколько блоков точек выйдет в разделе по правилам _replace_marker.
+
+        Блок выводится, только если у точки есть адрес и хотя бы одна
+        привязанная машина — ровно то же условие, что и в самом проходе.
+        Нужно для нумерации заголовков: один блок печатается без номера,
+        два и больше — с номерами 1, 2, 3 (12.12.2026).
+        """
+        blocks = 0
+        for index, point in enumerate(points, 1):
+            assigned = [
+                v for v in cargo
+                if self._matches_index(v, index_field, index)
+            ]
+            if not assigned:
+                continue
+            if not self._normalized_point_address(point):
+                continue
+            blocks += 1
+        return blocks
 
     def _make_vehicle_table(self, doc, vehicles: List[Dict[str, Any]],
                             start_number: int = 1):
@@ -774,7 +821,9 @@ class PerevozkaGenerator(BaseContractGenerator):
         return re.sub(r"\s+", " ", str(name or "")).strip()
 
     @classmethod
-    def _point_title(cls, prefix: str, number: int, point: Dict[str, Any]) -> str:
+    def _point_title(
+        cls, prefix: str, number, point: Dict[str, Any]
+    ) -> str:
         """
         Заголовок блока точки: «Выгрузка 1: ООО «Салон» г. Москва, Перерва 19».
 
@@ -782,11 +831,17 @@ class PerevozkaGenerator(BaseContractGenerator):
         заказчика. Если наименования нет (записи в справочнике не нашлось
         или точку вводили руками), печатается только адрес, как раньше:
         ни прочерка, ни пустого места вместо имени в бланке не будет.
+
+        ``number=None`` — в разделе ОДНА точка, и номер не печатается:
+        «Погрузка: адрес» (требование оператора 12.12.2026). Номер точки в
+        таблице машин при этом тоже не ставится — см. _get_point_label.
         """
         address = cls._normalized_point_address(point)
         name = cls._normalized_point_name(point)
 
         body = f"{name} {address}".strip() if name else address
+        if number is None:
+            return f"{prefix}: {body}".strip()
         return f"{prefix} {number}: {body}".strip()
 
     # ─────────────────────────────────────────────────────────
@@ -830,10 +885,12 @@ class PerevozkaGenerator(BaseContractGenerator):
 
         lines = []
         numbered = 0  # сквозная нумерация машин по всем точкам раздела
+        # Одна точка в разделе — без номера: «Погрузка: адрес» (12.12.2026).
+        show_numbers = len(points) > 1
         for i, p in enumerate(points, 1):
             # Заголовок точки — тем же помощником, что и таблицы по точкам:
             # наименование салона перед адресом, без имени — только адрес.
-            parts = [self._point_title(title, i, p)]
+            parts = [self._point_title(title, i if show_numbers else None, p)]
             date_str = self._format_date_full(p.get("date", ""))
             if date_str:
                 parts.append(date_str)
@@ -857,6 +914,91 @@ class PerevozkaGenerator(BaseContractGenerator):
                 lines.append("  Машины: —")
 
         return "\n".join(lines)
+
+    # ─────────────────────────────────────────────────────────
+    # ГОРОД СОСТАВЛЕНИЯ ДОГОВОРА
+    # ─────────────────────────────────────────────────────────
+
+    @staticmethod
+    def _contract_city(contract_data: ContractData) -> str:
+        """
+        Город составления: фиксирован формой НАШЕЙ стороны (Заказчик).
+
+        ООО «ТЕХНОЛОГИСТИКА» — Москва, ИП Хейгетян — Ростов-на-Дону
+        (константы в core/contracts/party_names.py). Город погрузки, явное
+        поле формы и адрес перевозчика больше НЕ участвуют: место
+        заключения договора не зависит от рейса (требование оператора
+        12.12.2026).
+
+        Заказчик не заполнен вовсе (старые записи, тесты без стороны) —
+        работает прежняя цепочка ContractData.resolved_city(), иначе город
+        печатать было бы не из чего.
+        """
+        customer = contract_data.customer
+        if str(customer.get("full_name") or "").strip():
+            return company_city(is_ip_party(customer))
+
+        city = contract_data.resolved_city()
+        return city.replace("г. ", "").replace("г.", "").strip()
+
+    # ─────────────────────────────────────────────────────────
+    # РАЗДЕЛ 9: КРАТКИЕ НАИМЕНОВАНИЯ В РЕКВИЗИТАХ
+    # ─────────────────────────────────────────────────────────
+
+    @staticmethod
+    def _is_requisites_table(table) -> bool:
+        """
+        True, если таблица — раздел 9 «Реквизиты и подписи сторон».
+
+        Ищется по подписи «ЗАКАЗЧИК» в text'е таблицы, а не по индексу: в
+        бланке пять таблиц, и номер нужной может сдвинуться при следующей
+        правке шаблона сборщиком.
+        """
+        for row in table.rows:
+            for cell in row.cells:
+                if "ЗАКАЗЧИК" in cell.text.upper():
+                    return True
+        return False
+
+    def _shorten_requisites(self, doc, data) -> None:
+        """
+        В разделе 9 печатает ООО / ИП вместо полного наименования.
+
+        Требование оператора 12.12.2026: в реквизитах пишется сокращённое
+        наименование («ООО "АТС"», «ИП Пестряев А.А.»), а полное —
+        «Общество с ограниченной ответственностью …» — уже стоит в п. 1.1
+        и п. 1.2. Бланк под запретом (AGENTS.md § 4), поэтому строки
+        заменяются в ГОТОВОМ документе: в абзаце реквизитов меняется ровно
+        та строка, где стоит полное имя, разрывы строк не теряются.
+
+        Замена идёт только в таблице реквизитов: в п. 1.1 полное
+        наименование обязано остаться полным.
+        """
+        contract_data = ContractData.coerce(data)
+        pairs = []
+        for party in (contract_data.customer, contract_data.carrier):
+            full = normalize_legal_form(party.get("full_name"))
+            short = party_short_name(party)
+            if full and short and short != full:
+                pairs.append((full, short))
+        if not pairs:
+            return
+
+        replaced = 0
+        for table in doc.tables:
+            if not self._is_requisites_table(table):
+                continue
+            for row in table.rows:
+                for cell in row.cells:
+                    for paragraph in cell.paragraphs:
+                        for full, short in pairs:
+                            replaced += replace_paragraph_line(
+                                paragraph, full, short
+                            )
+        if replaced:
+            logger.info(
+                f"Раздел 9: полное наименование заменено сокращённым — {replaced}"
+            )
 
     # ─────────────────────────────────────────────────────────
     # ДИНАМИЧЕСКИЕ СТОРОНЫ: ИП ИЛИ ООО
@@ -1064,10 +1206,14 @@ class PerevozkaGenerator(BaseContractGenerator):
         # в январе. Даты нет или она не разбирается — текущий год.
         replacements["contract_year"] = self._contract_year(date_iso)
 
-        # Город заключения: явное поле → город первой погрузки →
-        # юр. адрес перевозчика → «Москва» (историческое поведение, баг 2.9).
-        city = contract_data.resolved_city()
-        replacements["city"] = city.replace("г. ", "").replace("г.", "").strip()
+        # Город составления договора (12.12.2026): ФИКСИРОВАН формой нашей
+        # стороны — ООО «ТЕХНОЛОГИСТИКА» → Москва, ИП Хейгетян → Ростов-на-
+        # Дону. Раньше город брался из явного поля, города первой погрузки
+        # или юр. адреса перевозчика, и в одном договоре стояла Москва, в
+        # другом — Калуга: место заключения зависело от рейса.
+        # Если заказчик не заполнен вовсе (старые записи, тесты без стороны),
+        # работает прежняя цепочка — иначе город печатать не из чего.
+        replacements["city"] = self._contract_city(contract_data)
 
         # ── Перевозчик ──
         carrier = contract_data.carrier
@@ -1134,7 +1280,7 @@ class PerevozkaGenerator(BaseContractGenerator):
         # предприниматель Добросоцкий…».
         carrier_full = (
             self._clean_ip_name(carrier_full_raw) if is_carrier_ip
-            else carrier_full_raw
+            else normalize_legal_form(carrier_full_raw)
         )
         carrier_director_name = str(carrier.get("director_name", "") or "").strip()
         # Пол подписанта: у ООО это директор, у ИП — он сам (у ИП в
@@ -1223,7 +1369,11 @@ class PerevozkaGenerator(BaseContractGenerator):
         replacements["carrier_pronoun"] = pronoun
         replacements["carrier_basis"] = carrier_basis
         replacements["carrier_full_name"] = carrier_full
-        replacements["carrier_name"] = carrier.get("short_name", "") or carrier.get("full_name", "")
+        # Краткое имя (подписи, шапка): «ООО «Ромашка»» даже при пустом
+        # short_name в справочнике — из полного вида лица.
+        replacements["carrier_name"] = company_short_name(
+            carrier.get("full_name", ""), carrier.get("short_name", "")
+        )
         # Скобки с сокращённым наименованием — только если оно ОТЛИЧАЕТСЯ от
         # полного: в рабочей базе short_name часто его повторяет, и в договоре
         # печаталось «ООО «Ромашка» (ООО «Ромашка»)».
@@ -1324,7 +1474,10 @@ class PerevozkaGenerator(BaseContractGenerator):
             or customer_full_lower.startswith("ип ")
         )
         # Приставка — не часть имени: её печатает {{client_legal_form}}.
-        customer_full = (
+        # Вид лица, пришедший КАПСОМ из распознавания, печатается обычным
+        # регистром (требование оператора 12.12.2026); название в кавычках
+        # остаётся как в документе.
+        customer_full = normalize_legal_form(
             self._clean_ip_name(customer_full_raw) if is_client_ip else customer_full_raw
         )
         client_director = str(customer.get("director_name", "") or "").strip()
@@ -1350,7 +1503,10 @@ class PerevozkaGenerator(BaseContractGenerator):
             customer_full,
         )
         replacements["client_full_name"] = customer_full
-        replacements["client_name"] = customer.get("short_name", "") or customer.get("full_name", "")
+        # Краткое имя (подписи, шапка) — тем же правилом, что у перевозчика.
+        replacements["client_name"] = company_short_name(
+            customer.get("full_name", ""), customer.get("short_name", "")
+        )
         replacements["client_name_in_parens"] = self._paren_suffix(
             customer.get("full_name", ""),
             self._clean_ip_name(customer.get("short_name", "")) if is_client_ip
@@ -1775,6 +1931,13 @@ class PerevozkaGenerator(BaseContractGenerator):
 
     @staticmethod
     def _get_point_label(index: Any, points: List[Dict[str, Any]], title: str) -> str:
+        """
+        Краткая метка точки для таблицы ТС: «Погрузка 1» / «Выгрузка 2».
+
+        В разделе ОДНА точка — номер не печатается: в колонке таблицы ТС
+        стоит просто «Погрузка» / «Выгрузка» (требование оператора
+        12.12.2026: «если погрузка одна — не нужно ставить „погрузка 1“»).
+        """
         try:
             idx = int(index or 0)
         except (ValueError, TypeError):
@@ -1783,7 +1946,7 @@ class PerevozkaGenerator(BaseContractGenerator):
         if idx == 0:
             return "—"
         if 1 <= idx <= len(points):
-            return f"{title} {idx}"
+            return title if len(points) == 1 else f"{title} {idx}"
         return "—"
 
 

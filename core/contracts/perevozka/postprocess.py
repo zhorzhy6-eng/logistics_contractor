@@ -32,4 +32,25 @@ class RemoveEmptyVehicleRowsStep(PostprocessStep):
         self.generator._remove_empty_vehicle_rows(doc)
 
 
-__all__ = ["RouteTablesStep", "RemoveEmptyVehicleRowsStep"]
+class RequisitesShortNamesStep(PostprocessStep):
+    """
+    Раздел 9: сокращённые наименования сторон вместо полных.
+
+    В бланке реквизиты печатают `{{client_full_name}}` и
+    `{{carrier_full_name}}` — «Общество с ограниченной ответственностью …».
+    Оператор требует в реквизитах «ООО …» / «ИП …» (12.12.2026); полное
+    наименование остаётся там, где ему место, — в п. 1.1 и п. 1.2.
+    Правка идёт в готовом документе, бланк не меняется (AGENTS.md § 4).
+    """
+
+    name = "requisites_short_names"
+
+    def apply(self, doc, data) -> None:
+        self.generator._shorten_requisites(doc, data)
+
+
+__all__ = [
+    "RemoveEmptyVehicleRowsStep",
+    "RequisitesShortNamesStep",
+    "RouteTablesStep",
+]

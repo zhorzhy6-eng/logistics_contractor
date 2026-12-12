@@ -116,7 +116,7 @@
       "style": "Table Grid",
       "rows": [
         [
-          "г. Точка",
+          "г. Москва",
           " «23» сентября 2026"
         ]
       ],
@@ -771,5 +771,5 @@
   ],
   "placeholders_left": [],
   "sha256_docx": "a2cdb6600a37c33d40c926c2b56522c063da9568c9c38beb4b169e8134298171",
-  "sha256_text": "31326f7955d70819ee52d83738802a5067ec228af489dff6db99955906744661"
+  "sha256_text": "e288d948e91dfe36f7331a3fda1b9dc8ae038097cf7310501ee768101087bd8e"
 }

@@ -158,6 +158,53 @@ def set_paragraph_text(paragraph, text: str) -> None:
         run.text = ""
 
 
+def replace_paragraph_line(paragraph, old: str, new: str) -> int:
+    """
+    Заменяет строку ``old`` на ``new`` внутри абзаца, сохраняя разрывы строк.
+
+    Зачем именно по run'ам: в разделе 9 бланка реквизиты сторон лежат ОДНИМ
+    абзацем с разрывами строк (``<w:br/>``) — «ЗАКАЗЧИК:», наименование,
+    ИНН, адрес и так далее. `set_paragraph_text` такие абзацы не трогает
+    вовсе (иначе стёр бы разрывы), поэтому строка меняется в том run'е, где
+    она стоит целиком, а разрыв в конце run'а остаётся на месте.
+
+    :return: сколько run'ов заменено (0 — строки в абзаце нет).
+    """
+    replaced = 0
+    for run in paragraph.runs:
+        text = run.text
+        if text.strip() != old:
+            continue
+        # Хвост (обычно «\\n» от разрыва строки) сохраняется как был.
+        tail = text[len(text.rstrip()):]
+        run.text = new + tail
+        replaced += 1
+    return replaced
+
+
+def drop_paragraph_line(paragraph, old: str) -> int:
+    """
+    Удаляет строку ``old`` из абзаца, сохраняя остальные строки.
+
+    Нужна там, где одна и та же информация напечатана дважды: в разделе 9
+    бланка аренды стоят и полное, и сокращённое наименование стороны.
+    Удаляется весь run со строкой (вместе с его разрывом) — соседние строки
+    остаются на своих местах.
+
+    :return: сколько run'ов удалено (0 — строки в абзаце нет).
+    """
+    removed = 0
+    for run in list(paragraph.runs):
+        if run.text.strip() != old:
+            continue
+        element = run._r
+        parent = element.getparent()
+        if parent is not None:
+            parent.remove(element)
+        removed += 1
+    return removed
+
+
 def normalize_document_spaces(doc) -> None:
     """
     Прогоняет косметику пробелов по всему документу.

@@ -110,7 +110,7 @@
       "style": "Table Grid",
       "rows": [
         [
-          "г. Мурманск",
+          "г. Москва",
           " «23» сентября 2026"
         ]
       ],
@@ -654,5 +654,5 @@
   ],
   "placeholders_left": [],
   "sha256_docx": "87ba12d0e1bf42243ac418fc6c8f94a4136dedbbefa651ff65c8782d9b932e03",
-  "sha256_text": "f682eaa0645f32c78cc35c9754b5910b45a6b2cdb754d7c977e8dca31edced91"
+  "sha256_text": "4fa3b9359895fae6647307412525e6b30a934e464943d726dd2e66eaf4f02e03"
 }

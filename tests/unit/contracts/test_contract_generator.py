@@ -903,9 +903,15 @@ def test_vehicle_bound_to_empty_point_not_shown(marker_generator, gap_payload,
 
     doc = Document(output)
 
-    # таблицы блока 3.2: только машина точки 1
-    loading_titles = headings(doc, "Погрузка ")
-    assert [title.split(":")[0] for title in loading_titles] == ["Погрузка 1"]
+    # таблицы блока 3.2: только машина точки 1.
+    # Заголовок единственного блока печатается без номера — «Погрузка: …»;
+    # статичный заголовок раздела «Погрузка:» из бланка в отбор не попадает.
+    loading_titles = [
+        paragraph.text.strip() for paragraph in doc.paragraphs
+        if paragraph.text.strip().startswith("Погрузка:")
+        and paragraph.text.strip() != "Погрузка:"
+    ]
+    assert [title.split(":")[0] for title in loading_titles] == ["Погрузка"]
     assert [row[2] for row in vehicle_table_rows(
         table_after(doc, loading_titles[0])
     )] == ["EC3TEUMB0T0000001"]
@@ -1291,7 +1297,7 @@ def test_loading_table_preserves_vehicle_order(marker_generator, route_payload,
 
     table = table_after(
         Document(output),
-        "Погрузка 1: Московская область, г Чехов, д Люторецкое, влд. 4",
+        "Погрузка: Московская область, г Чехов, д Люторецкое, влд. 4",
     )
     assert [row[1] for row in vehicle_table_rows(table)] == [
         "МОДЕЛЬ Я", "МОДЕЛЬ А", "МОДЕЛЬ Б",
@@ -1711,9 +1717,25 @@ def test_legacy_nested_tractor_structure(generator, contract_payload):
 # Город
 # ─────────────────────────────────────────────────────────────
 
-def test_city_from_first_loading(generator, contract_payload):
+def test_city_fixed_by_customer_ooo(generator, contract_payload):
+    """
+    Город составления фиксирован формой Заказчика: ООО → Москва.
+
+    Требование оператора 12.12.2026: место заключения договора не зависит
+    от города погрузки, хотя в данных погрузка идёт из Мурманска.
+    """
     replacements = generator._build_replacements_map(contract_payload)
-    assert replacements["city"] == "Мурманск"
+    assert replacements["city"] == "Москва"
+
+
+def test_city_fixed_by_customer_ip(generator, contract_payload):
+    """Заказчик — индивидуальный предприниматель → город Ростов-на-Дону."""
+    payload = dict(contract_payload, customer={
+        "full_name": "Индивидуальный предприниматель Хейгетян Елена Валентиновна",
+        "short_name": "ИП Хейгетян Е. В.",
+    })
+    replacements = generator._build_replacements_map(payload)
+    assert replacements["city"] == "Ростов-на-Дону"
 
 
 def test_city_default_moscow(generator):
@@ -1721,9 +1743,18 @@ def test_city_default_moscow(generator):
     assert replacements["city"] == "Москва"
 
 
-def test_city_from_explicit_field(generator, contract_payload):
+def test_city_ignores_explicit_field_with_customer(generator, contract_payload):
+    """Явное поле города больше не перебивает форму Заказчика."""
     payload = dict(contract_payload, city="г. Тверь")
     replacements = generator._build_replacements_map(payload)
+    assert replacements["city"] == "Москва"
+
+
+def test_city_explicit_field_without_customer(generator):
+    """Заказчика нет вовсе — работает прежняя цепочка (явное поле)."""
+    replacements = generator._build_replacements_map(
+        {"contract": {}, "city": "г. Тверь"}
+    )
     assert replacements["city"] == "Тверь"
 
 
@@ -2243,10 +2274,11 @@ def test_empty_name_prints_no_placeholder_text(marker_generator, route_payload,
     marker_generator.generate_docx(payload, str(output))
 
     text = document_text(output)
-    assert "Выгрузка 1: Точка без имени" in text
+    # Одна точка выгрузки — без номера «№ 1» (требование 12.12.2026).
+    assert "Выгрузка: Точка без имени" in text
     assert "None" not in text
-    assert "Выгрузка 1:  " not in text
-    assert "Выгрузка 1: —" not in text
+    assert "Выгрузка:  " not in text
+    assert "Выгрузка: —" not in text
 
 
 def test_point_title_with_name_reaches_flat_block(generator, route_payload):
@@ -2325,8 +2357,9 @@ def test_point_labels(generator, contract_payload):
 
 def test_loading_and_unloading_blocks(generator, contract_payload):
     replacements = generator._build_replacements_map(contract_payload)
-    assert "Погрузка 1: 183052" in replacements["loading_block"]
-    assert "Выгрузка 1" in replacements["unloading_block"]
+    # По одной точке в каждом разделе — номер не печатается (12.12.2026).
+    assert "Погрузка: 183052" in replacements["loading_block"]
+    assert "Выгрузка:" in replacements["unloading_block"]
     assert "EC3TEUMB0T0002608" in replacements["loading_block"]
 
 
@@ -2838,3 +2871,153 @@ def test_postprocess_permission_error_is_reported_as_busy(light_generator,
 
     with pytest.raises(OutputFileBusyError):
         light_generator.generate_docx(contract_payload, str(output))
+
+
+# ─────────────────────────────────────────────────────────────
+# 12.12.2026: одна точка без номера, регистр вида лица, реквизиты
+# ─────────────────────────────────────────────────────────────
+
+def test_single_point_heading_has_no_number(marker_generator, route_payload,
+                                            work_file):
+    """
+    Одна погрузка и одна выгрузка — заголовки без номера «1».
+
+    Требование оператора 12.12.2026: «Если погрузка одна — не нужно ставить
+    „погрузка 1“». Проверяется на реальной сборке документа: у машины
+    привязка к первой точке, остальные точки пустые.
+    """
+    payload = dict(route_payload)
+    vehicle = dict(route_payload["vehicles"][0], loading_index=1, unloading_index=1)
+    payload["vehicles"] = [vehicle]
+
+    output = work_file("single_point.docx")
+    marker_generator.generate_docx(payload, str(output))
+    text = document_text(output)
+
+    assert "Погрузка:" in text
+    assert "Выгрузка:" in text
+    assert "Погрузка 1:" not in text
+    assert "Выгрузка 1:" not in text
+
+
+def test_two_points_keep_numbers(marker_generator, route_payload, work_file):
+    """
+    Две погрузки с машинами — нумерация остаётся: «Погрузка 1», «Погрузка 2».
+
+    Без номера оператор не различит точки в договоре.
+    """
+    payload = dict(route_payload)
+    payload["loadings"] = [
+        {"address": "Точка первая", "date": "", "time_window": ""},
+        {"address": "Точка вторая", "date": "", "time_window": ""},
+    ]
+    payload["vehicles"] = [
+        dict(route_payload["vehicles"][0], loading_index=1, unloading_index=1),
+        dict(route_payload["vehicles"][1], loading_index=2, unloading_index=1),
+    ]
+
+    output = work_file("two_points.docx")
+    marker_generator.generate_docx(payload, str(output))
+    text = document_text(output)
+
+    assert "Погрузка 1: Точка первая" in text
+    assert "Погрузка 2: Точка вторая" in text
+
+
+def test_point_label_without_number_for_single_point(generator):
+    """
+    Колонка «Погрузка»/«Выгрузка» без номера, когда точка одна.
+
+    В бланке нынешнего образца этих колонок нет, но старые шаблоны их
+    печатают — правило одно на все бланки.
+    """
+    points = [{"address": "Единственная точка", "date": "", "time_window": ""}]
+    assert generator._get_point_label(1, points, "Погрузка") == "Погрузка"
+    assert generator._get_point_label(1, points, "Выгрузка") == "Выгрузка"
+
+    two = points * 2
+    assert generator._get_point_label(2, two, "Погрузка") == "Погрузка 2"
+
+
+def test_point_title_with_explicit_none_number(generator):
+    """number=None — заголовок без номера, адрес и наименование на месте."""
+    point = {"name": "ООО «Салон»", "address": "Адрес"}
+    assert generator._point_title("Погрузка", None, point) == (
+        "Погрузка: ООО «Салон» Адрес"
+    )
+
+
+def _requisites_table(doc):
+    """Таблица раздела 9: в ней стоит подпись «ЗАКАЗЧИК»."""
+    for table in doc.tables:
+        for row in table.rows:
+            for cell in row.cells:
+                if "ЗАКАЗЧИК" in cell.text.upper():
+                    return table
+    return None
+
+
+CAPS_CUSTOMER = {
+    "full_name": 'ОБЩЕСТВО С ОГРАНИЧЕННОЙ ОТВЕТСТВЕННОСТЬЮ "АВТОТРАНС"',
+    "short_name": 'ООО "АТС"',
+    "inn": "2012011184",
+    "kpp": "201201001",
+    "ogrn": "1242000001737",
+    "legal_address": "366302, Чеченская Республика, с. Новые-Атаги",
+    "bank_account": "40702810160000000172",
+    "bik": "040702615",
+    "corr_account": "30101810907000000615",
+    "bank_name": "ПАО СБЕРБАНК",
+    "director_name": "Хакимов Висхан Исмаилович",
+    "director_position": "Директор",
+}
+
+
+def test_caps_legal_form_prints_normal_case(light_generator, contract_payload,
+                                            work_file):
+    """
+    Вид лица, распознанный КАПСОМ, печатается обычным регистром.
+
+    Требование оператора 12.12.2026 (скриншот 1): «ОБЩЕСТВО С ОГРАНИЧЕННОЙ
+    ОТВЕТСТВЕННОСТЬЮ» — большие буквы, а в договоре должно быть с маленьких.
+    Название в кавычках не меняется.
+    """
+    payload = dict(contract_payload)
+    payload["customer"] = dict(CAPS_CUSTOMER)
+
+    output = work_file("caps_customer.docx")
+    light_generator.generate_docx(payload, str(output))
+    text = document_text(output)
+
+    assert 'Общество с ограниченной ответственностью "АВТОТРАНС"' in text
+    assert "ОБЩЕСТВО С ОГРАНИЧЕННОЙ ОТВЕТСТВЕННОСТЬЮ" not in text
+
+
+def test_requisites_print_short_company_name(light_generator, contract_payload,
+                                             work_file):
+    """
+    Раздел 9: «ООО "АТС"» вместо полного наименования (скриншот 2).
+
+    Полное наименование остаётся в п. 1.1 — там оно обязано быть полным.
+    """
+    payload = dict(contract_payload)
+    payload["customer"] = dict(CAPS_CUSTOMER)
+
+    output = work_file("short_requisites.docx")
+    light_generator.generate_docx(payload, str(output))
+    doc = Document(output)
+    table = _requisites_table(doc)
+    assert table is not None, "в договоре нет таблицы реквизитов"
+
+    requisites = table.rows[0].cells[0].text
+    assert 'ООО "АТС"' in requisites
+    assert "Общество с ограниченной ответственностью" not in requisites
+
+    # П. 1.1 остаётся полным — проверяем по всему тексту.
+    assert 'Общество с ограниченной ответственностью "АВТОТРАНС"' in document_text(output)
+
+
+def test_short_names_step_is_in_pipeline(generator):
+    """Шаг раздела 9 подключён к конвейеру постобработки перевозки."""
+    names = [step.name for step in generator.postprocess_steps({"contract": {}})]
+    assert "requisites_short_names" in names
