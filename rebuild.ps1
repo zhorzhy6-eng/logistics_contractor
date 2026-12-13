@@ -1,16 +1,19 @@
-﻿# rebuild.ps1 — пересборка exe и установщика одной командой.
+# rebuild.ps1 — пересборка exe и установщика одной командой.
 #
-# Использование:  .\rebuild.ps1
+# Использование:  .\rebuild.ps1              # установщик вместе с рабочей базой
+#                 .\rebuild.ps1 -WithoutBase # установщик без базы
 #
 # Что делает, по шагам:
-#   1/7  тесты unit;
-#   2/7  тесты integration;
-#   3/7  тесты ui;
-#   4/7  тесты раскладки (новые файлы тестов обязаны попасть в стражи
+#   1/8  тесты unit;
+#   2/8  тесты integration;
+#   3/8  тесты ui;
+#   4/8  тесты раскладки (новые файлы тестов обязаны попасть в стражи
 #        раскладки — иначе они молча не собираются);
-#   5/7  PyInstaller по logistics_contractor.spec → dist\LogisticsContractor;
-#   6/7  Inno Setup по installer.iss → installer\LogisticsContractor_Setup_*.exe;
-#   7/7  проверка результата и путь к установщику.
+#   5/8  PyInstaller по logistics_contractor.spec → dist\LogisticsContractor;
+#   6/8  снимок рабочей базы (tools/export_seed_db.py) → dist\...\seed —
+#        чтобы установщик можно было передать коллеге вместе со справочниками;
+#   7/8  Inno Setup по installer.iss → installer\LogisticsContractor_Setup_*.exe;
+#   8/8  проверка результата и путь к установщику.
 #
 # Останавливается на первом сбое: собирать установщик из красных тестов
 # нельзя — коллега получит сломанную программу.
@@ -23,7 +26,13 @@
 #
 # Про данные: база, настройки, журналы и готовые договоры лежат в
 # %APPDATA%\LogisticsContractor (core/data_paths.py) — установщик их не
-# трогает, обновление поверх старой версии данные не теряет.
+# трогает, обновление поверх старой версии данные не теряет. Снимок базы
+# в установщике — исключение для передачи коллеге: он копируется только
+# на машину, где базы ещё нет (см. [Code] в installer.iss).
+
+param(
+    [switch]$WithoutBase
+)
 
 $ErrorActionPreference = "Stop"
 Set-Location $PSScriptRoot
@@ -32,7 +41,7 @@ $step = 0
 function Write-Step([string]$Title) {
     $script:step++
     Write-Host ""
-    Write-Host "═══ $($script:step)/7: $Title ═══" -ForegroundColor Cyan
+    Write-Host "═══ $($script:step)/8: $Title ═══" -ForegroundColor Cyan
 }
 
 # ─────────────────────────────────────────────────────────────
@@ -86,7 +95,7 @@ pytest tests/test_tests_layout.py -o addopts="" -q --basetemp="$basetemp`_layout
 if ($LASTEXITCODE -ne 0) { throw "Тесты раскладки упали (код $LASTEXITCODE)" }
 
 # ─────────────────────────────────────────────────────────────
-# 5/7. PyInstaller
+# 5/8. PyInstaller
 # ─────────────────────────────────────────────────────────────
 
 Write-Step "PyInstaller"
@@ -101,11 +110,43 @@ $exeSize = [math]::Round((Get-Item $exe).Length / 1MB, 1)
 Write-Host "exe: $exe ($exeSize МБ)" -ForegroundColor Green
 
 # ─────────────────────────────────────────────────────────────
-# 6/7. Inno Setup
+# 6/8. Снимок рабочей базы для передачи коллеге
+# ─────────────────────────────────────────────────────────────
+
+Write-Step "Снимок рабочей базы"
+
+$seedDir = "installer\seed"
+$seedFile = Join-Path $seedDir "contracts.db"
+$distSeedDir = "dist\LogisticsContractor\seed"
+$sourceDb = Join-Path $env:APPDATA "LogisticsContractor\contracts.db"
+
+# Снимок попадает в папку сборки, установщик упакует её целиком.
+# Обе папки чистим заранее: старый снимок не должен уехать в новый установщик.
+if (Test-Path $distSeedDir) { Remove-Item $distSeedDir -Recurse -Force }
+
+if ($WithoutBase) {
+    Write-Host "Ключ -WithoutBase: установщик собирается без базы." -ForegroundColor Yellow
+    if (Test-Path $seedDir) { Remove-Item $seedDir -Recurse -Force }
+}
+elseif (Test-Path $sourceDb) {
+    python tools/export_seed_db.py
+    if ($LASTEXITCODE -ne 0) { throw "Снимок рабочей базы не создан (код $LASTEXITCODE)" }
+    New-Item -ItemType Directory -Force $distSeedDir | Out-Null
+    Copy-Item $seedFile (Join-Path $distSeedDir "contracts.db") -Force
+    Write-Host "В установщик попадёт база: $seedFile" -ForegroundColor Green
+}
+else {
+    Write-Host "Рабочая база не найдена ($sourceDb) — установщик будет без базы." `
+        -ForegroundColor Yellow
+    if (Test-Path $seedDir) { Remove-Item $seedDir -Recurse -Force }
+}
+
+# ─────────────────────────────────────────────────────────────
+# 7/8. Inno Setup
 # ─────────────────────────────────────────────────────────────
 
 Write-Host ""
-Write-Host "═══ 6/7: Inno Setup ═══" -ForegroundColor Cyan
+Write-Host "═══ 7/8: Inno Setup ═══" -ForegroundColor Cyan
 $iscc = $env:ISCC_PATH
 if (-not $iscc) {
     $candidates = @(
@@ -124,11 +165,11 @@ Write-Host "ISCC: $iscc"
 if ($LASTEXITCODE -ne 0) { throw "Inno Setup упал (код $LASTEXITCODE)" }
 
 # ─────────────────────────────────────────────────────────────
-# 7/7. Результат
+# 8/8. Результат
 # ─────────────────────────────────────────────────────────────
 
 Write-Host ""
-Write-Host "═══ 7/7: Готово ═══" -ForegroundColor Green
+Write-Host "═══ 8/8: Готово ═══" -ForegroundColor Green
 
 $installer = Get-ChildItem "installer\LogisticsContractor_Setup_*.exe" -ErrorAction SilentlyContinue |
     Sort-Object LastWriteTime -Descending |
@@ -139,5 +180,13 @@ if (-not $installer) {
 
 $installerSize = [math]::Round($installer.Length / 1MB, 1)
 Write-Host "Установщик: $($installer.FullName) ($installerSize МБ)" -ForegroundColor Green
+if (Test-Path (Join-Path $distSeedDir "contracts.db")) {
+    Write-Host ("В установщике есть снимок рабочей базы — коллега сразу получит " +
+        "справочники и договоры.") -ForegroundColor Green
+}
+else {
+    Write-Host "Установщик без базы: база создастся пустой при первом запуске." `
+        -ForegroundColor Yellow
+}
 Write-Host "Данные пользователя остаются в %APPDATA%\LogisticsContractor и при обновлении не теряются." `
     -ForegroundColor Green
