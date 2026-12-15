@@ -213,7 +213,11 @@ REQUIRED_GROUPS = {
 #: unit 108 → 109 (`test_vehicle_routing.py` — раскладка найденных ТС по
 #: блокам: прицеп по марке/типу, перевозимый автомобиль остаётся на месте,
 #: VOLVO XC90 не считается тягачом).
-EXPECTED_FILES = {"unit": 109, "integration": 42, "ui": 92}
+#: 15.12.2026, PLAN-A 0.1/S0.3: карта приведена к факту — после серии шагов
+#: она отстала (было 109/42/92, фактически 124/44/97, из-за чего этот файл
+#: краснел четырьмя проверками ещё до шага 0.3). Добавлен страж границ
+#: слоёв `tests/unit/core/test_layer_contract.py` — unit 124 → 125.
+EXPECTED_FILES = {"unit": 125, "integration": 44, "ui": 97}
 
 #: Файлы, которым положено остаться в корне tests/.
 ROOT_KEEP = {"conftest.py", "test_tests_layout.py"}
@@ -590,4 +594,3 @@ def test_pytest_ini_ignores_working_dirs():
     ignored = _pytest_ini().get("pytest", "norecursedirs").split()
     assert "_tmp" in ignored
     assert "data" in ignored
-
