@@ -47,3 +47,17 @@ py-modules = ["main"]
 [tool.setuptools.packages.find]
 include = ["core*", "db*", "ui*", "services*", "infrastructure*", "config*"]
 exclude = ["tests*", "tools*", "_tmp*"]
+
+# ─────────────────────────────────────────────────────────────
+# mypy (PLAN-A, S0.2)
+# ─────────────────────────────────────────────────────────────
+# Инструмент установлен заранее; жёсткие требования вводятся поэтапно
+# (S5.1 — baseline по core, S5.5 — job в CI). Сейчас конфиг описывает
+# область проверки и не требует «0 ошибок»: список ошибок фиксируется
+# в S5.1, чтобы не смешивать установку инструмента с типизацией.
+[tool.mypy]
+python_version = "3.14"
+files = ["core", "main.py"]
+ignore_missing_imports = true
+follow_imports = "silent"
+exclude = ["_artifacts", "build", "dist", "tests", "tools"]

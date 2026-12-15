@@ -31,7 +31,7 @@
 | M3 | Нарушения слоёв | 7 (ядро) + 19 (UI→БД) | 1 (selftest) + 6 (белый список CRUD) | `tools/plan_a_metrics.py` + тест-страж |
 | M4 | Покрытие | см. `PLAN_A_BASELINE.md` | unit+integration ≥ 80 % | coverage в CI |
 | M5 | Property-тестов | 0 | ≥ 150 кейсов | подсчёт `@given` |
-| M6 | Аннотации / mypy | 65,6 % / не запускался | ≥ 90 % / 0 ошибок в `core` | mypy |
+| M6 | Аннотации / mypy | 65,6 % / 73 ошибки (core+main, S0.2) | ≥ 90 % / 0 ошибок в `core` | mypy |
 | M7 | Нативные падения Qt | 0 в прогоне 15.12 (2 известных плавающих) | 0 | CI + локальный прогон |
 
 Полный замер и оговорки — в [`PLAN_A_BASELINE.md`](PLAN_A_BASELINE.md).
@@ -48,11 +48,28 @@
 Проверка: цифры сходятся с `STATE.md`; расхождения объяснены.
 Стоп: нативные падения Qt фиксируются как есть.
 
-**S0.2. Dev-инструменты.**
-Файлы: `requirements.txt`, `pyproject.toml` (конфиг mypy), `.github/workflows/tests.yml`.
-Что: `mypy`, `hypothesis`, `defusedxml` — **нужно «да» оператора**.
-Проверка: `python -m mypy --version`, `python -c "import hypothesis, defusedxml"`.
-Стоп: без подтверждения шаг не начинается; этапы 3–5 ждут.
+**S0.2. Dev-инструменты — ЗАКРЫТ 15.12.2026 (оператор разрешил: «поставь эти зависимости»).**
+Файлы: `requirements.txt` (+ `mypy==2.4.1`, `hypothesis==6.174.1`,
+`defusedxml==0.7.1`), `requirements.lock` (пересоздан `uv pip compile …
+--generate-hashes`, шапка и git-строки — по прежнему процессу),
+`pyproject.toml` (`[tool.mypy]`: `core` + `main.py`, ignore_missing_imports,
+follow_imports=silent — жёсткие требования вводятся в S5.1).
+Что: пакеты установлены в рабочее окружение (Python 3.14.4):
+mypy 2.4.1 (compiled), hypothesis 6.174.1, defusedxml 0.7.1; транзитивные —
+`mypy_extensions`, `pathspec`, `librt`, `ast-serialize` (в lock);
+`sortedcontainers` уже был в lock.
+Проверка: `python -m mypy --version` → 2.4.1; `import hypothesis, defusedxml`
+→ OK; `tests/unit/core/test_requirements_lock.py` — 8 passed; `pip install
+--dry-run --require-hashes -r requirements.lock` — все хеши приняты;
+`tests/unit` — 3610 passed / 6 skipped; `tests/integration/infrastructure` —
+46 passed; ruff — 0. CI изменений не потребовал: lock ставится в каждом
+job, новые пакеты приедут вместе с ним (mypy/hypothesis — dev, в exe не
+попадут; defusedxml начнёт использоваться в S3.1).
+Первый замер mypy: **73 ошибки в 18 файлах** (`core` + `main.py`, 78 файлов
+проверено) — это baseline для S5.1, не блокирует.
+Стоп: если lock не проходит `--require-hashes` или падает unit — откат
+зависимостей; `pip check` показывает только предсуществующие конфликты
+сторонних пакетов (`passporteye`/`litellm`), к проекту не относятся.
 
 **S0.3. Тест-страж слоёв — ЗАКРЫТ 15.12.2026.**
 Файлы: новый `tests/unit/core/test_layer_contract.py` (в слое unit — корневые
@@ -366,8 +383,9 @@ offscreen-тесты, сборку PyInstaller.
 | `defusedxml` | защита входящих XML (этап 3) | runtime-зависимости |
 | `PySide6` | этап 7, только после go/no-go | решение в S7.1 |
 
-Без первых трёх этапы 3–5 не начинаются; этапы 0.1, 0.3, 1, 2 от них не
-зависят.
+Первые три установлены 15.12.2026 (S0.2): `mypy 2.4.1`,
+`hypothesis 6.174.1`, `defusedxml 0.7.1` — в `requirements.txt` и
+`requirements.lock`. `PySide6` — только после go/no-go в S7.1.
 
 ## 6. Вне плана
 
