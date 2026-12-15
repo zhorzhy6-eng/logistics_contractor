@@ -3154,3 +3154,20 @@ def test_generate_refuses_to_overwrite_when_operator_declines(
     assert dialog.last_path == first
     with open(module.long_path(first), "rb") as handle:
         assert handle.read() == before
+
+
+# ─────────────────────────────────────────────────────────────
+# S1.4: диалоги живут в пакете ui/etrn (старые пути — алиасы)
+# ─────────────────────────────────────────────────────────────
+
+def test_dialogs_live_in_etrn_package():
+    """Окна профиля и входящей — в ui/etrn; старые импорты ведут к тем же классам."""
+    from ui.etrn.incoming_dialog import IncomingTitleDialog as NewIncoming
+    from ui.etrn.profile_dialog import OrganizationProfileDialog as NewProfile
+    from ui.etrn_dialog import OrganizationProfileDialog as OldProfile
+    from ui.etrn_incoming_dialog import IncomingTitleDialog as OldIncoming
+
+    assert OldProfile is NewProfile
+    assert OldIncoming is NewIncoming
+    assert NewProfile.__module__ == "ui.etrn.profile_dialog"
+    assert NewIncoming.__module__ == "ui.etrn.incoming_dialog"

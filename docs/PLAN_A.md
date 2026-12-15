@@ -160,16 +160,36 @@ UI/unit/integration не перезапускались: изменены 2 ст
 `core/etrn/parser.py`, `naming.py`, `db/crud/etrn_incoming.py` не менялись.
 Стоп: изменение поведения импорта — не потребовалось.
 
-**S1.4. Виджеты-блоки.**
-Файлы: новый пакет `ui/etrn/` (`parties_block.py`, `cargo_block.py`,
-`route_block.py`, `profile_dialog.py`, `incoming_dialog.py`); правится
-`ui/etrn_dialog.py`.
-Что: `OrganizationProfileDialog` и `IncomingTitleDialog` — отдельные файлы;
-блоки участников/груза/маршрута — самостоятельные QWidget с сигналами.
-Проверка: 138 тестов зелёные; имена атрибутов, на которые опираются тесты,
-сохранены или оставлены алиасами.
-Стоп: тест проверяет внутреннюю структуру → оставляем атрибут, тест не
-переписываем.
+**S1.4. Виджеты-блоки — ЗАКРЫТ 15.12.2026 (с уточнением по QWidget).**
+Файлы: новый пакет `ui/etrn/`: `__init__.py`, `constants.py` (79 строк),
+`formatting.py` (41), `profile_dialog.py` (225), `incoming_dialog.py` (178),
+`parties_block.py` (252), `cargo_block.py` (135), `route_block.py` (93);
+`ui/etrn_incoming_dialog.py` стал шимом-реэкспортом; правятся
+`ui/etrn_dialog.py`, `tests/ui/test_ui_etrn_dialog.py` (+1 тест на пакет и
+алиасы).
+Что: `OrganizationProfileDialog` → `ui/etrn/profile_dialog.py`;
+`IncomingTitleDialog` → `ui/etrn/incoming_dialog.py` (старые пути
+`ui.etrn_dialog.OrganizationProfileDialog` и `ui.etrn_incoming_dialog` ведут
+к тем же классам). Константы (роли, колонки груза, типовые параметры) и
+подписи точек — в `constants.py`/`formatting.py`, реэкспорт из окна.
+Блоки «Стороны» (включая `_add_unloading_row`), «Водитель и транспорт»,
+«Груз», «Погрузка» вынесены в `parties_block.py`/`cargo_block.py`/
+`route_block.py`; методы окна стали делегатами.
+**Уточнение:** блоки вынесены как строители (`build_*(dialog)`), а не
+самостоятельные QWidget с собственными сигналами. Причина — стоп-правило
+шага: 143 UI-теста и логика окна держатся на атрибутах `EtrnDialog` и его
+методах (`customer_name`, `cargo_table`, `_on_add_unloading` и т.д.);
+перенос на QWidget-сигналы потребовал бы переписать тесты или оставить
+двойные алиасы. Атрибуты и сигналы сохранены на окне; Qt-обёртки блоков —
+кандидат на S1.5, если понадобятся.
+Метрика: `ui/etrn_dialog.py` 3 362 → **2 699** строк (от замера 0.1:
+3 514 → 2 699); `EtrnDialog` 2 965 → **2 566** строк / 107 методов; весь
+блок-код (≈ 470 строк) — в трёх модулях.
+Проверка: `test_ui_etrn_dialog.py` — **144 passed** (добавлен тест
+`test_dialogs_live_in_etrn_package`, утверждения прежних тестов не
+менялись); `tests/unit` — **3 643 passed / 6 skipped**; связанные наборы —
+**999 passed**; страж слоёв и раскладка (unit 127) зелёные; ruff — 0.
+Стоп: тест проверяет внутреннюю структуру → атрибуты оставлены на окне.
 
 **S1.5. Презентер.**
 Файлы: новый `ui/etrn/presenter.py`; `ui/etrn_dialog.py` — только UI и слоты.

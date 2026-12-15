@@ -39,8 +39,8 @@ from typing import Any, Callable, Dict, List, Optional
 
 from PyQt5.QtWidgets import (
     QApplication, QComboBox, QDialog, QFileDialog, QFormLayout, QGroupBox,
-    QHBoxLayout, QHeaderView, QLabel, QLineEdit, QMessageBox, QPushButton,
-    QScrollArea, QTableWidget, QTableWidgetItem, QVBoxLayout, QWidget,
+    QHBoxLayout, QLabel, QLineEdit, QMessageBox, QPushButton, QScrollArea,
+    QTableWidgetItem, QVBoxLayout, QWidget,
 )
 from PyQt5.QtCore import Qt, QTimer
 from PyQt5.QtGui import QBrush, QColor
@@ -60,16 +60,31 @@ from services.etrn.model_specs import (
     save_spec,
 )
 from core.data.contract_data import ContractData
-from core.etrn.participants import known_participant_id, participant_problems
-from services.etrn.profile import load_participant_ids
+from core.etrn.participants import participant_problems
 from ui.customer_selection import preferred_customer_index, unique_customers
 from core.etrn.format import (
     DEFAULT_LEASE_DOC,
-    OWNERSHIP_TYPES,
     WATCHER_PARTIES,
     watchers_for_cargo,
 )
-from ui.etrn_incoming_dialog import IncomingTitleDialog
+from ui.etrn.incoming_dialog import IncomingTitleDialog
+from ui.etrn.profile_dialog import OrganizationProfileDialog
+from ui.etrn.constants import (
+    ADD_ORGANIZATION,
+    CARGO_COLUMNS,
+    CARGO_FIELD_COLUMNS,
+    DEFAULT_TRAILER_CAPACITY,
+    DEFAULT_TRAILER_VOLUME,
+    DEFAULT_TRUCK_CAPACITY,
+    DEFAULT_TRUCK_VOLUME,
+    OWNERSHIP_WITH_DOC,
+    ROLE_VALUES,
+    _SPEC_FIELDS,
+)
+from ui.etrn.cargo_block import build_cargo_block, build_vehicle_block
+from ui.etrn.formatting import _clean_point_address, _short_city
+from ui.etrn.parties_block import add_unloading_row, build_parties_block
+from ui.etrn.route_block import build_loading_block
 from core.etrn import validate
 from services.etrn import build_title_data
 from services.etrn.generation import (
@@ -97,294 +112,11 @@ from services.etrn.profile import (
     all_profiles,
     load_profile,
     organizations,
-    profile_from_organization,
     save_profile,
 )
 from ui import theme
 
 logger = logging.getLogger("ui.etrn_dialog")
-
-#: Роли в перевозке: от них зависит вид титула (экспедитор/грузоотправитель).
-ROLE_EXPEDITOR = "Экспедитор (грузоотправитель по поручению)"
-ROLE_SHIPPER = "Грузоотправитель"
-
-ROLE_VALUES = {ROLE_EXPEDITOR: "expeditor", ROLE_SHIPPER: "shipper"}
-
-#: Пункт списка «добавить организацию»: открывает поиск по справочнику.
-ADD_ORGANIZATION = "__add__"
-
-#: Коды владения, при которых формат ждёт документ-основание.
-OWNERSHIP_WITH_DOC = ("3", "4", "5")
-
-#: Типовые параметры ТС-автовоза: грузоподъёмность (т) и вместимость (м³).
-#: Схема требует их у тягача и прицепа, а автовозы по этим параметрам почти
-#: не различаются (образцы Контура: 18/99 у тягача, 20/110 у прицепа).
-#: Значения подставляются, только если в поле пусто — введённое вручную
-#: или найденное в справочнике не перетирается.
-DEFAULT_TRUCK_CAPACITY = "18"
-DEFAULT_TRUCK_VOLUME = "99"
-DEFAULT_TRAILER_CAPACITY = "20"
-DEFAULT_TRAILER_VOLUME = "110"
-
-#: Колонки таблицы груза.
-#: Колонки таблицы груза. Габариты и объём — из формата ЭТрН
-#: (``Габар`` и ``@Объем``): у половины позиций в образцах они заполнены.
-CARGO_COLUMNS = (
-    "VIN", "Марка / модель", "Масса, кг",
-    "Длина, м", "Ширина, м", "Высота, м", "Объём, м³",
-    # Откуда и куда едет машина: накладная — это пара «погрузка +
-    # выгрузка», груз распределяется здесь (дефект 07.12.2026: машина
-    # попадала во все накладные сразу).
-    "Погрузка", "Выгрузка",
-)
-
-#: Номер колонки таблицы груза по полю.
-CARGO_FIELD_COLUMNS = {
-    "vin": 0,
-    "brand_model": 1,
-    "mass": 2,
-    "length": 3,
-    "width": 4,
-    "height": 5,
-    "volume": 6,
-    "loading": 7,
-    "unloading": 8,
-}
-
-#: Поле формы → колонка справочника моделей.
-_SPEC_FIELDS = {
-    "length": "length_m",
-    "width": "width_m",
-    "height": "height_m",
-    "volume": "volume_m3",
-}
-
-
-#: Префикс «Погрузка 2 — » приходит из импорта заявок и дублирует заголовок.
-_POINT_PREFIX = re.compile(r"^\s*(погрузка|выгрузка)\s*\d+\s*[—-]\s*", re.IGNORECASE)
-
-
-def _clean_point_address(address: Any) -> str:
-    """Адрес точки без служебного префикса «Погрузка N — »."""
-    value = str(address or "").strip()
-    if not value:
-        return "—"
-    return _POINT_PREFIX.sub("", value).strip() or value
-
-
-def _short_city(point: Dict[str, Any]) -> str:
-    """Короткая подпись точки: город (или начало адреса) для списка."""
-    address = _clean_point_address(point.get("address") if point else "")
-    if address == "—":
-        return "адрес не указан"
-    match = re.search(
-        r"(?:^|,\s*)(?:г\.|город)\s+([^,]+)", address, re.IGNORECASE,
-    )
-    if match:
-        return match.group(1).strip()[:30]
-    parts = [part.strip() for part in address.split(",") if part.strip()]
-    return parts[-1][:30] if parts else address[:30]
-
-
-class OrganizationProfileDialog(QDialog):
-    """Реквизиты СВОЕЙ организации — один раз на все рейсы."""
-
-    def __init__(
-        self,
-        profile: Optional[Dict[str, Any]] = None,
-        organizations_list: Optional[List[Dict[str, Any]]] = None,
-        parent=None,
-    ):
-        super().__init__(parent)
-        self.setWindowTitle("Реквизиты своей организации")
-        self.setMinimumWidth(560)
-        profile = profile or {}
-        address = profile.get("address") or {}
-
-        layout = QVBoxLayout(self)
-        form = QFormLayout()
-
-        # Прежние реквизиты не теряются при выборе организации из
-        # справочника: карточка даёт основное, а структурированный адрес и
-        # идентификатор ЭДО в ней не хранятся — их и оставляем.
-        self._saved_participant_id = str(profile.get("participant_id", ""))
-        self._organizations = list(organizations_list or [])
-
-        # Справочник большой (в нём все контрагенты), а наших организаций
-        # две. Поэтому не список «выбери из трёхсот», а поиск по ИНН или
-        # названию: набрали «техноло» — в списке одна строка.
-        self.search_edit = QLineEdit("")
-        self.search_edit.setPlaceholderText("ИНН или часть наименования")
-        self.search_edit.textChanged.connect(self._on_search_changed)
-        form.addRow("Найти в справочнике:", self.search_edit)
-
-        self.org_combo = QComboBox()
-        self.org_combo.addItem("— заполнить вручную —", "")
-        self.org_combo.currentIndexChanged.connect(self._on_pick_organization)
-        form.addRow("Наша организация:", self.org_combo)
-
-        self.full_name = QLineEdit(profile.get("full_name", ""))
-        self.full_name.setPlaceholderText('ООО "..." или ИП Иванов Иван Иванович')
-        form.addRow("Полное наименование *:", self.full_name)
-
-        self.inn = QLineEdit(profile.get("inn", ""))
-        form.addRow("ИНН *:", self.inn)
-
-        self.kpp = QLineEdit(profile.get("kpp", ""))
-        self.kpp.setPlaceholderText("пусто у ИП")
-        form.addRow("КПП:", self.kpp)
-
-        self.ogrn = QLineEdit(profile.get("ogrn", ""))
-        form.addRow("ОГРН / ОГРНИП:", self.ogrn)
-
-        self.entity_type = QComboBox()
-        self.entity_type.addItems(["ООО", "ИП"])
-        if str(profile.get("entity_type", "")).upper().startswith("ИП"):
-            self.entity_type.setCurrentText("ИП")
-        form.addRow("Форма:", self.entity_type)
-
-        self.phone = QLineEdit(profile.get("phone", ""))
-        form.addRow("Телефон *:", self.phone)
-
-        self.email = QLineEdit(profile.get("email", ""))
-        form.addRow("E-mail:", self.email)
-
-        self.postal_code = QLineEdit(str(address.get("postal_code", "")))
-        self.postal_code.setPlaceholderText("6 цифр")
-        form.addRow("Индекс *:", self.postal_code)
-
-        self.region_code = QLineEdit(str(address.get("region_code", "")))
-        self.region_code.setPlaceholderText("код субъекта: 77, 02, 50…")
-        form.addRow("Код региона *:", self.region_code)
-
-        self.city = QLineEdit(str(address.get("city", "")))
-        form.addRow("Город:", self.city)
-
-        self.street = QLineEdit(str(address.get("street", "")))
-        form.addRow("Улица:", self.street)
-
-        self.house = QLineEdit(str(address.get("house", "")))
-        form.addRow("Дом:", self.house)
-
-        self.director_name = QLineEdit(profile.get("director_name", ""))
-        form.addRow("Подписант (ФИО) *:", self.director_name)
-
-        self.director_position = QLineEdit(profile.get("director_position", ""))
-        self.director_position.setPlaceholderText("Генеральный директор")
-        form.addRow("Должность *:", self.director_position)
-
-        own_inn = str(profile.get("organization_inn") or profile.get("inn") or "")
-        saved_id = str(profile.get("participant_id") or "").strip()
-        if not saved_id:
-            # Значение из таблицы известных участников Контура: оператору
-            # не нужно искать его вручную (иначе ИдФайл уходил с заглушкой).
-            saved_id = known_participant_id(own_inn)
-        self.participant_id = QLineEdit(saved_id)
-        self.participant_id.setPlaceholderText(
-            "идентификатор участника ЭДО (если известен)"
-        )
-        form.addRow("Идентификатор ЭДО:", self.participant_id)
-
-        layout.addLayout(form)
-
-        buttons = QHBoxLayout()
-        buttons.addStretch()
-        cancel = QPushButton("Отмена")
-        cancel.clicked.connect(self.reject)
-        buttons.addWidget(cancel)
-        save = theme.accent_button("💾 Сохранить")
-        save.clicked.connect(self._on_save)
-        buttons.addWidget(save)
-        layout.addLayout(buttons)
-
-        # Курсор сразу в поиск: справочник большой, листать его не нужно.
-        self.search_edit.setFocus()
-
-    def _on_search_changed(self, text: str = "") -> None:
-        """
-        Фильтрует справочник по ИНН или названию (до 50 строк).
-
-        Пустой запрос показывает начало списка, а не триста контрагентов:
-        выбор нужен один раз, и «пролистать всё» — не выбор.
-        """
-        query = str(text or "").strip().casefold()
-        self.org_combo.blockSignals(True)
-        self.org_combo.clear()
-        self.org_combo.addItem("— заполнить вручную —", "")
-        shown = 0
-        for row in self._organizations:
-            name = str(row.get("full_name") or row.get("short_name") or "").strip()
-            inn = str(row.get("inn") or "").strip()
-            if query and query not in f"{name} {inn}".casefold():
-                continue
-            self.org_combo.addItem(f"{name} (ИНН {inn})", row)
-            shown += 1
-            if shown >= 50:
-                break
-        self.org_combo.blockSignals(False)
-
-    def _on_pick_organization(self, _index: int = 0) -> None:
-        """
-        Заполняет поля из выбранной карточки справочника.
-
-        Это явное действие оператора: поля перезаписываются тем, что есть
-        в карточке. Структурированный адрес (индекс, код региона) и
-        идентификатор ЭДО в карточке не хранятся — они остаются.
-        """
-        row = self.org_combo.currentData()
-        if not isinstance(row, dict):
-            return
-        profile = profile_from_organization(row)
-        address = profile.get("address") or {}
-
-        self.full_name.setText(profile.get("full_name", ""))
-        self.inn.setText(profile.get("inn", ""))
-        self.kpp.setText(profile.get("kpp", ""))
-        self.ogrn.setText(profile.get("ogrn", ""))
-        entity = str(profile.get("entity_type", "")).upper()
-        self.entity_type.setCurrentText("ИП" if entity.startswith("ИП") else "ООО")
-        self.phone.setText(profile.get("phone", ""))
-        self.email.setText(profile.get("email", ""))
-        self.city.setText(str(address.get("city", "")))
-        self.street.setText(str(address.get("street", "")))
-        self.house.setText(str(address.get("house", "")))
-        self.director_name.setText(profile.get("director_name", ""))
-        self.director_position.setText(profile.get("director_position", ""))
-
-    def _on_save(self) -> None:
-        if not self.full_name.text().strip():
-            QMessageBox.warning(self, "Профиль", "Укажите наименование организации.")
-            return
-        if not self.inn.text().strip():
-            QMessageBox.warning(self, "Профиль", "Укажите ИНН.")
-            return
-        self.accept()
-
-    def get_profile(self) -> Dict[str, Any]:
-        """Профиль в виде, который понимает services/etrn."""
-        return {
-            "full_name": self.full_name.text().strip(),
-            "short_name": self.full_name.text().strip(),
-            "inn": self.inn.text().strip(),
-            "kpp": self.kpp.text().strip(),
-            "ogrn": self.ogrn.text().strip(),
-            "entity_type": self.entity_type.currentText(),
-            "phone": self.phone.text().strip(),
-            "email": self.email.text().strip(),
-            "director_name": self.director_name.text().strip(),
-            "director_position": self.director_position.text().strip(),
-            "participant_id": self.participant_id.text().strip(),
-            # ИНН — ключ профиля: у ООО и ИП они разные, и оба помнятся.
-            "organization_inn": self.inn.text().strip(),
-            "address": {
-                "postal_code": self.postal_code.text().strip(),
-                "region_code": self.region_code.text().strip(),
-                "city": self.city.text().strip(),
-                "street": self.street.text().strip(),
-                "house": self.house.text().strip(),
-            },
-        }
-
 
 class EtrnDialog(QDialog):
     """
@@ -802,232 +534,13 @@ class EtrnDialog(QDialog):
         self.org_combo.blockSignals(False)
 
     def _build_parties_block(self) -> None:
-        form = self._group("Стороны")
-        customer = self.contract.customer or {}
-        carrier = self.contract.carrier or {}
-        own_inn = str(
-            self.profile.get("organization_inn") or self.profile.get("inn") or ""
-        ).strip()
+        """Делегат ``ui.etrn.parties_block.build_parties_block`` (S1.4)."""
+        build_parties_block(self)
 
-        # Заказчик выбирается списком из справочника: их несколько
-        # (JCS, ИП и другие), и вводить реквизиты руками каждый раз не
-        # нужно (требование 11.12.2026). Поля ниже остаются для правки:
-        # запись справочника главнее, ручной ввод — для разовых случаев.
-        self.customer_combo = QComboBox()
-        self._customer_records: List[Dict[str, Any]] = []
-        self._customer_record: Optional[Dict[str, Any]] = None
-        self._fill_customer_combo(customer)
-        form.addRow("Заказчик перевозки (выберите):", self.customer_combo)
-
-        # Заказчик перевозки: в Т1 у него обязательны наименование, ИНН и
-        # телефон. Если в заявке его нет (частая ситуация), ввести можно
-        # прямо здесь — иначе проверка показывала ошибку, которую негде
-        # исправить (баг 07.12.2026).
-        self.customer_name = QLineEdit(
-            str(customer.get("full_name") or customer.get("short_name") or "")
-        )
-        self.customer_name.setPlaceholderText("наименование заказчика")
-        form.addRow("Наименование заказчика *:", self.customer_name)
-
-        customer_inn = str(customer.get("inn") or "").strip()
-        if not customer_inn:
-            # Заказчик — наша организация: ИНН уже есть в профиле.
-            name = str(customer.get("full_name") or "").strip()
-            if own_inn and (not name or self.profile.get("full_name") == name):
-                customer_inn = own_inn
-        self.customer_inn = QLineEdit(customer_inn)
-        inn_row = QHBoxLayout()
-        inn_row.setContentsMargins(0, 0, 0, 0)
-        inn_row.addWidget(self.customer_inn)
-        self.btn_find_customer_inn = QPushButton("🔎 ИНН")
-        self.btn_find_customer_inn.setToolTip(
-            "Найти ИНН заказчика в DaData по наименованию"
-        )
-        self.btn_find_customer_inn.setMinimumWidth(40)
-        self.btn_find_customer_inn.clicked.connect(self._on_find_customer_inn)
-        inn_row.addWidget(self.btn_find_customer_inn)
-        inn_widget = QWidget()
-        inn_widget.setLayout(inn_row)
-        form.addRow("ИНН заказчика *:", inn_widget)
-
-        # Телефон заказчика обязателен в Т1, а в карточке его часто нет
-        # (DaData телефоны не отдаёт). Правится здесь и запоминается —
-        # иначе оператор не понимает, где исправить ошибку проверки.
-        # Если заказчик перевозки — наша же организация, телефон берём из
-        # профиля: он там уже есть, второй раз вводить нечего.
-        own_inn = str(
-            self.profile.get("organization_inn") or self.profile.get("inn") or ""
-        ).strip()
-        customer_inn = str(customer.get("inn") or "").strip()
-        customer_phone = str(customer.get("phone") or "").strip()
-        if not customer_phone and own_inn and customer_inn == own_inn:
-            customer_phone = str(self.profile.get("phone") or "").strip()
-        self.customer_phone = QLineEdit(customer_phone)
-        # Подсказки-примеры в этих полях не ставим: «+7 900 000-00-00»
-        # выглядел как введённый номер, хотя полем он не является.
-        self.customer_phone.setPlaceholderText("")
-        customer_row = QHBoxLayout()
-        customer_row.setContentsMargins(0, 0, 0, 0)
-        customer_row.addWidget(self.customer_phone)
-        self.btn_save_customer_phone = QPushButton("💾 Сохранить")
-        self.btn_save_customer_phone.setToolTip(
-            "Сохранить телефон в карточку заказчика (для следующих файлов)"
-        )
-        self.btn_save_customer_phone.setMinimumWidth(40)
-        self.btn_save_customer_phone.clicked.connect(self._on_save_customer_phone)
-        customer_row.addWidget(self.btn_save_customer_phone)
-        customer_widget = QWidget()
-        customer_widget.setLayout(customer_row)
-        form.addRow("Телефон заказчика *:", customer_widget)
-
-        self.carrier_label = QLabel(
-            str(carrier.get("full_name") or carrier.get("short_name") or "—")
-        )
-        self.carrier_label.setWordWrap(True)
-        form.addRow("Перевозчик:", self.carrier_label)
-
-        # Телефон перевозчика — та же история, что у заказчика.
-        self.carrier_phone = QLineEdit(str(carrier.get("phone", "")))
-        # Идентификатор участника ЭДО перевозчика: нужен в ИдФайл, иначе
-        # Контур не находит перевозчика (дефект 11.12.2026). Известный по
-        # ИНН подставляется, введённый оператором — главнее и запоминается.
-        carrier_inn = str(carrier.get("inn") or "")
-        saved_ids = load_participant_ids()
-        self.carrier_edo_id = QLineEdit(
-            saved_ids.get("".join(ch for ch in carrier_inn if ch.isdigit()))
-            or known_participant_id(carrier_inn)
-        )
-        self.carrier_edo_id.setPlaceholderText("2BM-ИНН-КПП-…")
-        form.addRow("Ид перевозчика (ЭДО):", self.carrier_edo_id)
-        self.carrier_phone.setPlaceholderText("")
-        carrier_row = QHBoxLayout()
-        carrier_row.setContentsMargins(0, 0, 0, 0)
-        carrier_row.addWidget(self.carrier_phone)
-        self.btn_save_carrier_phone = QPushButton("💾 Сохранить")
-        self.btn_save_carrier_phone.setToolTip(
-            "Сохранить телефон в карточку перевозчика (для следующих файлов)"
-        )
-        self.btn_save_carrier_phone.setMinimumWidth(40)
-        self.btn_save_carrier_phone.clicked.connect(self._on_save_carrier_phone)
-        carrier_row.addWidget(self.btn_save_carrier_phone)
-        carrier_widget = QWidget()
-        carrier_widget.setLayout(carrier_row)
-        form.addRow("Телефон перевозчика *:", carrier_widget)
-
-        # В Т1 грузополучатель ОДИН, поэтому на каждый салон — отдельная
-        # накладная. Поля видны СРАЗУ для каждого места выгрузки (не список
-        # выбора): оператор сверяет салоны глазами, а не по одному в списке.
-        self.unloading_rows: List[Dict[str, Any]] = []
-        self.unloadings_holder = QVBoxLayout()
-        points = self._all_unloadings() or [{}]
-        for number, point in enumerate(points, start=1):
-            self._add_unloading_row(point, number)
-        holder_widget = QWidget()
-        holder_widget.setLayout(self.unloadings_holder)
-        form.addRow(holder_widget)
-
-        self.btn_add_unloading = QPushButton("➕ Добавить салон")
-        self.btn_add_unloading.setToolTip(
-            "Ещё одно место выгрузки: в Т1 на каждый салон отдельный файл"
-        )
-        self.btn_add_unloading.clicked.connect(self._on_add_unloading)
-        form.addRow("", self.btn_add_unloading)
-
-        self.btn_generate_all = QPushButton("🗂 По всем салонам")
-        self.btn_generate_all.setToolTip(
-            "Сформировать отдельный XML для каждого места выгрузки"
-        )
-        self.btn_generate_all.clicked.connect(self._on_generate_all)
-        self.btn_generate_all.setEnabled(len(self.unloading_rows) > 1)
-        form.addRow("", self.btn_generate_all)
-
-        # Поля заказчика уже созданы — переносим выбранную запись списка.
-        self._apply_selected_customer()
-
-    def _add_unloading_row(self, point: Dict[str, Any], number: int) -> Dict[str, Any]:
-        """
-        Один блок полей грузополучателя (по одному на место выгрузки).
-
-        Внутри: наименование, ИНН, КПП, телефон и кнопки поиска/сохранения.
-        Все блоки видны одновременно — оператор сверяет салоны по списку.
-        """
-        point = dict(point or {})
-        record = self._point_record(point, "unloading") if point else {}
-        address = str(point.get("address") or "").strip()
-        title = f"Грузополучатель {number}"
-        if address:
-            short = address if len(address) <= 90 else address[:87] + "…"
-            title += f" — {short}"
-        box = QGroupBox(title)
-        box_form = QFormLayout(box)
-
-        # Ручной салон уже содержит наименование — оно главнее записи
-        # справочника по адресу (адрес у него взят от текущей выгрузки).
-        name = QLineEdit(str(
-            point.get("salon_name") or record.get("salon_name", "")
-            or point.get("name", "")
-        ))
-        box_form.addRow("Наименование *:", name)
-
-        inn = QLineEdit(str(record.get("salon_inn") or ""))
-        inn_row = QHBoxLayout()
-        inn_row.setContentsMargins(0, 0, 0, 0)
-        inn_row.addWidget(inn)
-        find_inn = QPushButton("🔎 ИНН")
-        find_inn.setToolTip("Найти ИНН салона в DaData по наименованию")
-        find_inn.clicked.connect(self._on_find_salon_inn)
-        inn_row.addWidget(find_inn)
-        inn_widget = QWidget()
-        inn_widget.setLayout(inn_row)
-        box_form.addRow("ИНН *:", inn_widget)
-
-        kpp = QLineEdit(str(record.get("salon_kpp") or ""))
-        box_form.addRow("КПП:", kpp)
-
-        phone = QLineEdit(str(record.get("salon_phone") or ""))
-        phone_row = QHBoxLayout()
-        phone_row.setContentsMargins(0, 0, 0, 0)
-        phone_row.addWidget(phone)
-        find_phone = QPushButton("🌐 Телефон")
-        find_phone.setToolTip("Найти телефон салона в интернете (откроется браузер)")
-        find_phone.clicked.connect(self._on_find_salon_phone)
-        phone_row.addWidget(find_phone)
-        phone_widget = QWidget()
-        phone_widget.setLayout(phone_row)
-        box_form.addRow("Телефон *:", phone_widget)
-
-        # Идентификатор участника ЭДО салона: операторы у салонов разные
-        # (Контур/Тензор), поэтому значение хранится по ИНН и правится тут.
-        salon_inn = inn.text().strip()
-        edo_id = QLineEdit(
-            load_participant_ids().get(salon_inn)
-            or known_participant_id(salon_inn)
-        )
-        edo_id.setPlaceholderText("2BM-ИНН-КПП-… или 2BE…")
-        box_form.addRow("Ид грузополучателя (ЭДО):", edo_id)
-
-        save_button = QPushButton("💾 Сохранить салон в справочник")
-        save_button.clicked.connect(self._on_save_salon)
-        box_form.addRow("", save_button)
-        # Кнопки нажимаются в своём блоке — запоминаем их в строке, чтобы
-        # обработчик понял, к какому салону относится нажатие.
-
-        self.unloadings_holder.addWidget(box)
-        row = {
-            "point": point, "box": box, "name": name, "inn": inn,
-            "kpp": kpp, "phone": phone, "edo_id": edo_id,
-            "find_inn": find_inn, "find_phone": find_phone,
-            "save": save_button,
-        }
-        self.unloading_rows.append(row)
-        if number == 1:
-            # Совместимость: остальной код говорит про «первый салон».
-            self.consignee_name = name
-            self.consignee_inn = inn
-            self.consignee_kpp = kpp
-            self.consignee_phone = phone
-            self.consignee_edo_id = edo_id
-        return row
+    def _add_unloading_row(self, point: Dict[str, Any],
+                           number: int) -> Dict[str, Any]:
+        """Делегат ``ui.etrn.parties_block.add_unloading_row`` (S1.4)."""
+        return add_unloading_row(self, point, number)
 
     # ─────────────────────────────────────────────────────────
     # Грузополучатель: ИНН из DaData, телефон — вручную
@@ -1549,78 +1062,8 @@ class EtrnDialog(QDialog):
             self.customer_phone.setText(str(record["phone"]))
 
     def _build_vehicle_block(self) -> None:
-        form = self._group("Водитель и транспорт")
-        driver = self.contract.driver or {}
-        self.driver_label = QLabel(str(driver.get("full_name") or "—"))
-        form.addRow("Водитель:", self.driver_label)
-
-        self.vehicle_type = QLineEdit("Седельный тягач")
-        form.addRow("Тип тягача *:", self.vehicle_type)
-
-        self.vehicle_capacity = QLineEdit("")
-        self.vehicle_capacity.setPlaceholderText("тонн, например 18")
-        form.addRow("Грузоподъёмность тягача *:", self.vehicle_capacity)
-
-        self.vehicle_volume = QLineEdit("")
-        self.vehicle_volume.setPlaceholderText("куб. м, например 99")
-        form.addRow("Вместимость тягача *:", self.vehicle_volume)
-
-        self.trailer_type = QLineEdit("Специальный полуприцеп")
-        form.addRow("Тип прицепа:", self.trailer_type)
-
-        self.trailer_capacity = QLineEdit("")
-        form.addRow("Грузоподъёмность прицепа:", self.trailer_capacity)
-
-        self.trailer_volume = QLineEdit("")
-        form.addRow("Вместимость прицепа:", self.trailer_volume)
-
-        # ── Владение тягачом и основание (аренда/лизинг) ──
-        self.owner_type = QComboBox()
-        for code, label in OWNERSHIP_TYPES:
-            self.owner_type.addItem(label, code)
-        self.owner_type.currentIndexChanged.connect(self._on_ownership_changed)
-        form.addRow("Владение тягачом *:", self.owner_type)
-
-        self.lease_doc_name = QLineEdit(DEFAULT_LEASE_DOC)
-        form.addRow("Основание (документ):", self.lease_doc_name)
-        self.lease_number = QLineEdit("")
-        form.addRow("Номер документа:", self.lease_number)
-        self.lease_date = QLineEdit("")
-        self.lease_date.setPlaceholderText("ДД.ММ.ГГГГ")
-        form.addRow("Дата документа:", self.lease_date)
-        self.lease_inn = QLineEdit("")
-        self.lease_inn.setPlaceholderText("ИНН арендодателя / лизингодателя")
-        form.addRow("ИНН владельца:", self.lease_inn)
-
-        # ── Владение прицепом ──
-        self.trailer_owner_type = QComboBox()
-        for code, label in OWNERSHIP_TYPES:
-            self.trailer_owner_type.addItem(label, code)
-        self.trailer_owner_type.currentIndexChanged.connect(
-            self._on_trailer_ownership_changed
-        )
-        form.addRow("Владение прицепом *:", self.trailer_owner_type)
-
-        self.trailer_lease_number = QLineEdit("")
-        form.addRow("Прицеп: номер документа:", self.trailer_lease_number)
-        self.trailer_lease_date = QLineEdit("")
-        form.addRow("Прицеп: дата документа:", self.trailer_lease_date)
-        self.trailer_lease_inn = QLineEdit("")
-        form.addRow("Прицеп: ИНН владельца:", self.trailer_lease_inn)
-
-        self._on_ownership_changed()
-        self._on_trailer_ownership_changed()
-        self._apply_known_tech()
-
-        self.btn_save_truck_models = QPushButton(
-            "💾 Запомнить грузоподъёмность и вместимость для марок ТС"
-        )
-        self.btn_save_truck_models.setToolTip(
-            "Сохранить значения в справочник моделей: следующие машины этих "
-            "марок заполнятся автоматически"
-        )
-        self.btn_save_truck_models.clicked.connect(self._on_save_truck_models)
-        form.addRow("", self.btn_save_truck_models)
+        """Делегат ``ui.etrn.cargo_block.build_vehicle_block`` (S1.4)."""
+        build_vehicle_block(self)
 
     # ─────────────────────────────────────────────────────────
     # Память параметров тягача и прицепа по госномеру
@@ -1847,45 +1290,8 @@ class EtrnDialog(QDialog):
         )
 
     def _build_cargo_block(self) -> None:
-        form = self._group("Груз")
-        self.cargo_table = QTableWidget(len(self.vehicles), len(CARGO_COLUMNS))
-        self.cargo_table.setHorizontalHeaderLabels(list(CARGO_COLUMNS))
-        self.cargo_table.verticalHeader().setVisible(False)
-        self.cargo_table.setMinimumHeight(120)
-        # Колонки тянутся по ширине окна: горизонтальной прокрутки нет.
-        header = self.cargo_table.horizontalHeader()
-        header.setSectionResizeMode(QHeaderView.Stretch)
-        self.cargo_table.verticalHeader().setDefaultSectionSize(26)
-        self.cargo_table.setVerticalScrollBarPolicy(Qt.ScrollBarAsNeeded)
-        self._fill_cargo_table()
-        form.addRow(self.cargo_table)
-
-        # Наблюдатели: по автомобилям Jetour и Votour в файл добавляются
-        # копии для трёх участников ЭДО — оператор должен это видеть.
-        self.watchers_label = QLabel("")
-        self.watchers_label.setWordWrap(True)
-        self.watchers_label.setStyleSheet("color: #6c8ebf;")
-        form.addRow(self.watchers_label)
-        # Таблица уже заполнена до создания метки — выставляем текст сразу.
-        self._update_watchers_label()
-
-        self.btn_save_models = QPushButton(
-            "💾 Запомнить массу и габариты для этих моделей"
-        )
-        self.btn_save_models.setToolTip(
-            "Сохранить значения таблицы в справочник моделей: следующие "
-            "машины этих моделей заполнятся автоматически"
-        )
-        self.btn_save_models.clicked.connect(self._on_save_cargo_models)
-        form.addRow("", self.btn_save_models)
-
-        self.btn_suggest_specs = QPushButton("🤖 Подсказать характеристики")
-        self.btn_suggest_specs.setToolTip(
-            "Заполнить пустые массу и габариты: справочник моделей, затем "
-            "черновик GigaChat — с подтверждением, без автозамены"
-        )
-        self.btn_suggest_specs.clicked.connect(self._on_suggest_specs)
-        form.addRow("", self.btn_suggest_specs)
+        """Делегат ``ui.etrn.cargo_block.build_cargo_block`` (S1.4)."""
+        build_cargo_block(self)
 
     def _fill_cargo_table(self) -> None:
         """
@@ -2153,81 +1559,8 @@ class EtrnDialog(QDialog):
         )
 
     def _build_loading_block(self) -> None:
-        form = self._group("Погрузка")
-        # В списке — только номер и город: длинный адрес в выпадающем списке
-        # обрезается и читается плохо (жалоба 08.12.2026). Полный адрес
-        # показывается отдельной строкой под списком.
-        self.loading_combo = QComboBox()
-        for number, point in enumerate(self.contract.loadings or [], start=1):
-            self.loading_combo.addItem(
-                f"Место погрузки {number} — {_short_city(point)}", number,
-            )
-        if self.loading_combo.count() == 0:
-            self.loading_combo.addItem("—", 0)
-        self.loading_combo.currentIndexChanged.connect(self._on_loading_point_changed)
-        # Выбор нужен только когда мест погрузки несколько; в Т1 блок
-        # `СвПогруз` один, поэтому выбирается место текущей накладной.
-        self.loading_combo.setVisible(len(self.contract.loadings or []) > 1)
-        form.addRow("Место погрузки:", self.loading_combo)
-
-        loading = self._loading_point()
-        record = self._point_record(loading, "loading")
-
-        self.loading_address_label = QLabel(_clean_point_address(loading.get("address")))
-        self.loading_address_label.setWordWrap(True)
-        self.loading_address_label.setTextInteractionFlags(Qt.TextSelectableByMouse)
-        self.loading_address_label.setStyleSheet(
-            "padding: 6px; background: rgba(255,255,255,0.04); border-radius: 4px;"
-        )
-        form.addRow("Адрес погрузки:", self.loading_address_label)
-
-        # Дата подачи: строка точки → плановая дата из «Договора» → дата
-        # договора. Оператор заполняет плановые даты, а не строку точки.
-        header = self.contract.contract or {}
-        default_date = (
-            str(loading.get("date") or "").strip()
-            or str(header.get("loading_plan_date") or "").strip()
-            or str(header.get("date") or "").strip()
-        )
-        self.loading_date = QLineEdit(default_date)
-        form.addRow("Дата погрузки *:", self.loading_date)
-
-        window_start = ""
-        window_text = str(loading.get("time_window") or "").strip()
-        if window_text:
-            window_start = window_text.split("-")[0].strip()
-        self.loading_time = QLineEdit(window_start)
-        self.loading_time.setPlaceholderText("ЧЧ:ММ (по умолчанию — начало окна)")
-        form.addRow("Время прибытия *:", self.loading_time)
-
-        self.loading_depart_time = QLineEdit("")
-        form.addRow("Время убытия:", self.loading_depart_time)
-
-        self.loading_timezone = QLineEdit(str(record.get("timezone") or ""))
-        self.loading_timezone.setPlaceholderText("+03:00")
-        form.addRow("Часовой пояс:", self.loading_timezone)
-
-        self.terminal_combo = QComboBox()
-        self._load_terminals()
-        self.terminal_combo.currentIndexChanged.connect(self._on_terminal_selected)
-        form.addRow("Склад погрузки:", self.terminal_combo)
-
-        self.terminal_name = QLineEdit("")
-        self.terminal_name.setPlaceholderText("если погрузка на терминале")
-        form.addRow("Терминал (наименование):", self.terminal_name)
-
-        self.terminal_inn = QLineEdit("")
-        form.addRow("Терминал (ИНН):", self.terminal_inn)
-
-        self.terminal_kpp = QLineEdit("")
-        form.addRow("Терминал (КПП):", self.terminal_kpp)
-
-        self.terminal_phone = QLineEdit("")
-        form.addRow("Терминал (телефон):", self.terminal_phone)
-
-        self.btn_terminal_save = QPushButton("Сохранить склад в справочник")
-        self.btn_terminal_save.clicked.connect(self._on_save_terminal)
-        form.addRow("", self.btn_terminal_save)
+        """Делегат ``ui.etrn.route_block.build_loading_block`` (S1.4)."""
+        build_loading_block(self)
 
     # ─────────────────────────────────────────────────────────
     # Заполнение и сбор данных
@@ -3354,9 +2687,13 @@ class EtrnDialog(QDialog):
 
 
 __all__ = [
+    "ADD_ORGANIZATION",
     "CARGO_COLUMNS",
+    "CARGO_FIELD_COLUMNS",
     "EtrnDialog",
     "OrganizationProfileDialog",
     "ROLE_VALUES",
+    "_clean_point_address",
+    "_short_city",
     "long_path",
 ]
