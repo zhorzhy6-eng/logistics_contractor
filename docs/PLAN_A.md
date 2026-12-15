@@ -108,14 +108,30 @@ UI/unit/integration не перезапускались: изменены 2 ст
 Стоп: группа без тестов → сначала характеризационный тест (таких не
 оказалось — у всех групп есть тесты).
 
-**S1.2. Сервис генерации титула.**
-Файлы: новый `services/etrn/generation.py`; правится `ui/etrn_dialog.py`
-(`_generate_one`).
-Что: «данные → validate → build_xml → имя файла → запись → копия импортов»
-переносится в сервис, без Qt.
-Проверка: 138 тестов окна + `tests/unit/services/test_etrn_build.py`; XML
-побайтово тот же на фикстурах.
-Стоп: расхождение XML хотя бы на одном образце — откат.
+**S1.2. Сервис генерации титула — ЗАКРЫТ 15.12.2026.**
+Файлы: новый `services/etrn/generation.py` (303 строки); правятся
+`ui/etrn_dialog.py` (`_generate_one`, `_remove_previous_files`),
+`tests/test_tests_layout.py` (unit 126), новый
+`tests/unit/services/test_etrn_generation.py` (15 тестов).
+Что: в сервис вынесены `prepare_title` (запоминание id участников →
+`validate` → `make_id_file` → `build_xml` → `validate_bytes`), `title_path`,
+`write_title` (запись + копия импорта), `remove_previous_titles`, `long_path`
+и типизированные исключения (`TitleValidationError`, `TitleIdentifierError`,
+`TitleBuildError`, `TitleSchemaError`, `TitleExistsError`, `TitleWriteError`).
+Окно оставляет диалоги, `last_path`, память (габариты, параметры ТС, профиль)
+и показывает тот же текст ошибок.
+Метрика: `ui/etrn_dialog.py` 3 512 → **3 471** строк; `_generate_one`
+113 → **102** строки (cx 30 → 23); `_remove_previous_files` 34 → 9 строк;
+методы `EtrnDialog` 107 → 108 (добавлен `_warn_write_error`).
+Проверка: XML **байт в байт** — эталон с фиксированными `moment`/`guid` и
+известными id участников: 4 474 байта, SHA-256 `7008f3c3…d77fc` (до/после
+совпал); сверка «прежняя логика окна vs сервис» на данных фикстуры окна при
+одинаковых `moment`/`guid` — `OLD==NEW: True` (4 621 байт, 15.12.2026).
+Тесты: `test_ui_etrn_dialog.py` — 143 passed; `test_etrn_generation.py` —
+15 passed; связанные (`test_etrn_build`, `tests/unit/etrn`,
+`test_tests_layout`) — 963 passed; полный `tests/unit` — **3 625 passed /
+6 skipped**; ruff — 0. Приватная часть и golden-документы не затронуты.
+Стоп: расхождение XML — откат (не потребовался).
 
 **S1.3. Сервис входящей накладной.**
 Файлы: новый `services/etrn/incoming.py`; правится

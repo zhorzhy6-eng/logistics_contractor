@@ -217,7 +217,9 @@ REQUIRED_GROUPS = {
 #: она отстала (было 109/42/92, фактически 124/44/97, из-за чего этот файл
 #: краснел четырьмя проверками ещё до шага 0.3). Добавлен страж границ
 #: слоёв `tests/unit/core/test_layer_contract.py` — unit 124 → 125.
-EXPECTED_FILES = {"unit": 125, "integration": 44, "ui": 97}
+#: 15.12.2026, PLAN-A S1.2: добавлен `tests/unit/services/test_etrn_generation.py`
+#: (сервис генерации титула) — unit 125 → 126.
+EXPECTED_FILES = {"unit": 126, "integration": 44, "ui": 97}
 
 #: Файлы, которым положено остаться в корне tests/.
 ROOT_KEEP = {"conftest.py", "test_tests_layout.py"}

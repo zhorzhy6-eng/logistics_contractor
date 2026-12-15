@@ -3126,10 +3126,13 @@ def test_generate_refuses_to_overwrite_when_operator_declines(
         dialog, quiet, monkeypatch):
     """Повторная генерация в тот же путь: отказ оператора — файл не тронут."""
     from ui import etrn_dialog as module
+    from services.etrn import generation as generation_module
 
     # GUID в имени файла случайный, поэтому для проверки ветки «файл уже
     # есть» имя фиксируем: иначе второй вызов создаёт другой файл.
-    monkeypatch.setattr(module, "file_name_for", lambda id_file: "same_name.xml")
+    monkeypatch.setattr(
+        generation_module, "file_name_for", lambda id_file: "same_name.xml",
+    )
     dialog.vehicle_capacity.setText("18")
     dialog.vehicle_volume.setText("99")
     dialog.trailer_capacity.setText("18")

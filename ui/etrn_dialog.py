@@ -46,8 +46,6 @@ from PyQt5.QtCore import Qt, QTimer
 from PyQt5.QtGui import QBrush, QColor
 
 from core import data_paths
-from services.table_import.source_files import copy_imports_for_document
-from core.contracts.paths import contract_output_path
 from db.crud.terminals import get_terminals, save_terminal
 from db.crud.vehicle_sizes import get_vehicle_sizes, save_vehicle_sizes
 from db.crud.vehicle_tech import (
@@ -63,7 +61,7 @@ from services.etrn.model_specs import (
 )
 from core.data.contract_data import ContractData
 from core.etrn.participants import known_participant_id, participant_problems
-from services.etrn.profile import load_participant_ids, save_participant_id
+from services.etrn.profile import load_participant_ids
 from ui.customer_selection import preferred_customer_index, unique_customers
 from core.etrn.format import (
     DEFAULT_LEASE_DOC,
@@ -79,15 +77,21 @@ from core.etrn.naming import (
 from core.etrn.parser import IncomingTitleError, parse_title
 from db.crud.etrn_incoming import find_incoming, save_incoming
 from ui.etrn_incoming_dialog import IncomingTitleDialog
-from core.etrn import (
-    EtrnDataError,
-    build_xml,
-    file_name_for,
-    make_id_file,
-    validate,
-    validate_bytes,
-)
+from core.etrn import validate
 from services.etrn import build_title_data
+from services.etrn.generation import (
+    TitleBuildError,
+    TitleExistsError,
+    TitleIdentifierError,
+    TitleSchemaError,
+    TitleValidationError,
+    TitleWriteError,
+    long_path,
+    prepare_title,
+    remove_previous_titles,
+    title_path,
+    write_title,
+)
 from services.etrn.profile import (
     all_profiles,
     load_profile,
@@ -179,24 +183,6 @@ def _short_city(point: Dict[str, Any]) -> str:
         return match.group(1).strip()[:30]
     parts = [part.strip() for part in address.split(",") if part.strip()]
     return parts[-1][:30] if parts else address[:30]
-
-
-def long_path(path: str) -> str:
-    """
-    Путь для Windows длиннее 260 символов.
-
-    Имя файла ЭТрН — это ``@ИдФайл``: около 160 символов (три
-    идентификатора участников, дата и GUID). Вместе с папкой данных и
-    папкой рейса путь легко переваливает за предел Windows, и обычный
-    ``open`` падает с FileNotFoundError. Префикс ``\\\\?\\`` снимает
-    ограничение; на других системах путь возвращается как есть.
-    """
-    if os.name != "nt":
-        return path
-    absolute = os.path.abspath(path)
-    if absolute.startswith("\\\\?\\"):
-        return absolute
-    return "\\\\?\\" + absolute
 
 
 class OrganizationProfileDialog(QDialog):
@@ -3092,88 +3078,77 @@ class EtrnDialog(QDialog):
         """
         Собирает и записывает один XML.
 
+        Подготовка (проверки, ``ИдФайл``, XML, XSD), путь и запись — в
+        ``services.etrn.generation``; окно отвечает за диалоги, память
+        (габариты, параметры ТС, профиль) и ``last_path``.
+
         :param show_ready: показывать ли окно «Файл готов»
         :param extra: реквизиты конкретного салона (при генерации по всем)
         :return: путь файла или None, если данные неполные / запись не удалась
         """
         data = self.collect_data(extra)
-        # Введённые идентификаторы участников ЭДО запоминаем по ИНН,
-        # чтобы не вводить заново в следующем рейсе.
-        for party in (data.get("carrier"), data.get("consignee")):
-            party = party or {}
-            if str(party.get("inn") or "").strip() and str(party.get("id") or "").strip():
-                save_participant_id(party["inn"], party["id"])
-        problems = validate(data)
-        if problems:
+        try:
+            prepared = prepare_title(data)
+        except TitleValidationError as exc:
             QMessageBox.warning(
                 self, "Данные неполные",
-                "Файл не сформирован:\n\n" + "\n".join(problems)
-                + "\n\n" + self._problems_hint(problems),
+                "Файл не сформирован:\n\n" + "\n".join(exc.problems)
+                + "\n\n" + self._problems_hint(list(exc.problems)),
             )
             return None
-
-        # ИдФайл собираем здесь же: имя файла на диске обязано с ним
-        # совпадать (правило Schematron внутри схемы).
-        try:
-            id_file = make_id_file(
-                sender_id=(data.get("sender") or {}).get("id", ""),
-                carrier_id=(data.get("carrier") or {}).get("id", ""),
-                consignee_id=(data.get("consignee") or {}).get("id", ""),
-            )
-        except EtrnDataError as exc:
+        except TitleIdentifierError as exc:
             QMessageBox.warning(
                 self, "Идентификаторы участников ЭДО",
-                "Файл не сформирован: " + str(exc),
+                "Файл не сформирован: " + exc.message,
             )
             return None
-        try:
-            payload = build_xml(data, id_file=id_file)
-        except EtrnDataError as exc:
-            QMessageBox.warning(self, "Данные неполные", str(exc))
+        except TitleBuildError as exc:
+            QMessageBox.warning(self, "Данные неполные", exc.message)
             return None
-
-        errors = validate_bytes(payload)
-        if errors:
+        except TitleSchemaError as exc:
             QMessageBox.warning(
                 self, "Ошибка формата",
-                "Файл не прошёл проверку по схеме:\n\n" + "\n".join(errors[:10]),
+                "Файл не прошёл проверку по схеме:\n\n"
+                + "\n".join(exc.problems[:10]),
             )
             return None
 
-        if self.folder:
-            # Окно открыли сразу после договора — файл должен лежать рядом
-            # с ним, в той же папке рейса.
-            path = os.path.join(self.folder, file_name_for(id_file))
+        path = title_path(
+            prepared,
+            output_dir=self.output_dir,
+            contract=self.contract,
+            folder=self.folder,
+        )
+        if show_ready:
+            try:
+                write_title(prepared, path, overwrite=False)
+            except TitleExistsError:
+                reply = QMessageBox.question(
+                    self, "Файл уже есть",
+                    "Файл с таким именем уже существует:\n"
+                    f"{os.path.basename(path)}\n\n"
+                    "Заменить его?",
+                    QMessageBox.Yes | QMessageBox.No, QMessageBox.No,
+                )
+                if reply != QMessageBox.Yes:
+                    return None
+                try:
+                    write_title(prepared, path, overwrite=True)
+                except TitleWriteError as exc:
+                    self._warn_write_error(exc)
+                    return None
+            except TitleWriteError as exc:
+                self._warn_write_error(exc)
+                return None
         else:
-            path = contract_output_path(
-                self.output_dir, file_name_for(id_file), self.contract
-            )
-
-        write_path = long_path(path)
-        if os.path.exists(write_path) and show_ready:
-            reply = QMessageBox.question(
-                self, "Файл уже есть",
-                f"Файл с таким именем уже существует:\n{os.path.basename(path)}\n\n"
-                "Заменить его?",
-                QMessageBox.Yes | QMessageBox.No, QMessageBox.No,
-            )
-            if reply != QMessageBox.Yes:
+            # «По всем»: проверка «файл уже есть» не нужна, имя с новым GUID.
+            try:
+                write_title(prepared, path, overwrite=True)
+            except TitleWriteError as exc:
+                self._warn_write_error(exc)
                 return None
 
-        try:
-            with open(write_path, "wb") as handle:
-                handle.write(payload)
-        except OSError as exc:
-            QMessageBox.warning(
-                self, "Не удалось сохранить",
-                f"Файл не записан: {type(exc).__name__}.\n"
-                "Проверьте, не открыт ли он в другой программе.",
-            )
-            return None
-
         self.last_path = path
-        # Файл импорта — рядом с XML: он источник данных накладной (ETRN-61).
-        copy_imports_for_document(path)
         # Один рейс — один файл: прежние XML-накладные этого рейса убираем
         # ПОСЛЕ записи всех нужных файлов (см. `_on_generate_all`).
         if show_ready:
@@ -3196,10 +3171,18 @@ class EtrnDialog(QDialog):
                     self.saved_profiles[inn] = dict(self.profile)
             except Exception as exc:  # noqa: BLE001
                 logger.warning("Профиль не сохранён: %s", type(exc).__name__)
-        logger.info("Сформирован XML ЭТрН (%s байт)", len(payload))
+        logger.info("Сформирован XML ЭТрН (%s байт)", len(prepared.payload))
         if show_ready:
             self._show_file_ready(path)
         return path
+
+    def _warn_write_error(self, exc: TitleWriteError) -> None:
+        """Диалог «Файл не записан» — как раньше, по типу ошибки ОС."""
+        QMessageBox.warning(
+            self, "Не удалось сохранить",
+            f"Файл не записан: {exc.error_type}.\n"
+            "Проверьте, не открыт ли он в другой программе.",
+        )
 
     def _check_cargo_distribution(self) -> bool:
         """
@@ -3400,35 +3383,10 @@ class EtrnDialog(QDialog):
         """
         Удаляет прежние XML-накладные этого рейса, кроме новых файлов.
 
-        Имя файла — ``ON_TRNACLGROT_…_<GUID>.xml``, GUID генерируется заново,
-        поэтому после нескольких формирований в папке оказывались три-четыре
-        файла и было непонятно, какой грузить в Контур. Теперь остаются один
-        актуальный (или все файлы «по всем выгрузкам»).
+        Правило и уборка — в ``services.etrn.generation.remove_previous_titles``;
+        метод оставлен точкой входа для окна и тестов.
         """
-        folder = os.path.dirname(keep_path)
-        if not folder or not os.path.isdir(folder):
-            return
-        keep_paths = {
-            os.path.abspath(path) for path in (keep or [])
-        } or {os.path.abspath(keep_path)}
-        try:
-            names = os.listdir(folder)
-        except OSError as exc:
-            logger.warning("Папка рейса не прочитана: %s", type(exc).__name__)
-            return
-        for name in names:
-            if not name.upper().startswith("ON_TRNACLGROT"):
-                continue
-            if not name.lower().endswith(".xml"):
-                continue
-            candidate = os.path.abspath(os.path.join(folder, name))
-            if candidate in keep_paths:
-                continue
-            try:
-                os.remove(long_path(candidate))
-                logger.info("Прежний XML ЭТрН этого рейса удалён")
-            except OSError as exc:
-                logger.warning("Старый XML не удалён: %s", type(exc).__name__)
+        remove_previous_titles(keep_path, keep=keep)
 
     def _show_file_ready(self, path: str) -> None:
         """
@@ -3509,4 +3467,5 @@ __all__ = [
     "EtrnDialog",
     "OrganizationProfileDialog",
     "ROLE_VALUES",
+    "long_path",
 ]
