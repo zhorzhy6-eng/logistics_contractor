@@ -767,8 +767,6 @@ class EtrnDialog(QDialog):
             self.customer_name.setText(str(customer["name"]))
             if customer.get("inn") and not self.customer_inn.text().strip():
                 self.customer_inn.setText(str(customer["inn"]))
-            if customer.get("kpp") and not self.customer_kpp.text().strip():
-                self.customer_kpp.setText(str(customer["kpp"]))
             if customer.get("phone") and not self.customer_phone.text().strip():
                 self.customer_phone.setText(str(customer["phone"]))
 

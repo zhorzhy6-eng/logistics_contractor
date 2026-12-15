@@ -2964,3 +2964,191 @@ def test_customer_manual_entry_is_sent_as_text(monkeypatch, qt_app, tmp_path):
         assert extra["customer_record"] is None
     finally:
         window.deleteLater()
+
+
+# ─────────────────────────────────────────────────────────────
+# Характеризация перед PLAN-A (15.12.2026, S1.1)
+#
+# Эти тесты фиксируют поведение участков, которые до шага S1.1 почти не
+# покрывались (по замеру UI-прогона 0.1: `_on_edit_profile` — 6 %,
+# `_on_open_model_specs` — 14 %, `_refresh_cargo_from_specs` — 10 %,
+# `_point_geo` — 33 %) и которые первыми затрагивает разбиение окна
+# (S1.2–S1.5). Поведение не меняется — только закрепляется тестом.
+# ─────────────────────────────────────────────────────────────
+
+def test_edit_profile_saves_and_applies_new_organization(dialog, monkeypatch):
+    """Диалог реквизитов вернул профиль → он сохранён, выбран и применён."""
+    from ui import etrn_dialog as module
+
+    new_profile = {
+        "full_name": 'ООО "Новая логистика"',
+        "inn": "7705555558",
+        "kpp": "770501001",
+        "phone": "+79001234567",
+        "director_name": "Новиков Николай Николаевич",
+        "director_position": "Генеральный директор",
+        "organization_inn": "7705555558",
+    }
+    saved = []
+
+    class FakeProfileDialog:
+        def __init__(self, profile, organizations, parent=None):
+            self.profile = profile
+            self.organizations = organizations
+            self.parent = parent
+
+        def exec_(self):
+            return 1
+
+        def get_profile(self):
+            return dict(new_profile)
+
+    monkeypatch.setattr(module, "OrganizationProfileDialog", FakeProfileDialog)
+    monkeypatch.setattr(
+        module, "save_profile",
+        lambda data: saved.append(dict(data)) or True,
+    )
+
+    dialog._on_edit_profile()
+
+    assert saved and saved[0]["inn"] == "7705555558"
+    assert dialog.profile["inn"] == "7705555558"
+    assert dialog.org_combo.currentData() == "7705555558"
+    assert dialog.signer_fio.text() == "Новиков Николай Николаевич"
+    assert dialog.signer_position.text() == "Генеральный директор"
+    assert dialog.org_phone.text() == "+79001234567"
+
+
+def test_open_model_specs_refreshes_empty_cargo_fields(monkeypatch, qt_app,
+                                                       tmp_path):
+    """После закрытия справочника моделей пустые габариты подставляются."""
+    from ui import etrn_dialog as module
+    import ui.model_specs_dialog as specs_module
+
+    # Окно создаётся с пустым справочником: таблица груза без габаритов.
+    window = _dialog_with_specs(monkeypatch, qt_app, tmp_path, {})
+    opened = []
+
+    class FakeSpecsDialog:
+        def __init__(self, parent=None):
+            opened.append(True)
+
+        def exec_(self):
+            return 0
+
+    monkeypatch.setattr(specs_module, "ModelSpecsDialog", FakeSpecsDialog)
+    monkeypatch.setattr(module, "get_spec", lambda kind, model: dict(GS8_SPEC))
+    try:
+        window._on_open_model_specs()
+
+        assert opened == [True]
+        assert window.cargo_table.item(0, 3).text() == "4.73"
+        assert window.cargo_table.item(0, 4).text() == "1.91"
+        assert window.cargo_table.item(0, 5).text() == "1.77"
+        assert window.cargo_table.item(0, 6).text() == "16.0"
+    finally:
+        window.deleteLater()
+
+
+def test_apply_incoming_fills_order_customer_and_trailer(
+        monkeypatch, qt_app, tmp_path, quiet):
+    """
+    Импорт заполняет заявку, заказчика (если пусто) и прицеп с арендой.
+
+    КПП заказчика в окне нет (он берётся из записи справочника или
+    договора), поэтому импорт с КПП в накладной не должен падать — раньше
+    здесь был AttributeError на несуществующем поле `customer_kpp`
+    (найдено характеризацией S1.1, исправлено).
+    """
+    window = _make_window(monkeypatch, qt_app, tmp_path)
+    try:
+        title = _incoming_title()
+        title["trailer"] = {
+            "plate": "ЕВ777799", "type": "Полуприцеп", "capacity": "21",
+            "volume": "125", "owner_type": "3",
+            "lease": {"number": "Т-9", "date": "02.02.2026",
+                      "inn": "7705555558"},
+        }
+        title["loading"] = {
+            "address": "Московская обл, склад 5",
+            "datetime": "02.11.2026T09:00:00+03:00",
+            "arrive": "02.11.2026T10:00:00+03:00",
+        }
+        # Поля заявки и заказчика из договора очищаем: импорт заполняет их,
+        # только когда в форме пусто.
+        window.order_number.setText("")
+        window.order_date.setText("")
+        window.customer_name.setText("")
+        window.customer_inn.setText("")
+        window.customer_phone.setText("")
+        window.loading_timezone.setText("")
+        window.trailer_lease_number.setText("")
+
+        window._apply_incoming(title)
+
+        assert window.order_number.text() == "З-55"
+        assert window.order_date.text() == "01.11.2026"
+        assert window.customer_name.text() == "ООО Заказчик"
+        assert window.customer_inn.text() == "7717156893"
+        assert window.customer_phone.text() == "+79007654321"
+        assert window.trailer_owner_type.currentData() == "3"
+        assert window.trailer_lease_number.text() == "Т-9"
+        assert window.trailer_lease_date.text() == "02.02.2026"
+        assert window.trailer_lease_inn.text() == "7705555558"
+        assert window.loading_timezone.text() == "+03:00"
+    finally:
+        window.deleteLater()
+
+
+def test_point_geo_uses_dadata_when_directory_has_no_street(dialog, monkeypatch):
+    """Город и улица для поиска салона: справочник → DaData → пусто."""
+    from infrastructure.api import dadata as dadata_module
+
+    monkeypatch.setattr("db.crud.addresses.get_addresses", lambda *a, **k: [])
+    point = {"point": {"address": "Ижевск, Молодежная"}}
+
+    class FakeDadata:
+        def suggest_addresses(self, address, count=1):
+            return [{"city": "Ижевск", "street": "ул Молодежная"}]
+
+    monkeypatch.setattr(dadata_module, "DadataClient", FakeDadata)
+    assert dialog._point_geo(point) == ("Ижевск", "ул Молодежная")
+
+    class BrokenDadata:
+        def __init__(self):
+            raise RuntimeError("DaData недоступен")
+
+    monkeypatch.setattr(dadata_module, "DadataClient", BrokenDadata)
+    assert dialog._point_geo(point) == ("", "")
+
+
+def test_generate_refuses_to_overwrite_when_operator_declines(
+        dialog, quiet, monkeypatch):
+    """Повторная генерация в тот же путь: отказ оператора — файл не тронут."""
+    from ui import etrn_dialog as module
+
+    # GUID в имени файла случайный, поэтому для проверки ветки «файл уже
+    # есть» имя фиксируем: иначе второй вызов создаёт другой файл.
+    monkeypatch.setattr(module, "file_name_for", lambda id_file: "same_name.xml")
+    dialog.vehicle_capacity.setText("18")
+    dialog.vehicle_volume.setText("99")
+    dialog.trailer_capacity.setText("18")
+    dialog.trailer_volume.setText("99")
+
+    # show_ready=True обязателен: проверка «файл уже есть» работает только
+    # в обычном режиме генерации (при show_ready=False она пропускается).
+    first = dialog._generate_one()
+    assert first and os.path.isfile(module.long_path(first))
+    with open(module.long_path(first), "rb") as handle:
+        before = handle.read()
+
+    monkeypatch.setattr(
+        module.QMessageBox, "question",
+        staticmethod(lambda *a, **k: module.QMessageBox.No),
+    )
+    second = dialog._generate_one()
+
+    assert second is None
+    assert dialog.last_path == first
+    with open(module.long_path(first), "rb") as handle:
+        assert handle.read() == before
