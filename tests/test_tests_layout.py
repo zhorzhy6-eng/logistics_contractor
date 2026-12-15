@@ -221,7 +221,12 @@ REQUIRED_GROUPS = {
 #: (сервис генерации титула) — unit 125 → 126.
 #: 15.12.2026, PLAN-A S1.3: добавлен `tests/unit/services/test_etrn_incoming.py`
 #: (сервис входящей накладной) — unit 126 → 127.
-EXPECTED_FILES = {"unit": 127, "integration": 44, "ui": 97}
+#: 16.12.2026, PLAN-A S1.5: добавлен
+#: `tests/ui/test_ui_etrn_dialog_characterization.py` (характеризация окна
+#: ЭТрН перед переносом в presenter) — ui 97 → 98; добавлен
+#: `tests/unit/ui/test_etrn_presenter.py` (чистая логика презентера) —
+#: unit 127 → 128.
+EXPECTED_FILES = {"unit": 128, "integration": 44, "ui": 98}
 
 #: Файлы, которым положено остаться в корне tests/.
 ROOT_KEEP = {"conftest.py", "test_tests_layout.py"}

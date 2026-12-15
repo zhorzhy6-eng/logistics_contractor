@@ -33,7 +33,6 @@ from __future__ import annotations
 
 import logging
 import os
-import re
 from functools import partial
 from typing import Any, Callable, Dict, List, Optional
 
@@ -48,35 +47,16 @@ from PyQt5.QtGui import QBrush, QColor
 from core import data_paths
 from db.crud.terminals import get_terminals, save_terminal
 from db.crud.vehicle_sizes import get_vehicle_sizes, save_vehicle_sizes
-from db.crud.vehicle_tech import (
-    KIND_TRAILER,
-    KIND_TRUCK,
-    get_vehicle_tech,
-    save_vehicle_tech,
-)
-from services.etrn.model_specs import (
-    KIND_CARGO,
-    get_spec,
-    save_spec,
-)
+from db.crud.vehicle_tech import get_vehicle_tech, save_vehicle_tech
+from services.etrn.model_specs import KIND_CARGO, get_spec, save_spec
 from core.data.contract_data import ContractData
-from core.etrn.participants import participant_problems
-from ui.customer_selection import preferred_customer_index, unique_customers
-from core.etrn.format import (
-    DEFAULT_LEASE_DOC,
-    WATCHER_PARTIES,
-    watchers_for_cargo,
-)
+from ui.etrn import presenter
 from ui.etrn.incoming_dialog import IncomingTitleDialog
 from ui.etrn.profile_dialog import OrganizationProfileDialog
 from ui.etrn.constants import (
     ADD_ORGANIZATION,
     CARGO_COLUMNS,
     CARGO_FIELD_COLUMNS,
-    DEFAULT_TRAILER_CAPACITY,
-    DEFAULT_TRAILER_VOLUME,
-    DEFAULT_TRUCK_CAPACITY,
-    DEFAULT_TRUCK_VOLUME,
     OWNERSHIP_WITH_DOC,
     ROLE_VALUES,
     _SPEC_FIELDS,
@@ -85,8 +65,6 @@ from ui.etrn.cargo_block import build_cargo_block, build_vehicle_block
 from ui.etrn.formatting import _clean_point_address, _short_city
 from ui.etrn.parties_block import add_unloading_row, build_parties_block
 from ui.etrn.route_block import build_loading_block
-from core.etrn import validate
-from services.etrn import build_title_data
 from services.etrn.generation import (
     TitleBuildError,
     TitleExistsError,
@@ -102,7 +80,6 @@ from services.etrn.generation import (
 )
 from services.etrn.incoming import (
     IncomingFileError,
-    incoming_form,
     incoming_vehicles,
     load_incoming_file,
     remember_incoming,
@@ -117,6 +94,42 @@ from services.etrn.profile import (
 from ui import theme
 
 logger = logging.getLogger("ui.etrn_dialog")
+
+
+def _services() -> presenter.Services:
+    """Собрать сервисы для презентера в момент вызова.
+
+    Имена, которые тесты подменяют на уровне ui.etrn_dialog (load_profile,
+    save_profile, get_spec, get_terminals, ...), читаются из глобальных имён
+    модуля; функции db — через модули, чтобы работали и подмены db.crud.*.
+    """
+    from db import database
+    from db.crud import addresses as addresses_crud
+    from db.crud import default_parties as default_parties_crud
+    from db.crud import organizations as organizations_crud
+
+    return presenter.Services(
+        all_profiles=all_profiles,
+        load_profile=load_profile,
+        save_profile=save_profile,
+        organizations=organizations,
+        get_terminals=get_terminals,
+        save_terminal=save_terminal,
+        get_vehicle_sizes=get_vehicle_sizes,
+        save_vehicle_sizes=save_vehicle_sizes,
+        get_vehicle_tech=get_vehicle_tech,
+        save_vehicle_tech=save_vehicle_tech,
+        get_spec=get_spec,
+        save_spec=save_spec,
+        get_address=addresses_crud.get_address,
+        get_addresses=addresses_crud.get_addresses,
+        set_address_salon=addresses_crud.set_address_salon,
+        get_all_organizations=organizations_crud.get_all_organizations,
+        default_customer_inn=default_parties_crud.default_customer_inn,
+        load_organization=database.load_organization,
+        update_organization=database.update_organization,
+    )
+
 
 class EtrnDialog(QDialog):
     """
@@ -201,20 +214,8 @@ class EtrnDialog(QDialog):
 
     @staticmethod
     def _ensure_builtin_specs() -> None:
-        """
-        Приводит справочник моделей к проверенным данным.
-
-        Вызывается при каждом открытии окна, а не только на пустой базе:
-        черновики GigaChat (`source="llm"`) должны уступить встроенному
-        справочнику, иначе «кривые» цифры остаются в типовых моделях
-        (баг 07.12.2026: GS4 шёл с 1430 кг вместо 1745).
-        """
-        from services.etrn.model_specs import load_builtin_specs
-
-        try:
-            load_builtin_specs()
-        except Exception as exc:  # noqa: BLE001 — окно не должно падать
-            logger.warning("Встроенный справочник моделей: %s", type(exc).__name__)
+        """Делегат ``ui.etrn.presenter.ensure_builtin_specs`` (S1.5)."""
+        presenter.ensure_builtin_specs()
 
     # ─────────────────────────────────────────────────────────
     # Построение окна
@@ -368,83 +369,8 @@ class EtrnDialog(QDialog):
         return incoming_vehicles(title)
 
     def _apply_incoming(self, title: Dict[str, Any]) -> None:
-        """
-        Переносит данные накладной контрагента в форму.
-
-        Заменяются номер, дата, транспорт и груз; заказчик и заявка
-        заполняются, только если в форме пусто, — чужой документ не должен
-        затирать уже введённые реквизиты наших сторон. Маппинг «титул →
-        значения» — в ``services.etrn.incoming.incoming_form``.
-        """
-        form = incoming_form(title or {})
-        if form.number:
-            self.number_edit.setText(form.number)
-        if form.date:
-            self.date_edit.setText(form.date)
-        if form.order_number and not self.order_number.text().strip():
-            self.order_number.setText(form.order_number)
-        if form.order_date and not self.order_date.text().strip():
-            self.order_date.setText(form.order_date)
-
-        if form.customer_name and not self.customer_name.text().strip():
-            self.customer_name.setText(form.customer_name)
-            if form.customer_inn and not self.customer_inn.text().strip():
-                self.customer_inn.setText(form.customer_inn)
-            if form.customer_phone and not self.customer_phone.text().strip():
-                self.customer_phone.setText(form.customer_phone)
-
-        if form.vehicle_type:
-            self.vehicle_type.setText(form.vehicle_type)
-        if form.vehicle_capacity:
-            self.vehicle_capacity.setText(form.vehicle_capacity)
-        if form.vehicle_volume:
-            self.vehicle_volume.setText(form.vehicle_volume)
-        if form.vehicle_owner_type:
-            index = self.owner_type.findData(form.vehicle_owner_type)
-            if index >= 0:
-                self.owner_type.setCurrentIndex(index)
-        if form.lease_number:
-            self.lease_number.setText(form.lease_number)
-        if form.lease_date:
-            self.lease_date.setText(form.lease_date)
-        if form.lease_inn:
-            self.lease_inn.setText(form.lease_inn)
-
-        if form.trailer_type:
-            self.trailer_type.setText(form.trailer_type)
-        if form.trailer_capacity:
-            self.trailer_capacity.setText(form.trailer_capacity)
-        if form.trailer_volume:
-            self.trailer_volume.setText(form.trailer_volume)
-        if form.trailer_owner_type:
-            index = self.trailer_owner_type.findData(form.trailer_owner_type)
-            if index >= 0:
-                self.trailer_owner_type.setCurrentIndex(index)
-        if form.trailer_lease_number:
-            self.trailer_lease_number.setText(form.trailer_lease_number)
-        if form.trailer_lease_date:
-            self.trailer_lease_date.setText(form.trailer_lease_date)
-        if form.trailer_lease_inn:
-            self.trailer_lease_inn.setText(form.trailer_lease_inn)
-
-        if form.vehicles:
-            self.vehicles = [dict(vehicle) for vehicle in form.vehicles]
-            self.cargo_table.setRowCount(len(self.vehicles))
-            self._fill_cargo_table()
-
-        if form.loading_address:
-            self.loading_address_label.setText(
-                _clean_point_address(form.loading_address)
-            )
-        if form.loading_date:
-            self.loading_date.setText(form.loading_date)
-        if form.loading_time:
-            self.loading_time.setText(form.loading_time)
-        if form.loading_depart_time:
-            self.loading_depart_time.setText(form.loading_depart_time)
-        if form.loading_timezone and not self.loading_timezone.text().strip():
-            self.loading_timezone.setText(form.loading_timezone)
-
+        """Переносит данные накладной контрагента в форму (S1.5: презентер)."""
+        presenter.apply_incoming(self, title)
         QMessageBox.information(
             self, "Входящая ЭТрН",
             "Данные перенесены в форму. Проверьте номер, транспорт и груз "
@@ -505,33 +431,16 @@ class EtrnDialog(QDialog):
         self._update_organization_hint()
 
     def _update_organization_hint(self) -> None:
-        """Подсказка, пока не добавлено ни одной своей организации."""
-        if self.saved_profiles:
-            return
-        self.org_label.setText(
-            "Организации ещё не добавлены. Нажмите «Реквизиты и добавление "
-            "организации…» и найдите организацию в справочнике по ИНН или "
-            "названию — она запомнится и появится в списке."
-        )
+        """Делегат ``ui.etrn.presenter.update_organization_hint`` (S1.5)."""
+        presenter.update_organization_hint(self)
 
     def _apply_selected_customer(self) -> None:
         """Переносит выбранного заказчика в поля (после их создания)."""
-        self._apply_customer_record(self.customer_combo.currentIndex())
+        presenter.apply_customer_record(self, self.customer_combo.currentIndex())
 
     def _fill_organization_combo(self) -> None:
-        """Заполняет список нашими организациями (сохранённые профили)."""
-        self.org_combo.blockSignals(True)
-        self.org_combo.clear()
-        self.org_combo.addItem("— выберите организацию —", "")
-        for inn, profile in sorted(
-            self.saved_profiles.items(),
-            key=lambda item: str(item[1].get("full_name", "")).lower(),
-        ):
-            name = str(profile.get("full_name")
-                       or profile.get("short_name") or inn).strip()
-            self.org_combo.addItem(f"{name} (ИНН {inn})", inn)
-        self.org_combo.addItem("➕ Добавить организацию…", ADD_ORGANIZATION)
-        self.org_combo.blockSignals(False)
+        """Заполняет список нашими организациями (делегат презентера, S1.5)."""
+        presenter.fill_organization_combo(self)
 
     def _build_parties_block(self) -> None:
         """Делегат ``ui.etrn.parties_block.build_parties_block`` (S1.4)."""
@@ -546,9 +455,6 @@ class EtrnDialog(QDialog):
     # Грузополучатель: ИНН из DaData, телефон — вручную
     # ─────────────────────────────────────────────────────────
 
-    def _unloading_record(self) -> Dict[str, Any]:
-        """Запись справочника выбранной точки выгрузки (салон и город)."""
-        return self._point_record(self._unloading_point(), "unloading")
 
     # ─────────────────────────────────────────────────────────
     # Точки маршрута: выбор места погрузки и выгрузки
@@ -557,99 +463,22 @@ class EtrnDialog(QDialog):
     @staticmethod
     def _fill_points_combo(combo: QComboBox, points: List[Dict[str, Any]],
                            prefix: str) -> None:
-        """Заполняет список точек: «Выгрузка 1 — адрес», data = номер с 1."""
-        combo.clear()
-        for number, point in enumerate(points or [], 1):
-            address = str((point or {}).get("address") or "").strip()
-            short = address if len(address) <= 60 else address[:57] + "…"
-            label = f"{prefix} {number} — {short}" if short else f"{prefix} {number}"
-            combo.addItem(label, number)
-        if combo.count() == 0:
-            combo.addItem("—", 0)
+        """Делегат ``ui.etrn.presenter.fill_points_combo`` (S1.5)."""
+        presenter.fill_points_combo(combo, points, prefix)
 
-    def _point_by_combo(self, combo: QComboBox,
-                        points: List[Dict[str, Any]]) -> Dict[str, Any]:
-        """Точка заявки, выбранная в списке (по умолчанию — первая)."""
-        if not points:
-            return {}
-        data = combo.currentData()
-        try:
-            number = int(data)
-        except (TypeError, ValueError):
-            number = 1
-        if 1 <= number <= len(points):
-            return points[number - 1]
-        return points[0]
 
     def _all_unloadings(self) -> List[Dict[str, Any]]:
-        """
-        Все места выгрузки: точки заявки + добавленные вручную + те, что
-        указаны у машин во вкладке «Перевозимые авто».
+        """Все места выгрузки (делегат ``presenter.all_unloadings``)."""
+        return presenter.all_unloadings(self, _services())
 
-        У машины может стоять «Выгрузка 2», даже когда в таблице точек
-        договора одна выгрузка (или она не сохранилась). Такие выгрузки
-        добавляются сюда, чтобы окно не собирало одну накладную вместо двух
-        (жалоба 07.12.2026: ТЕРРА АВТО и Алькор).
-        """
-        points = [dict(point) for point in (self.contract.unloadings or [])]
-        points.extend(self.manual_unloadings)
-        seen_ids = {
-            str(point.get("address_id")) for point in points
-            if point.get("address_id") not in (None, "", 0)
-        }
-        for vehicle in self.vehicles or []:
-            if not isinstance(vehicle, dict):
-                continue
-            index = vehicle.get("unloading_index") or 0
-            record_id = vehicle.get("unloading_address_id")
-            try:
-                index = int(index)
-            except (TypeError, ValueError):
-                index = 0
-            # Выгрузка уже есть в списке (по номеру или по ссылке).
-            if 1 <= index <= len(points):
-                continue
-            if record_id not in (None, "", 0):
-                key = str(record_id)
-                if key in seen_ids:
-                    continue
-                seen_ids.add(key)
-                record = self._record_by_id(record_id)
-                address = str(record.get("address") or "").strip()
-                points.append({
-                    "address": address,
-                    "address_id": record_id,
-                    "name": str(record.get("salon_name") or "").strip(),
-                    "salon_name": str(record.get("salon_name") or "").strip(),
-                    "salon_inn": str(record.get("salon_inn") or "").strip(),
-                    "salon_kpp": str(record.get("salon_kpp") or "").strip(),
-                    "salon_phone": str(record.get("salon_phone") or "").strip(),
-                })
-        return points
-
-    @staticmethod
-    def _record_by_id(record_id: Any) -> Dict[str, Any]:
-        """Запись справочника адресов по id (или пустая)."""
-        try:
-            from db.crud.addresses import get_address
-
-            return get_address(int(record_id)) or {}
-        except Exception as exc:  # noqa: BLE001 — справочник может быть занят
-            logger.warning("Адрес по id: %s", type(exc).__name__)
-            return {}
 
     def _loading_point(self) -> Dict[str, Any]:
-        return self._point_by_combo(
-            getattr(self, "loading_combo", QComboBox()), self.contract.loadings,
-        )
+        """Точка погрузки, выбранная в списке (делегат, S1.5)."""
+        return presenter.loading_point(self)
 
     def _unloading_point(self) -> Dict[str, Any]:
-        """Точка первого места выгрузки (для города и адреса)."""
-        rows = getattr(self, "unloading_rows", None) or []
-        if rows:
-            return dict(rows[0].get("point") or {})
-        points = self._all_unloadings()
-        return points[0] if points else {}
+        """Точка первого места выгрузки (делегат, S1.5)."""
+        return presenter.unloading_point(self, _services())
 
     def _on_add_unloading(self) -> None:
         """
@@ -690,74 +519,29 @@ class EtrnDialog(QDialog):
 
     def _row_by_button(self, button) -> Dict[str, Any]:
         """Блок грузополучателя, которому принадлежит нажатая кнопка."""
-        for row in getattr(self, "unloading_rows", []) or []:
-            if button in (
-                row.get("find_inn"), row.get("find_phone"), row.get("save"),
-            ):
-                return row
-        return (self.unloading_rows or [{}])[0]
+        return presenter.row_by_button(self, button)
 
-    def _row_values(self, row: Dict[str, Any]) -> Dict[str, str]:
-        """Значения полей одного блока грузополучателя."""
-        return {
-            "name": row["name"].text().strip(),
-            "inn": row["inn"].text().strip(),
-            "kpp": row["kpp"].text().strip(),
-            "phone": row["phone"].text().strip(),
-            "edo_id": row["edo_id"].text().strip(),
-        }
 
     def _on_loading_point_changed(self, _index: int) -> None:
-        """Смена места погрузки: адрес, дата, время и терминал — из точки."""
-        loading = self._loading_point()
-        record = self._point_record(loading, "loading")
-        self.loading_address_label.setText(_clean_point_address(loading.get("address")))
-        if loading.get("date"):
-            self.loading_date.setText(str(loading.get("date")))
-        if record.get("timezone"):
-            self.loading_timezone.setText(str(record.get("timezone")))
+        """Смена места погрузки: адрес, дата и часовой пояс — из точки."""
+        update = presenter.loading_point_update(self, _services())
+        self.loading_address_label.setText(update["address"])
+        if update["date"]:
+            self.loading_date.setText(update["date"])
+        if update["timezone"]:
+            self.loading_timezone.setText(update["timezone"])
 
     def _on_unloading_point_changed(self, _index: int) -> None:
         """Смена места выгрузки: грузополучатель из записи справочника."""
-        unloading = self._unloading_point()
-        record = self._point_record(unloading, "unloading")
-        self.consignee_name.setText(
-            str(record.get("salon_name", "") or unloading.get("name", ""))
-        )
-        self.consignee_inn.setText(str(record.get("salon_inn", "")))
-        self.consignee_kpp.setText(str(record.get("salon_kpp", "")))
-        self.consignee_phone.setText(str(record.get("salon_phone", "")))
+        update = presenter.unloading_point_update(self, _services())
+        self.consignee_name.setText(update["name"])
+        self.consignee_inn.setText(update["inn"])
+        self.consignee_kpp.setText(update["kpp"])
+        self.consignee_phone.setText(update["phone"])
 
     def _point_geo(self, row: Dict[str, Any]) -> tuple:
-        """
-        Город и улица места выгрузки для поиска салона.
-
-        Сначала справочник адресов (бесплатно и надёжно), затем разбор
-        адреса подсказками DaData — адрес в заявке часто записан словами.
-        Именно улица даёт точное совпадение: «Капитан Ижевск Молодежная»
-        → ООО «КАПИТАН» по той же улице (проверено 07.12.2026).
-        """
-        point = row.get("point") or {}
-        record = self._point_record(point, "unloading")
-        city = str(record.get("city") or "").strip()
-        street = str(record.get("street") or "").strip()
-        if city and street:
-            return city, street
-        address = str(point.get("address") or record.get("address") or "").strip()
-        if not address:
-            return city, street
-        try:
-            from infrastructure.api.dadata import DadataClient
-
-            parsed = DadataClient().suggest_addresses(address, count=1)
-        except Exception as exc:  # noqa: BLE001 — поиск не должен падать
-            logger.warning("DaData: адрес не разобран (%s)", type(exc).__name__)
-            return city, street
-        if parsed:
-            first = parsed[0]
-            city = city or str(first.get("city") or "").strip()
-            street = street or str(first.get("street") or "").strip()
-        return city, street
+        """Город и улица места выгрузки (делегат ``presenter.point_geo``)."""
+        return presenter.point_geo(self, _services(), row)
 
     def _on_find_salon_inn(self) -> None:
         """
@@ -945,103 +729,16 @@ class EtrnDialog(QDialog):
 
     def _on_save_salon(self) -> None:
         """Сохраняет реквизиты салона в карточку точки выгрузки."""
-        from db.crud.addresses import set_address_salon
-
-        row = self._row_by_button(self.sender())
-        point = row.get("point") or {}
-        record = self._point_record(point, "unloading")
-        addr_id = record.get("id") or point.get("address_id")
-        if not addr_id:
-            QMessageBox.warning(
-                self, "Салон",
-                "Точка выгрузки не найдена в справочнике — сохранить некуда.",
-            )
-            return
-        found = getattr(self, "_found_salon", {}) or {}
-        values = self._row_values(row)
-        values = {
-            "salon_name": values["name"],
-            "salon_inn": values["inn"],
-            "salon_kpp": values["kpp"],
-            "salon_phone": values["phone"],
-        }
-        for key in ("ogrn", "email"):
-            if found.get(key) and not record.get(f"salon_{key}"):
-                values[f"salon_{key}"] = found[key]
-        if set_address_salon(int(addr_id), values):
-            QMessageBox.information(
-                self, "Салон", "Реквизиты салона сохранены в справочник."
-            )
+        level, message = presenter.save_salon(self, _services())
+        if level == "warning":
+            QMessageBox.warning(self, "Салон", message)
         else:
-            QMessageBox.warning(
-                self, "Салон", "Не удалось сохранить: нет данных для записи."
-            )
+            QMessageBox.information(self, "Салон", message)
 
     def _fill_customer_combo(self, customer: Dict[str, Any]) -> None:
-        """
-        Заполняет список заказчиков из справочника.
+        """Заполняет список заказчиков из справочника (делегат, S1.5)."""
+        presenter.fill_customer_combo(self, _services(), customer)
 
-        По умолчанию выбирается заказчик из договора (по ИНН), а если его
-        нет — заказчик по умолчанию (JCS). Пункт «ввести вручную» нужен для
-        разового заказчика, которого нет в справочнике.
-        """
-        try:
-            from db.crud.organizations import get_all_organizations
-
-            records = unique_customers(get_all_organizations(is_carrier=False))
-        except Exception as exc:  # noqa: BLE001 — окно не должно падать
-            logger.warning("Заказчики: справочник не прочитан (%s)",
-                           type(exc).__name__)
-            records = []
-        self._customer_records = records
-
-        blocked = self.customer_combo.blockSignals(True)
-        try:
-            self.customer_combo.clear()
-            self.customer_combo.addItem("— ввести вручную —", None)
-            for record in records:
-                title = (record.get("short_name")
-                         or record.get("full_name") or "без названия")
-                self.customer_combo.addItem(
-                    f"{title} (ИНН {record.get('inn', '')})", record.get("id"),
-                )
-
-            # Заказчик у нас всегда JCS: он выбирается даже если в договоре
-            # записана наша организация (дефект 11.12.2026 — «Контур всё
-            # равно подгружает нас в заказчика»).
-            from db.crud.default_parties import default_customer_inn
-
-            default_index = preferred_customer_index(
-                records, None, default_inn=default_customer_inn(),
-                prefer_default=True,
-            )
-            index = default_index + 1 if default_index >= 0 else 0
-            if index == 0:
-                # JCS в справочнике нет — тогда заказчик из договора.
-                desired_inn = "".join(
-                    ch for ch in str(customer.get("inn") or "") if ch.isdigit()
-                )
-                if desired_inn:
-                    for position, record in enumerate(records):
-                        inn = "".join(
-                            ch for ch in str(record.get("inn") or "")
-                            if ch.isdigit()
-                        )
-                        if inn == desired_inn:
-                            index = position + 1
-                            break
-            self.customer_combo.setCurrentIndex(index)
-        finally:
-            self.customer_combo.blockSignals(blocked)
-        self.customer_combo.currentIndexChanged.connect(
-            self._on_customer_record_changed
-        )
-
-    def _customer_record_at(self, index: int) -> Optional[Dict[str, Any]]:
-        """Запись справочника по индексу списка (0 — ручной ввод)."""
-        if index <= 0 or index > len(self._customer_records):
-            return None
-        return self._customer_records[index - 1]
 
     def _on_customer_record_changed(self, index: int) -> None:
         """Выбор заказчика в списке: реквизиты переносятся в поля."""
@@ -1049,17 +746,7 @@ class EtrnDialog(QDialog):
 
     def _apply_customer_record(self, index: int) -> None:
         """Заполняет поля заказчика выбранной записью справочника."""
-        record = self._customer_record_at(index)
-        self._customer_record = record
-        if not record:
-            return
-        name = (record.get("full_name") or record.get("short_name") or "").strip()
-        if name:
-            self.customer_name.setText(name)
-        if record.get("inn"):
-            self.customer_inn.setText(str(record["inn"]))
-        if record.get("phone"):
-            self.customer_phone.setText(str(record["phone"]))
+        presenter.apply_customer_record(self, index)
 
     def _build_vehicle_block(self) -> None:
         """Делегат ``ui.etrn.cargo_block.build_vehicle_block`` (S1.4)."""
@@ -1069,97 +756,17 @@ class EtrnDialog(QDialog):
     # Память параметров тягача и прицепа по госномеру
     # ─────────────────────────────────────────────────────────
 
-    @staticmethod
-    def _normalize_plate(value: Any) -> str:
-        """Госномер без пробелов и в верхнем регистре."""
-        return "".join(str(value or "").split()).upper()
 
-    def _truck_plate(self) -> str:
-        return self._normalize_plate((self.contract.tractor or {}).get("plate_number"))
 
-    def _trailer_plate(self) -> str:
-        return self._normalize_plate((self.contract.trailer or {}).get("plate_number"))
 
     def _apply_known_tech(self) -> None:
-        """
-        Подставляет запомненные грузоподъёмность и вместимость ТС.
+        """Подставляет запомненные грузоподъёмность и вместимость ТС."""
+        presenter.apply_known_tech(self, _services())
 
-        В заявке их нет, а схема ЭТрН требует у тягача И прицепа. Номер
-        машины повторяется — значит достаточно ввести один раз. Заполненные
-        вручную значения не перетираются.
-        """
-        truck_plate = self._truck_plate()
-        trailer_plate = self._trailer_plate()
-        try:
-            known = get_vehicle_tech([truck_plate, trailer_plate])
-        except Exception as exc:  # noqa: BLE001 — окно не должно падать
-            logger.warning("Параметры ТС: %s", type(exc).__name__)
-            return
-        truck = known.get(truck_plate) or {}
-        trailer = known.get(trailer_plate) or {}
-        # Если по госномеру ещё не помним — берём параметры модели ТС:
-        # «VOLVO FH» и «JUYUN» встречаются из рейса в рейс с другими номерами.
-        if not (truck.get("capacity") or truck.get("volume")):
-            truck = self._tech_spec(
-                KIND_TRUCK, (self.contract.tractor or {}).get("brand_model")
-            ) or truck
-        if not (trailer.get("capacity") or trailer.get("volume")):
-            trailer = self._tech_spec(
-                KIND_TRAILER, (self.contract.trailer or {}).get("brand_model")
-            ) or trailer
-        for widget, value in (
-            (self.vehicle_capacity, truck.get("capacity")),
-            (self.vehicle_volume, truck.get("volume")),
-            (self.trailer_capacity, trailer.get("capacity")),
-            (self.trailer_volume, trailer.get("volume")),
-        ):
-            if value and not widget.text().strip():
-                widget.setText(str(value))
-
-        # Типовые параметры автовоза: если ничего не нашли — не оставляем
-        # обязательные поля пустыми. Прицеп заполняем только когда он есть
-        # в заявке (иначе его строки в титул не попадут).
-        for widget, value in (
-            (self.vehicle_capacity, DEFAULT_TRUCK_CAPACITY),
-            (self.vehicle_volume, DEFAULT_TRUCK_VOLUME),
-        ):
-            if not widget.text().strip():
-                widget.setText(value)
-        if trailer_plate:
-            for widget, value in (
-                (self.trailer_capacity, DEFAULT_TRAILER_CAPACITY),
-                (self.trailer_volume, DEFAULT_TRAILER_VOLUME),
-            ):
-                if not widget.text().strip():
-                    widget.setText(value)
-
-    def _tech_spec(self, kind: str, model: Any) -> Dict[str, str]:
-        """Параметры ТС из справочника моделей в терминах окна."""
-        spec = self._model_spec(kind, model)
-        if not spec:
-            return {}
-        return {
-            "capacity": str(spec.get("capacity_t") or ""),
-            "volume": str(spec.get("volume_m3") or ""),
-        }
 
     def _on_save_truck_models(self) -> None:
         """Кнопка «💾» в блоке транспорта: модель ТС → грузоподъёмность/вместимость."""
-        saved = 0
-        for kind, source, capacity, volume in (
-            (KIND_TRUCK, self.contract.tractor or {},
-             self.vehicle_capacity.text(), self.vehicle_volume.text()),
-            (KIND_TRAILER, self.contract.trailer or {},
-             self.trailer_capacity.text(), self.trailer_volume.text()),
-        ):
-            model = str(source.get("brand_model") or "").strip()
-            values: Dict[str, Any] = {}
-            if capacity.strip():
-                values["capacity_t"] = capacity.strip()
-            if volume.strip():
-                values["volume_m3"] = volume.strip()
-            if model and values and save_spec(kind, model, values):
-                saved += 1
+        saved = presenter.save_truck_models(self, _services())
         if not saved:
             QMessageBox.warning(
                 self, "Справочник моделей",
@@ -1175,22 +782,7 @@ class EtrnDialog(QDialog):
 
     def _save_known_tech(self) -> None:
         """Запоминает параметры ТС по госномерам для следующих рейсов."""
-        items = []
-        for plate, kind, capacity, volume in (
-            (self._truck_plate(), KIND_TRUCK,
-             self.vehicle_capacity.text(), self.vehicle_volume.text()),
-            (self._trailer_plate(), KIND_TRAILER,
-             self.trailer_capacity.text(), self.trailer_volume.text()),
-        ):
-            if plate:
-                items.append({
-                    "plate": plate, "kind": kind,
-                    "capacity": capacity.strip(), "volume": volume.strip(),
-                })
-        try:
-            save_vehicle_tech(items)
-        except Exception as exc:  # noqa: BLE001
-            logger.warning("Параметры ТС не запомнены: %s", type(exc).__name__)
+        presenter.save_known_tech(self, _services())
 
     def _ownership_document_widgets(self, prefix: str) -> List[QWidget]:
         """Поля документа-основания для тягача или прицепа."""
@@ -1219,75 +811,27 @@ class EtrnDialog(QDialog):
 
     def _lease_payload(self, prefix: str) -> Dict[str, str]:
         """Документ-основание в виде, который понимает сервис."""
-        if prefix == "trailer":
-            number = self.trailer_lease_number.text().strip()
-            date = self.trailer_lease_date.text().strip()
-            inn = self.trailer_lease_inn.text().strip()
-            doc_name = DEFAULT_LEASE_DOC
-        else:
-            number = self.lease_number.text().strip()
-            date = self.lease_date.text().strip()
-            inn = self.lease_inn.text().strip()
-            doc_name = self.lease_doc_name.text().strip()
-        if not (number or date or inn):
-            return {}
-        return {"doc_name": doc_name, "number": number, "date": date, "inn": inn}
+        return presenter.lease_payload(self, prefix)
 
     # ─────────────────────────────────────────────────────────
     # Склад погрузки (справочник терминалов)
     # ─────────────────────────────────────────────────────────
 
     def _load_terminals(self) -> None:
-        """Заполняет список складов из справочника (по частоте и алфавиту)."""
-        try:
-            rows = get_terminals()
-        except Exception as exc:  # noqa: BLE001 — окно не должно падать
-            logger.warning("Справочник терминалов: %s", type(exc).__name__)
-            rows = []
-        self.terminal_combo.blockSignals(True)
-        self.terminal_combo.clear()
-        self.terminal_combo.addItem("— ввести вручную —", "")
-        for row in rows:
-            name = str(row.get("name") or "").strip()
-            inn = str(row.get("inn") or "").strip()
-            label = f"{name} (ИНН {inn})" if inn else name
-            self.terminal_combo.addItem(label, row)
-        self.terminal_combo.blockSignals(False)
+        """Заполняет список складов из справочника (делегат, S1.5)."""
+        presenter.load_terminals(self, _services())
 
     def _on_terminal_selected(self, _index: int = 0) -> None:
         """Выбор склада подставляет его реквизиты в поля."""
-        row = self.terminal_combo.currentData()
-        if not isinstance(row, dict):
-            return
-        self.terminal_name.setText(str(row.get("name") or ""))
-        self.terminal_inn.setText(str(row.get("inn") or ""))
-        self.terminal_kpp.setText(str(row.get("kpp") or ""))
-        self.terminal_phone.setText(str(row.get("phone") or ""))
+        presenter.select_terminal(self)
 
     def _on_save_terminal(self) -> None:
         """Сохраняет введённый склад в справочник, чтобы не вводить снова."""
-        name = self.terminal_name.text().strip()
-        if not name:
-            QMessageBox.warning(
-                self, "Склад погрузки", "Укажите наименование склада."
-            )
-            return
-        terminal_id = save_terminal({
-            "name": name,
-            "inn": self.terminal_inn.text().strip(),
-            "kpp": self.terminal_kpp.text().strip(),
-            "phone": self.terminal_phone.text().strip(),
-        })
-        if not terminal_id:
-            QMessageBox.warning(
-                self, "Склад погрузки",
-                "Не удалось сохранить склад в справочник.",
-            )
-            return
-        self._load_terminals()
-        QMessageBox.information(
-            self, "Склад погрузки", "Склад сохранён в справочник."
-        )
+        level, message = presenter.save_terminal(self, _services())
+        if level == "warning":
+            QMessageBox.warning(self, "Склад погрузки", message)
+        else:
+            QMessageBox.information(self, "Склад погрузки", message)
 
     def _build_cargo_block(self) -> None:
         """Делегат ``ui.etrn.cargo_block.build_cargo_block`` (S1.4)."""
@@ -1297,45 +841,20 @@ class EtrnDialog(QDialog):
         """
         Заполняет таблицу груза по ``self.vehicles``.
 
-        Отдельным методом, потому что таблицу перерисовывают не только при
-        создании окна: импорт входящей ЭТрН заменяет список машин.
+        Значения (память по VIN, справочник моделей) считает презентер;
+        окно создаёт ячейки и комбо. Отдельным методом, потому что таблицу
+        перерисовывают не только при создании окна: импорт входящей ЭТрН
+        заменяет список машин.
         """
-        # Габариты машины не меняются от рейса к рейсу — их помнят по VIN.
-        try:
-            known_sizes = get_vehicle_sizes(
-                [str(vehicle.get("vin") or "") for vehicle in self.vehicles]
-            )
-        except Exception as exc:  # noqa: BLE001 — окно не должно падать
-            logger.warning("Габариты машин: %s", type(exc).__name__)
-            known_sizes = {}
-
-        for row, vehicle in enumerate(self.vehicles):
-            vin_key = str(vehicle.get("vin") or "").strip().upper()
-            known = known_sizes.get(vin_key) or {}
-            # Справочник моделей — уровень выше памяти по VIN: новая машина
-            # той же модели получает массу и габариты без истории рейсов.
-            spec = self._model_spec(KIND_CARGO, vehicle.get("brand_model"))
-            values = {
-                "vin": str(vehicle.get("vin", "")),
-                "brand_model": str(vehicle.get("brand_model", "")),
-                # Массу брутто помним по VIN: в заявке её нет, а в титуле
-                # она обязательна у каждой позиции груза.
-                "mass": str(
-                    vehicle.get("mass") or known.get("mass")
-                    or spec.get("mass_kg") or ""
-                ),
-            }
-            for field in ("length", "width", "height", "volume"):
-                values[field] = str(
-                    vehicle.get(field) or known.get(field)
-                    or spec.get(_SPEC_FIELDS[field]) or ""
-                )
-            for field, column in CARGO_FIELD_COLUMNS.items():
-                if field in ("loading", "unloading"):
+        rows = presenter.cargo_table_rows(self, _services())
+        for row, values in enumerate(rows):
+            for field_name, column in CARGO_FIELD_COLUMNS.items():
+                if field_name in ("loading", "unloading"):
                     continue
                 self.cargo_table.setItem(
-                    row, column, QTableWidgetItem(values.get(field, ""))
+                    row, column, QTableWidgetItem(values.get(field_name, "")),
                 )
+            vehicle = self.vehicles[row]
             self._set_cargo_loading_combo(row, vehicle)
             self._set_cargo_unloading_combo(row, vehicle)
         self._fit_cargo_table()
@@ -1345,14 +864,7 @@ class EtrnDialog(QDialog):
         """Показывает, что в файл добавятся наблюдатели Jetour/Votour."""
         if not hasattr(self, "watchers_label"):
             return
-        watchers = watchers_for_cargo(self.vehicles)
-        if not watchers:
-            self.watchers_label.setText("")
-            return
-        names = ", ".join(party[0] for party in WATCHER_PARTIES)
-        self.watchers_label.setText(
-            f"Наблюдатели (Jetour/Votour): {len(watchers)} — {names}"
-        )
+        self.watchers_label.setText(presenter.watchers_text(self.vehicles))
 
     def _fit_cargo_table(self) -> None:
         """
@@ -1380,64 +892,25 @@ class EtrnDialog(QDialog):
         """
         Выбор места погрузки для машины (колонка «Погрузка»).
 
-        В Т1 одно место погрузки, поэтому при 2–5 складах формируются
-        отдельные накладные на каждую пару «погрузка + выгрузка».
+        Пункты и выбранный индекс считает презентер; окно создаёт комбо.
         """
+        spec = presenter.loading_combo_spec(self, vehicle)
         combo = QComboBox()
-        combo.addItem("— не указано", 0)
-        points = list(self.contract.loadings or [])
-        for number, point in enumerate(points, start=1):
-            address = str(point.get("address") or "").strip()
-            short = address if len(address) <= 40 else address[:37] + "…"
-            combo.addItem(f"{number}. {short}" if short else f"{number}.", number)
-        if len(points) == 1:
-            combo.addItem("1. единственное место", 1)
-        try:
-            current = int(vehicle.get("loading_index") or 0)
-        except (TypeError, ValueError):
-            current = 0
-        index = combo.findData(current)
-        if index < 0 and len(points) == 1 and current == 0:
-            index = 1                      # единственное место — по умолчанию
-        combo.setCurrentIndex(index if index >= 0 else 0)
+        for label, value in spec.items:
+            combo.addItem(label, value)
+        combo.setCurrentIndex(spec.selected_index)
         combo.currentIndexChanged.connect(self._on_cargo_loading_changed)
         # Полный адрес — в подсказке: в ячейке он обрезан по ширине.
-        combo.setToolTip("\n".join(
-            _clean_point_address(point.get("address"))
-            for point in points
-        ) or "Места погрузки не заданы")
+        combo.setToolTip(spec.tooltip)
         self.cargo_table.setCellWidget(row, CARGO_FIELD_COLUMNS["loading"], combo)
 
     def _on_cargo_loading_changed(self, _index: int) -> None:
         """Выбор места погрузки в таблице груза: запоминаем в машине."""
-        for row in range(self.cargo_table.rowCount()):
-            combo = self.cargo_table.cellWidget(
-                row, CARGO_FIELD_COLUMNS["loading"],
-            )
-            if combo is None or combo is not self.sender():
-                continue
-            try:
-                value = int(combo.currentData() or 0)
-            except (TypeError, ValueError):
-                value = 0
-            if 0 <= row < len(self.vehicles):
-                self.vehicles[row]["loading_index"] = value
-            return
+        presenter.cargo_combo_changed(self, "loading", self.sender())
 
     def _refresh_cargo_loading_combos(self) -> None:
         """Перестраивает списки «Погрузка» в таблице груза."""
-        if not hasattr(self, "cargo_table"):
-            return
-        for row in range(self.cargo_table.rowCount()):
-            combo = self.cargo_table.cellWidget(
-                row, CARGO_FIELD_COLUMNS["loading"],
-            )
-            if not isinstance(combo, QComboBox):
-                continue
-            current = combo.currentData()
-            vehicle = self.vehicles[row] if row < len(self.vehicles) else {}
-            desired = current or int(vehicle.get("loading_index") or 0)
-            self._set_cargo_loading_combo(row, dict(vehicle, loading_index=desired))
+        presenter.refresh_cargo_loading_combos(self)
 
     def _set_cargo_unloading_combo(self, row: int, vehicle: Dict[str, Any]) -> None:
         """
@@ -1447,81 +920,25 @@ class EtrnDialog(QDialog):
         добавленные вручную. Значение хранится в самой машине
         (`unloading_index`, 1 — первый салон).
         """
+        spec = presenter.unloading_combo_spec(self, _services(), vehicle)
         combo = QComboBox()
-        combo.addItem("— не указано", 0)
-        for number, point in enumerate(self._all_unloadings(), start=1):
-            address = str(point.get("address") or "").strip()
-            name = str(point.get("salon_name") or point.get("name") or "").strip()
-            label = f"{number}. {name}" if name else f"{number}."
-            if address:
-                short = address if len(address) <= 45 else address[:42] + "…"
-                label += f" — {short}"
-            combo.addItem(label, number)
-        try:
-            current = int(vehicle.get("unloading_index") or 0)
-        except (TypeError, ValueError):
-            current = 0
-        index = combo.findData(current)
-        combo.setCurrentIndex(index if index >= 0 else 0)
+        for label, value in spec.items:
+            combo.addItem(label, value)
+        combo.setCurrentIndex(spec.selected_index)
         combo.currentIndexChanged.connect(self._on_cargo_unloading_changed)
-        # Полный адрес салона — в подсказке к списку.
-        points = self._all_unloadings()
-        combo.setToolTip("\n".join(
-            _clean_point_address(point.get("address")) for point in points
-        ) or "Места выгрузки не заданы")
-        self.cargo_table.setCellWidget(row, CARGO_FIELD_COLUMNS["unloading"], combo)
+        combo.setToolTip(spec.tooltip)
+        self.cargo_table.setCellWidget(
+            row, CARGO_FIELD_COLUMNS["unloading"], combo,
+        )
 
     def _refresh_cargo_unloading_combos(self) -> None:
-        """
-        Обновляет списки «Выгрузка» в таблице груза после добавления салона.
-
-        Без этого новая выгрузка не появляется в списке машин, и назначить
-        её невозможно (машина остаётся «не указано»).
-        """
-        if not hasattr(self, "cargo_table"):
-            return
-        for row in range(self.cargo_table.rowCount()):
-            combo = self.cargo_table.cellWidget(
-                row, CARGO_FIELD_COLUMNS["unloading"],
-            )
-            if not isinstance(combo, QComboBox):
-                continue
-            current = combo.currentData()
-            vehicle = self.vehicles[row] if row < len(self.vehicles) else {}
-            # Если выбранного в списке нет (значение 0 = «не указано»),
-            # берём то, что уже записано в машине: новый салон только
-            # добавился, а намерение оператора терять нельзя.
-            desired = current or int(vehicle.get("unloading_index") or 0)
-            self._set_cargo_unloading_combo(
-                row, dict(vehicle, unloading_index=desired),
-            )
+        """Обновляет списки «Выгрузка» в таблице груза (делегат, S1.5)."""
+        presenter.refresh_cargo_unloading_combos(self)
 
     def _on_cargo_unloading_changed(self, _index: int) -> None:
         """Выбор салона в таблице груза: запоминаем в машине."""
-        for row in range(self.cargo_table.rowCount()):
-            combo = self.cargo_table.cellWidget(
-                row, CARGO_FIELD_COLUMNS["unloading"],
-            )
-            if combo is None or combo is not self.sender():
-                continue
-            try:
-                value = int(combo.currentData() or 0)
-            except (TypeError, ValueError):
-                value = 0
-            if 0 <= row < len(self.vehicles):
-                self.vehicles[row]["unloading_index"] = value
-            return
+        presenter.cargo_combo_changed(self, "unloading", self.sender())
 
-    def _model_spec(self, kind: str, model: Any) -> Dict[str, str]:
-        """Запись справочника моделей или пустой словарь (окно не падает)."""
-        text = str(model or "").strip()
-        if not text:
-            return {}
-        try:
-            return get_spec(kind, text) or {}
-        except Exception as exc:  # noqa: BLE001
-            logger.warning("Справочник моделей: %s", type(exc).__name__)
-            return {}
 
     def _on_save_cargo_models(self) -> None:
         """
@@ -1530,21 +947,7 @@ class EtrnDialog(QDialog):
         Сохраняются только строки, где введено хотя бы одно значение: пустые
         модели в справочник не попадают.
         """
-        saved = 0
-        for row, vehicle in enumerate(self.vehicles):
-            model = str(vehicle.get("brand_model") or "").strip()
-            if not model:
-                continue
-            values: Dict[str, Any] = {}
-            for field, spec_field in _SPEC_FIELDS.items():
-                item = self.cargo_table.item(row, CARGO_FIELD_COLUMNS[field])
-                if item and item.text().strip():
-                    values[spec_field] = item.text().strip()
-            item = self.cargo_table.item(row, CARGO_FIELD_COLUMNS["mass"])
-            if item and item.text().strip():
-                values["mass_kg"] = item.text().strip()
-            if values and save_spec(KIND_CARGO, model, values):
-                saved += 1
+        saved = presenter.save_cargo_models(self, _services())
         if not saved:
             QMessageBox.warning(
                 self, "Справочник моделей",
@@ -1566,144 +969,27 @@ class EtrnDialog(QDialog):
     # Заполнение и сбор данных
     # ─────────────────────────────────────────────────────────
 
-    def _record(self, address: str) -> Dict[str, Any]:
-        """Запись справочника по адресу точки (или пустая)."""
-        if not address or not callable(self.address_of):
-            return {}
-        try:
-            return self.address_of(address) or {}
-        except Exception as exc:  # noqa: BLE001 — окно не должно падать
-            logger.warning("Справочник адресов: %s", type(exc).__name__)
-            return {}
 
     def _point_record(self, point: Dict[str, Any], point_type: str = "unloading"
                       ) -> Dict[str, Any]:
-        """
-        Запись справочника для точки маршрута.
+        """Запись справочника для точки маршрута (делегат, S1.5)."""
+        return presenter.point_record(self, _services(), point, point_type)
 
-        Порядок: ссылка ``address_id`` → точный текст адреса → поиск по
-        частям адреса. Адрес в заявке часто записан иначе, чем в
-        справочнике («влд. 112» против «владение 112»), и салон с ИНН и
-        телефоном терялся (баг 07.12.2026).
-        """
-        point = point or {}
-        record_id = point.get("address_id") or point.get("id")
-        if record_id:
-            try:
-                from db.crud.addresses import get_address
-
-                found = get_address(int(record_id))
-                if found:
-                    return found
-            except Exception as exc:  # noqa: BLE001
-                logger.warning("Запись адреса по id: %s", type(exc).__name__)
-        exact = self._record(str(point.get("address", "")))
-        if exact:
-            return exact
-        return self._search_point_record(point, point_type)
-
-    def _search_point_record(self, point: Dict[str, Any], point_type: str
-                             ) -> Dict[str, Any]:
-        """
-        Ищет запись справочника по первым частям адреса.
-
-        Справочник умеет поиск подстрокой, поэтому «Московская обл, г Чехов»
-        найдёт запись, даже если дом или владение в заявке написаны иначе.
-        """
-        from db.crud.addresses import get_addresses
-
-        address = str(point.get("address") or "").strip()
-        if not address:
-            return {}
-        parts = [part.strip() for part in address.split(",") if part.strip()]
-        queries = []
-        if len(parts) >= 2:
-            queries.append(" ".join(parts[:2]))
-        if parts:
-            queries.append(parts[0])
-        for query in queries:
-            if len(query) < 6:
-                continue
-            try:
-                rows = get_addresses(point_type, search=query, limit=20)
-            except Exception as exc:  # noqa: BLE001
-                logger.warning("Поиск адреса: %s", type(exc).__name__)
-                return {}
-            for row in rows:
-                if (str(row.get("salon_inn") or "").strip()
-                        or str(row.get("salon_name") or "").strip()):
-                    return row
-        return {}
 
     def _organization_summary(self) -> str:
-        if not self.profile:
-            return "не заполнена — нажмите «Заполнить реквизиты…»"
-        name = str(self.profile.get("full_name", "")).strip()
-        inn = str(self.profile.get("inn", "")).strip()
-        return f"{name} (ИНН {inn})" if name else "не заполнена"
+        return presenter.organization_summary(self.profile)
 
     def _fill_from_data(self) -> None:
         """Дополняет поля значениями из заявки (после построения)."""
-        loading = (self.contract.loadings or [{}])[0]
-        window = str(loading.get("time_window", "")).strip()
-        if window and not self.loading_time.text().strip():
-            start = window.split("-")[0].strip()
-            if start:
-                self.loading_time.setText(start)
-
-        # Терминал: если у точки погрузки есть наименование (склад, ТЛЦ),
-        # подставляем его — ИНН/КПП оператор дополнит сам. В образцах
-        # Контура владелец места погрузки указан в 21 случае из 22.
-        if not self.terminal_name.text().strip():
-            point_name = str(loading.get("name", "")).strip()
-            if point_name:
-                self.terminal_name.setText(point_name)
-
-        trailer = self.contract.trailer or {}
-        if not str(trailer.get("plate_number", "")).strip():
-            self.trailer_type.setEnabled(False)
-            self.trailer_capacity.setEnabled(False)
-            self.trailer_volume.setEnabled(False)
+        presenter.fill_from_data(self)
 
     def _select_saved_organization(self) -> None:
         """Выбирает в списке ту организацию, что сохранена в профиле."""
-        inn = str(
-            self.profile.get("organization_inn") or self.profile.get("inn") or ""
-        ).strip()
-        if not inn:
-            return
-        for index in range(self.org_combo.count()):
-            if str(self.org_combo.itemData(index) or "") == inn:
-                self.org_combo.setCurrentIndex(index)
-                return
+        presenter.select_saved_organization(self)
 
     def _on_organization_selected(self, _index: int = 0) -> None:
-        """
-        Выбор нашей организации из сохранённых профилей.
-
-        Список содержит только наши юрлица (ООО и ИП): в справочнике
-        организации лежат все контрагенты, и показывать их целиком
-        бессмысленно. Нужная организация добавляется один раз — через
-        пункт «Добавить организацию…» (поиск по ИНН или названию).
-        """
-        data = self.org_combo.currentData()
-        if data == ADD_ORGANIZATION:
-            self._on_edit_profile()
-            return
-        inn = str(data or "").strip()
-        if not inn:
-            return
-        self.profile = dict(self.saved_profiles.get(inn) or {})
-        self.org_label.setText(self._organization_summary())
-        # Подписант привязан к организации: у ООО подписывает директор, у ИП —
-        # сам предприниматель. Поле обновляется ВСЕГДА, иначе при переключении
-        # остаётся подписант предыдущего юрлица (баг 06.12.2026: выбрали ИП,
-        # а в подписи остался директор ООО).
-        self.signer_fio.setText(str(self.profile.get("director_name", "")))
-        self.signer_position.setText(
-            str(self.profile.get("director_position", ""))
-        )
-        self.org_phone.setText(str(self.profile.get("phone", "")))
+        """Выбор нашей организации из сохранённых профилей (делегат, S1.5)."""
+        presenter.select_organization(self)
 
     def _on_edit_profile(self) -> None:
         """
@@ -1718,32 +1004,25 @@ class EtrnDialog(QDialog):
             self.profile, self.organizations, parent=self
         )
         if dialog.exec_():
-            self.profile = dialog.get_profile()
-            save_profile(self.profile)
-            inn = str(self.profile.get("organization_inn") or "").strip()
-            if inn:
-                self.saved_profiles[inn] = dict(self.profile)
-            self._fill_organization_combo()
-            self._select_saved_organization()
-            self.org_label.setText(self._organization_summary())
-            # Подписант из профиля: его вводят здесь же, и он относится к
-            # выбранной организации, а не к предыдущей.
-            self.signer_fio.setText(str(self.profile.get("director_name", "")))
-            self.signer_position.setText(
-                str(self.profile.get("director_position", ""))
+            presenter.apply_edited_profile(
+                self, dialog.get_profile(), _services(),
             )
-            self.org_phone.setText(str(self.profile.get("phone", "")))
 
     def _on_save_carrier_phone(self) -> None:
         """Кнопка «💾» у перевозчика: телефон в карточку организации."""
-        self._save_party_phone("carrier", self.carrier_phone, "перевозчика")
+        level, message = presenter.save_party_phone(self, _services(), "carrier")
+        if level == "warning":
+            QMessageBox.warning(self, "Телефон", message)
+        else:
+            QMessageBox.information(self, "Телефон", message)
 
     def _on_save_customer_phone(self) -> None:
         """Кнопка «💾» у заказчика: телефон (и ИНН, если ввели) в карточку."""
-        self._save_party_phone(
-            "customer", self.customer_phone, "заказчика",
-            name_widget=self.customer_name, inn_widget=self.customer_inn,
-        )
+        level, message = presenter.save_party_phone(self, _services(), "customer")
+        if level == "warning":
+            QMessageBox.warning(self, "Телефон", message)
+        else:
+            QMessageBox.information(self, "Телефон", message)
 
     def _on_find_customer_inn(self) -> None:
         """
@@ -1752,78 +1031,16 @@ class EtrnDialog(QDialog):
         Заказчик перевозки в Т1 обязателен с ИНН, а в заявке его может не
         быть вовсе — искать вручную по названию долго.
         """
-        from services.etrn.salon_lookup import find_salon
-
-        name = self.customer_name.text().strip()
-        if not name:
-            QMessageBox.warning(
-                self, "ИНН заказчика",
-                "Сначала впишите наименование заказчика.",
-            )
-            return
         self.setCursor(Qt.WaitCursor)
         try:
-            found = find_salon(name)
+            level, message = presenter.find_customer_inn(self)
         finally:
             self.unsetCursor()
-        if not found:
-            QMessageBox.information(
-                self, "ИНН заказчика",
-                "DaData не нашёл однозначного совпадения. Введите ИНН вручную.",
-            )
-            return
-        self.customer_inn.setText(found["inn"])
-        if found.get("name") and not self.customer_name.text().strip():
-            self.customer_name.setText(found["name"])
-        self.found_customer = found
-        QMessageBox.information(
-            self, "ИНН заказчика", f"Найден ИНН {found['inn']}."
-        )
-
-    def _save_party_phone(self, key: str, widget: QLineEdit, label: str,
-                          *, name_widget: Optional[QLineEdit] = None,
-                          inn_widget: Optional[QLineEdit] = None) -> None:
-        """
-        Сохраняет телефон (и наименование/ИНН, если переданы) в карточку.
-
-        В Т1 телефон обязателен у каждой стороны, а в справочнике его часто
-        нет. Кнопка нужна, чтобы ввести номер здесь и не искать карточку.
-        """
-        from db.database import load_organization, update_organization
-
-        phone = widget.text().strip()
-        if not phone:
-            QMessageBox.warning(self, "Телефон", f"Впишите номер телефона {label}.")
-            return
-        is_carrier = key == "carrier"
-        party = (self.contract.carrier if is_carrier else self.contract.customer) or {}
-        org_id = party.get("id")
-        if not org_id:
-            QMessageBox.warning(
-                self, "Телефон",
-                f"Карточка {label} не найдена в справочнике — сохранить некуда.",
-            )
-            return
-        org = load_organization(int(org_id), is_carrier=is_carrier)
-        if not org:
-            QMessageBox.warning(
-                self, "Телефон",
-                f"Карточка {label} не найдена в справочнике — сохранить некуда.",
-            )
-            return
-        org["phone"] = phone
-        if name_widget is not None and name_widget.text().strip():
-            org["full_name"] = name_widget.text().strip()
-        if inn_widget is not None and inn_widget.text().strip():
-            org["inn"] = inn_widget.text().strip()
-        if update_organization(int(org_id), org, is_carrier=is_carrier):
-            QMessageBox.information(
-                self, "Телефон", f"Реквизиты {label} сохранены в справочник."
-            )
+        if level == "warning":
+            QMessageBox.warning(self, "ИНН заказчика", message)
         else:
-            QMessageBox.warning(
-                self, "Телефон", f"Не удалось сохранить реквизиты {label}."
-            )
+            QMessageBox.information(self, "ИНН заказчика", message)
+
 
     def _on_save_phone(self) -> None:
         """
@@ -1832,27 +1049,10 @@ class EtrnDialog(QDialog):
         Нужна, чтобы не ждать формирования файла: вписал номер — нажал —
         он уже в профиле и подставится в следующий раз.
         """
-        phone = self.org_phone.text().strip()
-        if not phone:
-            QMessageBox.warning(
-                self, "Телефон", "Впишите номер телефона организации."
-            )
+        error = presenter.save_profile_phone(self, _services())
+        if error:
+            QMessageBox.warning(self, "Телефон", error)
             return
-        inn = str(self.profile.get("organization_inn") or "").strip()
-        if not inn:
-            QMessageBox.warning(
-                self, "Телефон",
-                "Сначала выберите организацию в списке «Наша организация».",
-            )
-            return
-        self.profile = dict(self.profile, phone=phone)
-        if not save_profile(self.profile):
-            QMessageBox.warning(
-                self, "Телефон", "Не удалось сохранить профиль организации."
-            )
-            return
-        self.saved_profiles[inn] = dict(self.profile)
-        logger.info("Телефон организации сохранён в профиль")
         QMessageBox.information(
             self, "Телефон",
             "Телефон сохранён в профиль организации — подставится в "
@@ -1884,140 +1084,16 @@ class EtrnDialog(QDialog):
         Ошибка или неоднозначное совпадение — просто ничего не делаем:
         при открытии окна оператору не нужен диалог о том, чего нет.
         """
-        rows = getattr(self, "unloading_rows", []) or []
-        if not rows:
-            return
-        row = rows[0]
-        if row["inn"].text().strip():
-            return
-        name = row["name"].text().strip()
-        if not name:
-            return
-        from services.etrn.salon_lookup import find_salon
-
-        city, street = self._point_geo(row)
-        try:
-            found = find_salon(name, city, street)
-        except Exception as exc:  # noqa: BLE001 — окно не должно падать
-            logger.warning("DaData при открытии: %s", type(exc).__name__)
-            return
-        if not found or row["inn"].text().strip():
-            return
-        row["inn"].setText(found["inn"])
-        if found.get("kpp") and not row["kpp"].text().strip():
-            row["kpp"].setText(found["kpp"])
-        self._found_salon = found
-        logger.info("ИНН салона подобран автоматически")
+        presenter.suggest_default_salon_inn(self, _services())
 
     def _cargo_vehicles(self) -> List[Dict[str, Any]]:
-        """Машины с полями из таблицы: масса, габариты и объём правятся тут."""
-        vehicles: List[Dict[str, Any]] = []
-        for row, vehicle in enumerate(self.vehicles):
-            copy = dict(vehicle)
-            for field in ("mass", "length", "width", "height", "volume"):
-                column = CARGO_FIELD_COLUMNS[field]
-                item = self.cargo_table.item(row, column)
-                if item is not None:
-                    copy[field] = item.text().strip()
-            combo = self.cargo_table.cellWidget(
-                row, CARGO_FIELD_COLUMNS["unloading"],
-            )
-            if isinstance(combo, QComboBox):
-                try:
-                    copy["unloading_index"] = int(combo.currentData() or 0)
-                except (TypeError, ValueError):
-                    copy["unloading_index"] = 0
-            loading_combo = self.cargo_table.cellWidget(
-                row, CARGO_FIELD_COLUMNS["loading"],
-            )
-            if isinstance(loading_combo, QComboBox):
-                try:
-                    copy["loading_index"] = int(loading_combo.currentData() or 0)
-                except (TypeError, ValueError):
-                    copy["loading_index"] = 0
-            vehicles.append(copy)
-        return vehicles
+        """Машины с полями из таблицы (делегат ``presenter.cargo_vehicles``)."""
+        return presenter.cargo_vehicles(self)
 
     def collect_extra(self) -> Dict[str, Any]:
         """Дополнительные данные, которых нет в заявке."""
-        extra: Dict[str, Any] = {
-            "order_number": self.order_number.text().strip(),
-            "order_date": self.order_date.text().strip(),
-            "order_extra": self.order_extra.text().strip(),
-            "signer_fio": self.signer_fio.text().strip(),
-            "signer_position": self.signer_position.text().strip(),
-            # Заказчик перевозки: в Т1 у него обязательны наименование, ИНН
-            # и телефон. В заявке их может не быть — тогда берём из окна.
-            "customer_name": self.customer_name.text().strip(),
-            "customer_inn": self.customer_inn.text().strip(),
-            # Телефоны сторон: в Т1 они обязательны, а в карточках их
-            # часто нет — введённое в окне главнее карточки.
-            "customer_phone": self.customer_phone.text().strip(),
-            # Запись справочника (КПП, адрес, руководитель): сервис берёт
-            # её реквизиты целиком, поля окна — только правку.
-            "customer_record": self._customer_record,
-            # Точки маршрута: в Т1 по одному месту погрузки и выгрузки.
-            "loading_index": int(self.loading_combo.currentData() or 0),
-            "unloading_index": 1,
-            # Места выгрузки — все блоки окна: точки заявки, выгрузки машин
-            # и добавленные вручную. Сервис делает по файлу на каждый.
-            "unloading_points": self._unloading_points_payload(),
-            "carrier_phone": self.carrier_phone.text().strip(),
-            # Идентификаторы участников ЭДО для ИдФайл.
-            "carrier_id": self.carrier_edo_id.text().strip(),
-            "consignee_id": self.consignee_edo_id.text().strip(),
-            "consignee_name": self.consignee_name.text().strip(),
-            "consignee_inn": self.consignee_inn.text().strip(),
-            "consignee_kpp": self.consignee_kpp.text().strip(),
-            "consignee_phone": self.consignee_phone.text().strip(),
-            "vehicle": {
-                "type": self.vehicle_type.text().strip(),
-                "capacity": self.vehicle_capacity.text().strip(),
-                "volume": self.vehicle_volume.text().strip(),
-                "owner_type": str(self.owner_type.currentData() or "1"),
-                "lease": self._lease_payload("vehicle"),
-            },
-            "trailer": {
-                "type": self.trailer_type.text().strip(),
-                "capacity": self.trailer_capacity.text().strip(),
-                "volume": self.trailer_volume.text().strip(),
-                "owner_type": str(self.trailer_owner_type.currentData() or "1"),
-                "lease": self._lease_payload("trailer"),
-            },
-            "loading_date": self.loading_date.text().strip(),
-            "loading_time": self.loading_time.text().strip(),
-            "loading_depart_time": self.loading_depart_time.text().strip(),
-            "loading_timezone": self.loading_timezone.text().strip(),
-        }
-        terminal = {
-            "name": self.terminal_name.text().strip(),
-            "inn": self.terminal_inn.text().strip(),
-            "kpp": self.terminal_kpp.text().strip(),
-            "phone": self.terminal_phone.text().strip(),
-        }
-        if terminal["name"]:
-            extra["terminal"] = terminal
-        return extra
+        return presenter.collect_extra(self)
 
-    def _unloading_points_payload(self) -> List[Dict[str, Any]]:
-        """
-        Места выгрузки для сервиса: точка + реквизиты из её блока.
-
-        Порядок совпадает с блоками окна — по нему нумеруются накладные.
-        """
-        payload: List[Dict[str, Any]] = []
-        for row in getattr(self, "unloading_rows", []) or []:
-            point = dict(row.get("point") or {})
-            values = self._row_values(row)
-            point.update({
-                "name": values["name"],
-                "salon_name": values["name"],
-                "salon_inn": values["inn"],
-                "salon_kpp": values["kpp"],
-                "salon_phone": values["phone"],
-            })
-            payload.append(point)
-        return payload
 
     def collect_data(self, extra_override: Optional[Dict[str, Any]] = None
                      ) -> Dict[str, Any]:
@@ -2027,25 +1103,7 @@ class EtrnDialog(QDialog):
         :param extra_override: поля, которые временно главнее формы —
             генерация по всем салонам подставляет реквизиты своего блока
         """
-        role = ROLE_VALUES.get(self.role_combo.currentText(), "expeditor")
-        # Телефон, введённый в окне, — часть профиля: он попадает в
-        # СвГО/Контакт/Тлф сразу, а на диск сохраняется при генерации файла.
-        phone = self.org_phone.text().strip()
-        if phone:
-            self.profile = dict(self.profile, phone=phone)
-        extra = self.collect_extra()
-        if extra_override:
-            extra.update(extra_override)
-        return build_title_data(
-            self.contract,
-            self._cargo_vehicles(),
-            own_org=self.profile,
-            role=role,
-            number=(extra.get("document_number") or "").strip()
-            or self.number_edit.text().strip(),
-            address_of=self.address_of,
-            extra=extra,
-        )
+        return presenter.collect_data(self, extra_override)
 
     # ─────────────────────────────────────────────────────────
     # Проверка и генерация
@@ -2070,116 +1128,59 @@ class EtrnDialog(QDialog):
         """
         Кнопка «🤖 Подсказать»: заполняет пустые характеристики по моделям.
 
-        Сначала справочник (проверенные данные), затем GigaChat — черновик.
-        Ничего не применяется без подтверждения оператора: у языковой
-        модели цифры могут быть неверными, а масса в накладной — не то
-        место, где это допустимо.
+        План (кэш по модели, справочник → GigaChat, строки для вопроса)
+        собирает презентер; окно спрашивает оператора и применяет к таблице.
         """
-        from services.etrn.model_specs import KIND_CARGO
-        from services.etrn.model_specs_llm import (
-            CONFIDENCE_MIN,
-            SpecsUnavailable,
-            apply_result,
-            ask_model_specs,
-        )
+        from services.etrn import model_specs_llm
 
-        fields = ("mass", "length", "width", "height", "volume")
-        plans = []
-        # Кэш по модели: одна и та же модель в разных строках должна получить
-        # ОДНИ цифры. Иначе GigaChat отвечает на каждую строку по-своему, и
-        # в таблице появляются разные массы у одинаковых машин (баг 06.12.2026).
-        by_model: Dict[str, Dict[str, Any]] = {}
-        for row, vehicle in enumerate(self.vehicles):
-            model = str(vehicle.get("brand_model") or "").strip()
-            if not model:
-                continue
-            empty = [
-                field for field in fields
-                if not (self.cargo_table.item(row, CARGO_FIELD_COLUMNS[field]) or
-                        QTableWidgetItem()).text().strip()
-            ]
-            if not empty:
-                continue
-            spec = by_model.get(model)
-            if spec is None:
-                spec = self._model_spec(KIND_CARGO, model)
-                if spec:
-                    by_model[model] = spec
-            if spec:
-                plans.append({"row": row, "model": model, "values": spec,
-                              "source": "справочник", "confidence": 1.0})
-                continue
-            try:
-                result = ask_model_specs(KIND_CARGO, model)
-            except SpecsUnavailable as exc:
-                logger.warning("GigaChat недоступен: %s", type(exc).__name__)
-                QMessageBox.warning(
-                    self, "Подсказка характеристик",
-                    "GigaChat недоступен. Проверьте ключ в настройках или "
-                    "впишите массу вручную.",
-                )
-                return
-            if result:
-                by_model[model] = result["values"]
-                plans.append({"row": row, "model": model,
-                              "values": result["values"], "source": "GigaChat",
-                              "confidence": result.get("confidence", 0.0)})
-
-        if not plans:
+        plan = presenter.suggest_specs_plan(self, _services())
+        if plan.unavailable:
+            QMessageBox.warning(
+                self, "Подсказка характеристик",
+                "GigaChat недоступен. Проверьте ключ в настройках или "
+                "впишите массу вручную.",
+            )
+            return
+        if not plan.plans:
             QMessageBox.information(
                 self, "Подсказка характеристик",
                 "Нет моделей с пустыми характеристиками — либо ничего не "
                 "нашлось в справочнике и у GigaChat.",
             )
             return
-
-        lines = []
-        for plan in plans:
-            values = plan["values"]
-            mass = values.get("mass_kg") or "—"
-            size = " × ".join(
-                str(values.get(key) or "—")
-                for key in ("length_m", "width_m", "height_m")
-            )
-            note = ""
-            if plan["source"] == "GigaChat" and plan["confidence"] < CONFIDENCE_MIN:
-                note = f" (уверенность {plan['confidence']:.2f} — проверьте)"
-            lines.append(
-                f"{plan['model']}: {mass} кг, {size} м{note} "
-                f"[{plan['source']}]"
-            )
         answer = QMessageBox.question(
             self, "Подсказка характеристик",
-            "Заполнить пустые поля?\n\n" + "\n".join(lines),
+            "Заполнить пустые поля?\n\n" + "\n".join(plan.lines),
             QMessageBox.Yes | QMessageBox.No, QMessageBox.No,
         )
         if answer != QMessageBox.Yes:
             return
-
-        for plan in plans:
-            row = plan["row"]
-            values = plan["values"]
-            for field, spec_field in _SPEC_FIELDS.items():
+        for item in plan.plans:
+            row = item["row"]
+            values = item["values"]
+            for field_name, spec_field in _SPEC_FIELDS.items():
                 value = str(values.get(spec_field) or "").strip()
-                item = self.cargo_table.item(row, CARGO_FIELD_COLUMNS[field])
-                if value and item is not None and not item.text().strip():
-                    item.setText(value)
-                    if plan["source"] == "GigaChat":
-                        self._mark_draft(item)
+                cell = self.cargo_table.item(
+                    row, CARGO_FIELD_COLUMNS[field_name],
+                )
+                if value and cell is not None and not cell.text().strip():
+                    cell.setText(value)
+                    if item["source"] == "GigaChat":
+                        self._mark_draft(cell)
             mass = str(values.get("mass_kg") or "").strip()
-            item = self.cargo_table.item(row, CARGO_FIELD_COLUMNS["mass"])
-            if mass and item is not None and not item.text().strip():
-                item.setText(mass)
-                if plan["source"] == "GigaChat":
-                    self._mark_draft(item)
-            if plan["source"] == "GigaChat":
-                apply_result(KIND_CARGO, plan["model"], {
-                    "values": values, "confidence": plan["confidence"],
+            cell = self.cargo_table.item(row, CARGO_FIELD_COLUMNS["mass"])
+            if mass and cell is not None and not cell.text().strip():
+                cell.setText(mass)
+                if item["source"] == "GigaChat":
+                    self._mark_draft(cell)
+            if item["source"] == "GigaChat":
+                model_specs_llm.apply_result(KIND_CARGO, item["model"], {
+                    "values": values, "confidence": item["confidence"],
                 })
-        logger.info("Подсказка характеристик применена: %s", len(plans))
+        logger.info("Подсказка характеристик применена: %s", len(plan.plans))
         QMessageBox.information(
             self, "Подсказка характеристик",
-            f"Заполнено строк: {len(plans)}. Проверьте данные перед "
+            f"Заполнено строк: {len(plan.plans)}. Проверьте данные перед "
             "формированием файла.",
         )
 
@@ -2196,25 +1197,10 @@ class EtrnDialog(QDialog):
 
     def _refresh_cargo_from_specs(self) -> None:
         """Подставляет в таблицу груза значения из справочника моделей."""
-        for row, vehicle in enumerate(self.vehicles):
-            spec = self._model_spec(KIND_CARGO, vehicle.get("brand_model"))
-            if not spec:
-                continue
-            pairs = (
-                (CARGO_FIELD_COLUMNS["mass"], spec.get("mass_kg")),
-                (CARGO_FIELD_COLUMNS["length"], spec.get("length_m")),
-                (CARGO_FIELD_COLUMNS["width"], spec.get("width_m")),
-                (CARGO_FIELD_COLUMNS["height"], spec.get("height_m")),
-                (CARGO_FIELD_COLUMNS["volume"], spec.get("volume_m3")),
-            )
-            for column, value in pairs:
-                item = self.cargo_table.item(row, column)
-                if item is not None and not item.text().strip() and value:
-                    item.setText(str(value))
+        presenter.refresh_cargo_from_specs(self, _services())
 
     def _on_check(self) -> None:
-        data = self.collect_data()
-        problems = validate(data)
+        problems = presenter.check_problems(self)
         if problems:
             QMessageBox.warning(
                 self, "Проверка данных",
@@ -2268,17 +1254,7 @@ class EtrnDialog(QDialog):
         ответит «Доступ запрещён». Спрашиваем оператора: сформировать всё
         равно или сначала исправить идентификаторы.
         """
-        try:
-            data = self.collect_data()
-        except Exception as exc:  # noqa: BLE001 — проверка не важнее сборки
-            logger.warning("Участники ЭДО: данные не собраны (%s)",
-                           type(exc).__name__)
-            return True
-        problems = participant_problems(
-            (data.get("sender") or {}).get("id"),
-            (data.get("carrier") or {}).get("id"),
-            (data.get("consignee") or {}).get("id"),
-        )
+        problems = presenter.participant_issues(self)
         if not problems:
             return True
         answer = QMessageBox.question(
@@ -2412,86 +1388,26 @@ class EtrnDialog(QDialog):
         """
         Проверяет, что у каждой машины указана выгрузка.
 
-        Иначе машина попадает во все накладные сразу — их сумма больше
-        числа машин (дефект 07.12.2026: 12 машин в первой накладной).
+        Текст проблем собирает презентер; окно его показывает.
         """
-        multiple_unloadings = len(self.unloading_rows) > 1
-        multiple_loadings = len(self.contract.loadings or []) > 1
-        no_unloading = []
-        no_loading = []
-        for number, vehicle in enumerate(self._cargo_vehicles(), start=1):
-            vin = str(vehicle.get("vin") or "").strip() or f"строка {number}"
-            if multiple_unloadings and not vehicle.get("unloading_index"):
-                no_unloading.append(vin)
-            if multiple_loadings and not vehicle.get("loading_index"):
-                no_loading.append(vin)
-        if not no_unloading and not no_loading:
+        message = presenter.cargo_distribution_message(self)
+        if message is None:
             return True
-        parts = ["В таблице «Груз» есть колонки «Погрузка» и «Выгрузка» — "
-                 "выберите их для каждой машины."]
-        if no_unloading:
-            preview = ", ".join(no_unloading[:5])
-            more = f" и ещё {len(no_unloading) - 5}" if len(no_unloading) > 5 else ""
-            parts.append(
-                f"Не указано место выгрузки у {len(no_unloading)} машин: "
-                f"{preview}{more}."
-            )
-        if no_loading:
-            preview = ", ".join(no_loading[:5])
-            more = f" и ещё {len(no_loading) - 5}" if len(no_loading) > 5 else ""
-            parts.append(
-                f"Не указано место погрузки у {len(no_loading)} машин: "
-                f"{preview}{more}."
-            )
-        parts.append("Иначе машина попадёт во все накладные сразу.")
-        QMessageBox.warning(self, "Не распределён груз", "\n\n".join(parts))
+        QMessageBox.warning(self, "Не распределён груз", message)
         return False
 
     @staticmethod
     def next_document_number(number: str, offset: int) -> str:
-        """
-        Номер накладной для N-го салона.
+        """Номер накладной для N-го салона (делегат презентера, S1.5)."""
+        return presenter.next_document_number(number, offset)
 
-        Если номер оканчивается на «-42» (обычная практика нумерации
-        заявок), номер растёт: 07122026-42, 07122026-43, … Иначе к номеру
-        добавляется «/2», «/3» — чтобы файлы не путались.
-        """
-        text = str(number or "").strip()
-        if not text:
-            return ""
-        if offset <= 0:
-            return text
-        match = re.search(r"^(.*?)(\d+)$", text)
-        if match:
-            prefix, digits = match.group(1), match.group(2)
-            return f"{prefix}{int(digits) + offset:0{len(digits)}d}"
-        return f"{text}/{offset + 1}"
-
-    def _cargo_pairs(self) -> List[tuple]:
-        """
-        Уникальные пары (погрузка, выгрузка) по машинам.
-
-        Одна накладная Т1 = одно место погрузки + один грузополучатель.
-        Если складов 2–5 и салонов несколько, файлов столько, сколько пар.
-        """
-        pairs: List[tuple] = []
-        for vehicle in self._cargo_vehicles():
-            key = (
-                int(vehicle.get("loading_index") or 0),
-                int(vehicle.get("unloading_index") or 0),
-            )
-            if key not in pairs:
-                pairs.append(key)
-        pairs.sort()
-        return pairs
 
     def _on_generate_all(self) -> None:
         """
         Формирует файл на КАЖДУЮ пару «погрузка + выгрузка».
 
-        В Т1 по одному месту погрузки и выгрузки, поэтому перевозка
-        с двух складов в четыре салона — это столько накладных, сколько
-        пар; каждая берёт машины своей пары и реквизиты своего салона.
+        План (пары, номера, override-словари) считает презентер; окно
+        ведёт курсор, вызывает ``_generate_one`` и показывает итоги.
         """
         rows = getattr(self, "unloading_rows", []) or []
         if len(rows) < 2 and len(self.contract.loadings or []) < 2:
@@ -2506,8 +1422,8 @@ class EtrnDialog(QDialog):
         if not self._check_cargo_distribution():
             return
 
-        pairs = self._cargo_pairs()
-        if not pairs:
+        plan = presenter.generation_plan(self)
+        if not plan:
             QMessageBox.warning(
                 self, "По всем", "Нет ни одной машины с указанными местами.",
             )
@@ -2517,29 +1433,8 @@ class EtrnDialog(QDialog):
         created: List[str] = []
         base_number = self.number_edit.text().strip()
         try:
-            for number, (loading_number, unloading_number) in enumerate(pairs, 1):
-                row = rows[unloading_number - 1] if 0 < unloading_number <= len(rows) else None
-                values = self._row_values(row) if row else {
-                    "name": self.consignee_name.text().strip(),
-                    "inn": self.consignee_inn.text().strip(),
-                    "kpp": self.consignee_kpp.text().strip(),
-                    "phone": self.consignee_phone.text().strip(),
-                }
-                override = {
-                    "loading_index": loading_number,
-                    "unloading_index": unloading_number,
-                    # У каждой накладной свой номер.
-                    "document_number": self.next_document_number(
-                        base_number, number - 1,
-                    ),
-                    "consignee_name": values["name"],
-                    "consignee_inn": values["inn"],
-                    "consignee_kpp": values["kpp"],
-                    "consignee_phone": values["phone"],
-                    # У каждого салона свой оператор ЭДО и свой идентификатор.
-                    "consignee_id": str(values.get("edo_id") or ""),
-                }
-                path = self._generate_one(show_ready=False, extra=override)
+            for item in plan:
+                path = self._generate_one(show_ready=False, extra=item.override)
                 if path:
                     created.append(path)
         finally:
@@ -2554,7 +1449,7 @@ class EtrnDialog(QDialog):
         # Прежние копии этого рейса удаляем, оставляя все новые файлы.
         self._remove_previous_files(created[0], keep=created)
         self.number_edit.setText(
-            self.next_document_number(base_number, len(pairs))
+            presenter.next_document_number(base_number, len(plan))
         )
         self._show_files_created(created)
 
@@ -2578,29 +1473,8 @@ class EtrnDialog(QDialog):
 
     @staticmethod
     def _problems_hint(problems: List[str]) -> str:
-        """
-        Подсказка, где исправить: оператор не обязан помнить структуру окна.
-
-        Сообщение «заказчик перевозки: не заполнен телефон» само по себе не
-        говорит, что поле — в блоке «Стороны» (жалоба 07.12.2026).
-        """
-        text = " ".join(problems)
-        hints = []
-        if any(word in text for word in (
-            "заказчик", "перевозчик", "грузополучатель", "телефон", "ИНН"
-        )):
-            hints.append("реквизиты сторон — блок «Стороны»")
-        if any(word in text for word in ("масса", "габарит", "груз")):
-            hints.append("груз — таблица «Груз» (масса, длина, ширина, высота)")
-        if "погрузка" in text:
-            hints.append("погрузка — блок «Погрузка»")
-        if any(word in text for word in ("транспорт", "прицеп", "номер")):
-            hints.append("транспорт — блок «Водитель и транспорт»")
-        if any(word in text for word in ("документ", "заявка")):
-            hints.append("номер и дата — блок «Документ»")
-        if not hints:
-            return ""
-        return "Где исправить:\n" + "\n".join(f"• {hint}" for hint in hints)
+        """Подсказка, где исправить (делегат ``presenter.problems_hint``)."""
+        return presenter.problems_hint(problems)
 
     def _remove_previous_files(self, keep_path: str,
                                keep: Optional[List[str]] = None) -> None:
@@ -2645,22 +1519,7 @@ class EtrnDialog(QDialog):
 
     def _file_summary(self) -> str:
         """Что попало в файл: грузополучатель, машин, масса."""
-        count = 0
-        total_mass = 0.0
-        for number in range(self.cargo_table.rowCount()):
-            item = self.cargo_table.item(number, CARGO_FIELD_COLUMNS["mass"])
-            if item is None or not item.text().strip():
-                continue
-            count += 1
-            try:
-                total_mass += float(item.text().replace(",", ".").strip())
-            except ValueError:
-                pass
-        salon = self.consignee_name.text().strip() or "—"
-        line = f"Грузополучатель: {salon}\nМашин: {count}"
-        if total_mass:
-            line += f", масса: {total_mass:.0f} кг"
-        return line
+        return presenter.file_summary(self)
 
     def _open_folder(self, folder: str) -> None:
         """Открывает папку в проводнике (Windows) или через QDesktopServices."""
