@@ -69,13 +69,6 @@ from core.etrn.format import (
     WATCHER_PARTIES,
     watchers_for_cargo,
 )
-from core.etrn.naming import (
-    file_name_matches,
-    id_file_problems,
-    sha256_of,
-)
-from core.etrn.parser import IncomingTitleError, parse_title
-from db.crud.etrn_incoming import find_incoming, save_incoming
 from ui.etrn_incoming_dialog import IncomingTitleDialog
 from core.etrn import validate
 from services.etrn import build_title_data
@@ -91,6 +84,14 @@ from services.etrn.generation import (
     remove_previous_titles,
     title_path,
     write_title,
+)
+from services.etrn.incoming import (
+    IncomingFileError,
+    incoming_form,
+    incoming_vehicles,
+    load_incoming_file,
+    remember_incoming,
+    split_incoming_datetime,
 )
 from services.etrn.profile import (
     all_profiles,
@@ -589,39 +590,17 @@ class EtrnDialog(QDialog):
         if not path:
             return
         try:
-            with open(path, "rb") as handle:
-                payload = handle.read()
-        except OSError as exc:
-            QMessageBox.warning(self, "Входящая ЭТрН", f"Файл не прочитан: {exc}")
-            return
-        try:
-            title = parse_title(payload)
-        except IncomingTitleError as exc:
+            loaded = load_incoming_file(path)
+        except IncomingFileError as exc:
             QMessageBox.warning(self, "Входящая ЭТрН", str(exc))
             return
-
-        # Замечания о файле: имя и формат идентификатора, повторная загрузка.
-        checksum = sha256_of(payload)
-        notes = list(id_file_problems(title.get("id_file", "")))
-        if not file_name_matches(title.get("id_file", ""), os.path.basename(path)):
-            notes.append(
-                "Имя файла на диске не совпадает с @ИдФайл: при передаче "
-                "такой файл отклонят (правило формата)."
-            )
-        previous = None
-        try:
-            previous = find_incoming(title.get("id_file", ""), checksum)
-        except Exception as exc:  # noqa: BLE001 — журнал не должен ломать импорт
-            logger.warning("Журнал входящих: %s", type(exc).__name__)
-        if previous:
-            notes.append(
-                "Этот файл уже разбирали "
-                f"{previous.get('processed_at', '')}: похоже на повторную загрузку."
-            )
+        # Замечания (формат ИдФайл, имя файла, повтор) собраны сервисом.
         dialog = IncomingTitleDialog(
-            self, title,
-            self._incoming_applier(title, path, checksum),
-            notes=notes,
+            self, loaded.title,
+            self._incoming_applier(
+                loaded.title, loaded.path, loaded.checksum,
+            ),
+            notes=list(loaded.notes),
         )
         dialog.exec_()
 
@@ -634,101 +613,27 @@ class EtrnDialog(QDialog):
                           checksum: str, _title: Dict[str, Any]) -> None:
         """Переносит данные в форму и записывает файл в журнал."""
         self._apply_incoming(title)
-        try:
-            save_incoming(
-                id_file=str(title.get("id_file") or ""),
-                sha256=checksum,
-                title=title,
-                file_name=os.path.basename(path),
-            )
-        except Exception as exc:  # noqa: BLE001 — журнал не должен мешать
-            logger.warning("Журнал входящих: %s", type(exc).__name__)
+        remember_incoming(title, path, checksum)
 
     @staticmethod
     def _split_datetime(value: Any) -> Dict[str, str]:
         """
         Разбирает дату-время файла: «02.11.2026T12:00:00+03:00».
 
-        Возвращает дату, время и часовой пояс. В накладных JCS время идёт
-        слитно с датой, и без разбора поле даты получало мусор
-        («02.11.2026T12:00:00+03:00»), из-за чего файл не проходил схему
-        (дефект 11.12.2026).
+        Делегат ``services.etrn.incoming.split_incoming_datetime`` (оставлен
+        для совместимости тестов и внешних вызовов).
         """
-        raw = str(value or "").strip()
-        match = re.match(
-            r"(\d{2}\.\d{2}\.\d{4})"
-            r"(?:[T ](\d{2}:\d{2})(?::\d{2})?([+-]\d{2}:\d{2})?)?",
-            raw,
-        )
-        if not match:
-            return {"date": raw, "time": "", "timezone": ""}
-        return {
-            "date": match.group(1),
-            "time": match.group(2) or "",
-            "timezone": match.group(3) or "",
-        }
-
-    @staticmethod
-    def _positive_int(value: Any) -> int:
-        """Целое положительное из строки («10 000» / «10000»), иначе 0."""
-        digits = "".join(ch for ch in str(value or "") if ch.isdigit())
-        try:
-            return int(digits)
-        except (TypeError, ValueError):
-            return 0
+        return split_incoming_datetime(value)
 
     @staticmethod
     def _incoming_vehicles(title: Dict[str, Any]) -> List[Dict[str, str]]:
         """
         Позиции груза → перевозимые машины.
 
-        В ``НаимГруз`` VIN может идти в конце («JETOUR DASHING EC3...»),
-        а может быть склеено НЕСКОЛЬКО машин в одной позиции — так делают
-        накладные JCS: «LMGMU1G89T1331711 M8MC LMGMU1G88T1331764 M8MC ...».
-        Одна позиция на четыре машины ломала импорт: в таблице появлялась
-        одна строка без массы (дефект 11.12.2026).
-
-        Массу позиции при нескольких VIN делим между машинами: сумма
-        сохраняется, а оператор поправит точные значения.
+        Делегат ``services.etrn.incoming.incoming_vehicles`` (оставлен для
+        совместимости тестов и внешних вызовов).
         """
-        vehicles: List[Dict[str, str]] = []
-        for item in title.get("cargo") or []:
-            name = str(item.get("name") or "").strip()
-            upper = name.upper()
-            matches = list(re.finditer(r"[A-HJ-NPR-Z0-9]{17}", upper))
-            if not matches:
-                vehicles.append({
-                    "vin": "", "brand_model": name,
-                    "mass": str(item.get("mass") or ""),
-                    "length": str(item.get("length") or ""),
-                    "width": str(item.get("width") or ""),
-                    "height": str(item.get("height") or ""),
-                })
-                continue
-            total_mass = EtrnDialog._positive_int(item.get("mass"))
-            pieces = len(matches)
-            share = total_mass // pieces if total_mass else 0
-            for index, match in enumerate(matches):
-                vin = match.group(0)
-                # Марка — текст после VIN до следующего VIN; если пусто —
-                # текст перед первым VIN (наш обычный формат).
-                end = matches[index + 1].start() if index + 1 < pieces else len(name)
-                brand = name[match.end():end].strip(" -,;")
-                if not brand:
-                    brand = name[:matches[0].start()].strip(" -,;")
-                mass = str(share) if share else ""
-                if share and index == 0 and total_mass % pieces:
-                    mass = str(share + total_mass % pieces)
-                vehicles.append({
-                    "vin": vin,
-                    "brand_model": brand or name,
-                    "mass": mass,
-                    "length": str(item.get("length") or ""),
-                    "width": str(item.get("width") or ""),
-                    "height": str(item.get("height") or ""),
-                    "places": "1",
-                })
-        return vehicles
+        return incoming_vehicles(title)
 
     def _apply_incoming(self, title: Dict[str, Any]) -> None:
         """
@@ -736,91 +641,77 @@ class EtrnDialog(QDialog):
 
         Заменяются номер, дата, транспорт и груз; заказчик и заявка
         заполняются, только если в форме пусто, — чужой документ не должен
-        затирать уже введённые реквизиты наших сторон.
+        затирать уже введённые реквизиты наших сторон. Маппинг «титул →
+        значения» — в ``services.etrn.incoming.incoming_form``.
         """
-        title = title or {}
-        if title.get("number"):
-            self.number_edit.setText(str(title["number"]))
-        if title.get("date"):
-            self.date_edit.setText(str(title["date"]))
-        if title.get("order_number") and not self.order_number.text().strip():
-            self.order_number.setText(str(title["order_number"]))
-        if title.get("order_date") and not self.order_date.text().strip():
-            self.order_date.setText(str(title["order_date"]))
+        form = incoming_form(title or {})
+        if form.number:
+            self.number_edit.setText(form.number)
+        if form.date:
+            self.date_edit.setText(form.date)
+        if form.order_number and not self.order_number.text().strip():
+            self.order_number.setText(form.order_number)
+        if form.order_date and not self.order_date.text().strip():
+            self.order_date.setText(form.order_date)
 
-        customer = title.get("customer") or {}
-        if customer.get("name") and not self.customer_name.text().strip():
-            self.customer_name.setText(str(customer["name"]))
-            if customer.get("inn") and not self.customer_inn.text().strip():
-                self.customer_inn.setText(str(customer["inn"]))
-            if customer.get("phone") and not self.customer_phone.text().strip():
-                self.customer_phone.setText(str(customer["phone"]))
+        if form.customer_name and not self.customer_name.text().strip():
+            self.customer_name.setText(form.customer_name)
+            if form.customer_inn and not self.customer_inn.text().strip():
+                self.customer_inn.setText(form.customer_inn)
+            if form.customer_phone and not self.customer_phone.text().strip():
+                self.customer_phone.setText(form.customer_phone)
 
-        vehicle = title.get("vehicle") or {}
-        if vehicle.get("type"):
-            self.vehicle_type.setText(str(vehicle["type"]))
-        if vehicle.get("capacity"):
-            self.vehicle_capacity.setText(str(vehicle["capacity"]))
-        if vehicle.get("volume"):
-            self.vehicle_volume.setText(str(vehicle["volume"]))
-        if vehicle.get("owner_type"):
-            index = self.owner_type.findData(str(vehicle["owner_type"]))
+        if form.vehicle_type:
+            self.vehicle_type.setText(form.vehicle_type)
+        if form.vehicle_capacity:
+            self.vehicle_capacity.setText(form.vehicle_capacity)
+        if form.vehicle_volume:
+            self.vehicle_volume.setText(form.vehicle_volume)
+        if form.vehicle_owner_type:
+            index = self.owner_type.findData(form.vehicle_owner_type)
             if index >= 0:
                 self.owner_type.setCurrentIndex(index)
-        lease = vehicle.get("lease") or {}
-        if lease.get("number"):
-            self.lease_number.setText(str(lease["number"]))
-        if lease.get("date"):
-            self.lease_date.setText(str(lease["date"]))
-        if lease.get("inn"):
-            self.lease_inn.setText(str(lease["inn"]))
+        if form.lease_number:
+            self.lease_number.setText(form.lease_number)
+        if form.lease_date:
+            self.lease_date.setText(form.lease_date)
+        if form.lease_inn:
+            self.lease_inn.setText(form.lease_inn)
 
-        trailer = title.get("trailer") or {}
-        if trailer.get("plate"):
-            self.trailer_type.setText(str(trailer.get("type") or "Прицеп"))
-            if trailer.get("capacity"):
-                self.trailer_capacity.setText(str(trailer["capacity"]))
-            if trailer.get("volume"):
-                self.trailer_volume.setText(str(trailer["volume"]))
-            if trailer.get("owner_type"):
-                index = self.trailer_owner_type.findData(
-                    str(trailer["owner_type"]),
-                )
-                if index >= 0:
-                    self.trailer_owner_type.setCurrentIndex(index)
-        trailer_lease = trailer.get("lease") or {}
-        if trailer_lease.get("number"):
-            self.trailer_lease_number.setText(str(trailer_lease["number"]))
-        if trailer_lease.get("date"):
-            self.trailer_lease_date.setText(str(trailer_lease["date"]))
-        if trailer_lease.get("inn"):
-            self.trailer_lease_inn.setText(str(trailer_lease["inn"]))
+        if form.trailer_type:
+            self.trailer_type.setText(form.trailer_type)
+        if form.trailer_capacity:
+            self.trailer_capacity.setText(form.trailer_capacity)
+        if form.trailer_volume:
+            self.trailer_volume.setText(form.trailer_volume)
+        if form.trailer_owner_type:
+            index = self.trailer_owner_type.findData(form.trailer_owner_type)
+            if index >= 0:
+                self.trailer_owner_type.setCurrentIndex(index)
+        if form.trailer_lease_number:
+            self.trailer_lease_number.setText(form.trailer_lease_number)
+        if form.trailer_lease_date:
+            self.trailer_lease_date.setText(form.trailer_lease_date)
+        if form.trailer_lease_inn:
+            self.trailer_lease_inn.setText(form.trailer_lease_inn)
 
-        vehicles = self._incoming_vehicles(title)
-        if vehicles:
-            self.vehicles = vehicles
+        if form.vehicles:
+            self.vehicles = [dict(vehicle) for vehicle in form.vehicles]
             self.cargo_table.setRowCount(len(self.vehicles))
             self._fill_cargo_table()
 
-        loading = title.get("loading") or {}
-        if loading.get("address"):
-            self.loading_address_label.setText(_clean_point_address(
-                loading["address"],
-            ))
-        arrive = self._split_datetime(loading.get("arrive"))
-        depart = self._split_datetime(loading.get("datetime"))
-        date_value = arrive["date"] or depart["date"]
-        if date_value:
-            self.loading_date.setText(date_value)
-        if arrive["time"]:
-            self.loading_time.setText(arrive["time"])
-        elif depart["time"]:
-            self.loading_time.setText(depart["time"])
-        if depart["time"]:
-            self.loading_depart_time.setText(depart["time"])
-        timezone = arrive["timezone"] or depart["timezone"]
-        if timezone and not self.loading_timezone.text().strip():
-            self.loading_timezone.setText(timezone)
+        if form.loading_address:
+            self.loading_address_label.setText(
+                _clean_point_address(form.loading_address)
+            )
+        if form.loading_date:
+            self.loading_date.setText(form.loading_date)
+        if form.loading_time:
+            self.loading_time.setText(form.loading_time)
+        if form.loading_depart_time:
+            self.loading_depart_time.setText(form.loading_depart_time)
+        if form.loading_timezone and not self.loading_timezone.text().strip():
+            self.loading_timezone.setText(form.loading_timezone)
 
         QMessageBox.information(
             self, "Входящая ЭТрН",

@@ -133,13 +133,32 @@ UI/unit/integration не перезапускались: изменены 2 ст
 6 skipped**; ruff — 0. Приватная часть и golden-документы не затронуты.
 Стоп: расхождение XML — откат (не потребовался).
 
-**S1.3. Сервис входящей накладной.**
-Файлы: новый `services/etrn/incoming.py`; правится
-`ui/etrn_dialog.py::_apply_incoming` (99 строк, cx=48).
-Что: разбор → данные формы → склейка VIN/масса/ISO-даты — в сервис.
-Проверка: тесты импорта JCS (16, 21, 25 от 26.11), `tests/unit/etrn/test_etrn_parser.py`.
-Стоп: любое изменение поведения импорта — стоп, это контракт с реальными
-файлами оператора.
+**S1.3. Сервис входящей накладной — ЗАКРЫТ 15.12.2026.**
+Файлы: новый `services/etrn/incoming.py` (324 строки); новый
+`tests/unit/services/test_etrn_incoming.py` (18 тестов); правятся
+`ui/etrn_dialog.py`, `tests/ui/test_ui_etrn_dialog.py` (только адреса двух
+подмен: `save_incoming` и набор парсера/`sha256` — утверждения не менялись),
+`tests/test_tests_layout.py` (unit 127).
+Что: в сервис вынесены `load_incoming_file` (чтение, разбор, замечания по
+`ИдФайл`/имени файла/повтору), `remember_incoming` (журнал входящих),
+`split_incoming_datetime` (ISO-дата JCS), `incoming_vehicles` (склейка
+нескольких VIN, деление массы), `incoming_form` (титул → значения формы,
+57 строк, cx 13) и `IncomingForm`/`IncomingFile`/`IncomingFileError`.
+Окно: `_on_load_incoming` 44 → **22** строки; `_apply_incoming` 97 → **83**
+строки (cx 46 → 36) — только применение значений к виджетам и правило
+«заказчик и заявка — в пустые поля»; `_incoming_vehicles` 51 → 8,
+`_split_datetime` 22 → 8, `_incoming_applied` 13 → 5 (делегаты);
+`_positive_int` убран из окна; файл 3 471 → **3 362** строки, `EtrnDialog`
+3 075 → 2 965 строк, методов 108 → 107. Тексты замечаний и диалогов —
+символ в символ прежние (включая «Имя файла на диске не совпадает…»,
+«Этот файл уже разбирали…» и «Файл не прочитан: …»).
+Проверка: `test_ui_etrn_dialog.py` — 143 passed без изменения утверждений;
+`test_etrn_incoming.py` — 18 passed; `tests/unit/etrn` + `test_etrn_build` +
+`test_etrn_generation` + `test_tests_layout` — всего 984 passed; полный
+`tests/unit` — **3 643 passed / 6 skipped**; ruff — 0. JCS-сценарии
+(несколько VIN, ISO-даты, ИНН аренды) и `test_etrn_parser.py` зелёные;
+`core/etrn/parser.py`, `naming.py`, `db/crud/etrn_incoming.py` не менялись.
+Стоп: изменение поведения импорта — не потребовалось.
 
 **S1.4. Виджеты-блоки.**
 Файлы: новый пакет `ui/etrn/` (`parties_block.py`, `cargo_block.py`,

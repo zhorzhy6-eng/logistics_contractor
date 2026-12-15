@@ -219,7 +219,9 @@ REQUIRED_GROUPS = {
 #: слоёв `tests/unit/core/test_layer_contract.py` — unit 124 → 125.
 #: 15.12.2026, PLAN-A S1.2: добавлен `tests/unit/services/test_etrn_generation.py`
 #: (сервис генерации титула) — unit 125 → 126.
-EXPECTED_FILES = {"unit": 126, "integration": 44, "ui": 97}
+#: 15.12.2026, PLAN-A S1.3: добавлен `tests/unit/services/test_etrn_incoming.py`
+#: (сервис входящей накладной) — unit 126 → 127.
+EXPECTED_FILES = {"unit": 127, "integration": 44, "ui": 97}
 
 #: Файлы, которым положено остаться в корне tests/.
 ROOT_KEEP = {"conftest.py", "test_tests_layout.py"}

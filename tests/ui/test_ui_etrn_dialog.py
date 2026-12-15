@@ -2558,11 +2558,11 @@ def test_incoming_dialog_shows_rows_and_applies(monkeypatch, qt_app):
 
 def test_incoming_applied_writes_ledger(monkeypatch, qt_app, tmp_path, quiet):
     """После переноса файл попадает в журнал входящих."""
-    from ui import etrn_dialog as module
+    from services.etrn import incoming as incoming_module
 
     saved = []
     monkeypatch.setattr(
-        module, "save_incoming",
+        incoming_module, "save_incoming",
         lambda **kwargs: saved.append(kwargs) or 1,
     )
     window = _make_window(monkeypatch, qt_app, tmp_path)
@@ -2586,7 +2586,7 @@ def test_incoming_warns_about_duplicate(monkeypatch, qt_app, tmp_path, quiet):
     загружать нужно, а решение принимает оператор.
     """
     from ui import etrn_dialog as module
-    from core.etrn import parser as parser_module
+    from services.etrn import incoming as incoming_module
 
     window = _make_window(monkeypatch, qt_app, tmp_path)
     payload = b"xml"
@@ -2606,17 +2606,16 @@ def test_incoming_warns_about_duplicate(monkeypatch, qt_app, tmp_path, quiet):
         staticmethod(lambda *args, **kwargs: (str(tmp_path / "чужое.xml"), "")),
     )
     monkeypatch.setattr(
-        parser_module, "parse_title",
+        incoming_module, "parse_title",
         lambda payload: _incoming_title(),
     )
-    monkeypatch.setattr(module, "parse_title", lambda payload: _incoming_title())
-    monkeypatch.setattr(module, "sha256_of", lambda payload: "abc")
+    monkeypatch.setattr(incoming_module, "sha256_of", lambda payload: "abc")
     monkeypatch.setattr(
-        module, "find_incoming",
+        incoming_module, "find_incoming",
         lambda id_file, sha256: {"processed_at": "09.12.2026 10:00"},
     )
     monkeypatch.setattr(
-        module, "file_name_matches", lambda id_file, name: False,
+        incoming_module, "file_name_matches", lambda id_file, name: False,
     )
     (tmp_path / "чужое.xml").write_bytes(payload)
     try:
