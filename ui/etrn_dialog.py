@@ -27,6 +27,13 @@
 
 Qt: в connect — только методы и слоты, без lambda (цикл ссылок
 Python ↔ Qt, см. AGENTS.md § 5.1).
+
+Публичный фасад
+---------------
+Модуль — точка входа для окна ЭТрН: здесь живёт ``EtrnDialog``, отсюда же
+реэкспортируются диалоги, константы и вспомогательные функции (``__all__``).
+Логика без Qt — в ``ui/etrn/presenter.py``, сервисы — в ``services/etrn/``;
+старые импорты и адреса подмены в тестах сохраняются.
 """
 
 from __future__ import annotations
@@ -1550,6 +1557,7 @@ __all__ = [
     "CARGO_COLUMNS",
     "CARGO_FIELD_COLUMNS",
     "EtrnDialog",
+    "IncomingTitleDialog",
     "OrganizationProfileDialog",
     "ROLE_VALUES",
     "_clean_point_address",

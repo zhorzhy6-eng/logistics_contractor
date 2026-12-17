@@ -235,15 +235,38 @@ S1.6/далее). Ориентир S1.5a/S1.5b не делили: объём ш�
 Стоп: расхождений поведения нет — 144 + 27 тестов без правок утверждений;
 страж слоёв зелёный (новый `ui/etrn/presenter.py` не импортирует `db`).
 
-**S1.6. Фасад и отчёт.**
-Файлы: `ui/etrn_dialog.py` (реэкспорт `EtrnDialog`), `docs/STATE.md`.
-Проверка: `from ui.etrn_dialog import EtrnDialog` работает; приватная часть
-не затронута; ruff 0.
-Стоп: приватный прогон хуже известных падений — откат.
+**S1.6. Фасад и отчёт — ЗАКРЫТ 17.12.2026. Этап 1 закрыт.**
+Файлы: `ui/etrn_dialog.py` (+8 строк: абзац докстринга «Публичный фасад» и
+`IncomingTitleDialog` в `__all__`; класс `EtrnDialog` не переносился),
+`docs/PLAN_A.md`, `docs/PLAN_A_ETRN_MAP.md`, `docs/STATE.md`.
+Что проверено (свежий процесс): `from ui.etrn_dialog import EtrnDialog` и
+все реэкспорты работают — `OrganizationProfileDialog`,
+`IncomingTitleDialog`, `long_path`, `_clean_point_address`, `_short_city`,
+`CARGO_COLUMNS`, `CARGO_FIELD_COLUMNS`, `ADD_ORGANIZATION`, `ROLE_VALUES`;
+`OrganizationProfileDialog is ui.etrn.profile_dialog.OrganizationProfileDialog`;
+`IncomingTitleDialog is ui.etrn.incoming_dialog.IncomingTitleDialog is
+ui.etrn_incoming_dialog.IncomingTitleDialog`; `ui.etrn.presenter` в свежем
+процессе не подтягивает PyQt5 (прямых импортов `db` нет — AST-страж).
+`ui/etrn_dialog.py` остался публичным фасадом: `EtrnDialog` в нём же, адреса
+monkeypatch 144 + 27 UI-тестов не менялись.
+Метрики (`tools/plan_a_metrics.py`): `ui/etrn_dialog.py` 1 558 → **1 566**
+(+8 строк фасада), `EtrnDialog` — **1 412 строк / 92 метода** (без
+изменений); M2 — 31 / 111, M3 — 7 + 19, M6 — 66,3 %, M5 — 0.
+Проверка: UI + характеризация — **171 passed** (144 + 27, 47,92 с); unit
+презентера — **20 passed**; полный `tests/unit` — **3 663 passed /
+6 skipped** (4:29); связанные наборы — **859 passed** (2:58); ruff — 0;
+приватная часть (72 файла, `LOGISTICS_PUBLIC_ROOT=...`) — **4 439 passed,
+1 skipped, 7 failed** (8:35) — ровно известные 7 падений, новых нет.
+Стоп: приватный прогон хуже известных падений — не сработал.
+Поведение не менялось: S1.6 — проверочный шаг; изменены только докстринг и
+`__all__` фасада. Живая приёмка ЭТрН оператором ещё не проводилась — это
+точка приёмки этапа 1.
 
-Метрика этапа: M1 (ЭТрН 3 514 → 1 558; ориентир ≤ 900 не достигнут — см.
-S1.5), M2 (`_apply_incoming` cx 48 → 36 (S1.3) → 0 (S1.5, делегат в
-презентер; 8 строк), тест-цель ≤ 15 выполнена).
+Метрика этапа: M1 (ЭТрН 3 514 → 1 558 → 1 566 (S1.6: +8 строк фасада);
+ориентир ≤ 900 не достигнут — см. S1.5), M2 (`_apply_incoming` cx 48 → 36
+(S1.3) → 0 (S1.5, делегат в презентер; 8 строк), тест-цель ≤ 15
+выполнена). **Этап 1 закрыт 17.12.2026** (S1.1–S1.6); следующий — этап 2
+(S2.1), после живой приёмки ЭТрН оператором.
 
 ### Этап 2. Декларативная карта полей бланка (2–3 сессии)
 
