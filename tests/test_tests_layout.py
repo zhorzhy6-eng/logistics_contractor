@@ -226,7 +226,9 @@ REQUIRED_GROUPS = {
 #: ЭТрН перед переносом в presenter) — ui 97 → 98; добавлен
 #: `tests/unit/ui/test_etrn_presenter.py` (чистая логика презентера) —
 #: unit 127 → 128.
-EXPECTED_FILES = {"unit": 128, "integration": 44, "ui": 98}
+#: 17.12.2026, PLAN-A S2.2: добавлен `tests/unit/contracts/test_perevozka_fields.py`
+#: (таблицы групп полей перевозки, 7 групп) — unit 128 → 129.
+EXPECTED_FILES = {"unit": 129, "integration": 44, "ui": 98}
 
 #: Файлы, которым положено остаться в корне tests/.
 ROOT_KEEP = {"conftest.py", "test_tests_layout.py"}
