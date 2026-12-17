@@ -270,13 +270,58 @@ monkeypatch 144 + 27 UI-тестов не менялись.
 
 ### Этап 2. Декларативная карта полей бланка (2–3 сессии)
 
-**S2.1. Зафиксировать эталон.**
-Файлы: `tests/data/golden/*` (только читать),
-`tests/unit/contracts/test_contract_generator_golden.py`, `tools/make_golden.py`.
-Что: прогнать golden как есть, снять актуальный отпечаток. `make_golden.py`
-**не запускать** (AGENTS.md § 4).
-Проверка: golden зелёный до правок.
-Стоп: golden красный до правок — сначала разбираем.
+**S2.1. Зафиксировать эталон — ЗАКРЫТ 17.12.2026.**
+Вход — HEAD `07accd1` (после S1.6 прошёл ETRN-64: новые коммиты и STATE
+прочитаны; запущенные `pythonw.exe ... main.py` закрыты перед прогонами).
+Файлы только читались: `tests/data/golden/*`,
+`tests/unit/contracts/test_contract_generator_golden.py`,
+`tools/make_golden.py`. `make_golden.py` **не запускался**, golden-файлы и
+утверждения тестов не менялись.
+Состав публичных сценариев — 4, каждый `.docx` + `.json`: `ooo`,
+`ip_with_vat`, `ip_without_vat`, `gap` (маршрут с пустой точкой).
+Прогон до правок: golden — **5 passed** (4 сценария +
+`test_golden_dir_has_all_scenarios`, 5,82 с); `tests/unit/contracts`
+целиком — **676 passed** (5:49). Дополнительно полный `tests/unit` —
+**3 664 passed / 6 skipped** (3:51, с `OPENBLAS_NUM_THREADS=1`,
+`OMP_NUM_THREADS=1`, `MKL_NUM_THREADS=1`; первый прогон без ограничения
+потоков дал один `MemoryError` в `test_logs_have_no_personal_data`,
+точечный перепрогон — 1 passed).
+Актуальный отпечаток (5 сравниваемых полей; фактические значения,
+пересчитанные генерацией во временную папку, совпали с golden JSON):
+
+| Сценарий | `paragraphs` | `tables` | `body` | `placeholders_left` | `sha256_text` |
+|---|---:|---:|---:|---:|---|
+| `gap` | 110 | 9 | 119 | 0 | `e288d948e91dfe36f7331a3fda1b9dc8ae038097cf7310501ee768101087bd8e` |
+| `ip_with_vat` | 104 | 6 | 110 | 0 | `4fa3b9359895fae6647307412525e6b30a934e464943d726dd2e66eaf4f02e03` |
+| `ip_without_vat` | 101 | 6 | 107 | 0 | `68f969e24c27a1eec8635b370534403d1bc2861eb4a630e8cb3e43e4f7dcd511` |
+| `ooo` | 104 | 6 | 110 | 0 | `64b82ad6f0928c714d78c520202aff46b1dd08b7fa2dc3de810997fd7098e11d` |
+
+SHA256 golden-файлов (байты, до и после прогонов совпали):
+
+| Файл | Байт | SHA256 |
+|---|---:|---|
+| `gap.docx` | 576131 | `a2cdb6600a37c33d40c926c2b56522c063da9568c9c38beb4b169e8134298171` |
+| `gap.json` | 64537 | `2115ee366bc585b1c5f7f755dad0a373af47a4840be3f49a0ead186a34016ece` |
+| `ip_with_vat.docx` | 575783 | `87ba12d0e1bf42243ac418fc6c8f94a4136dedbbefa651ff65c8782d9b932e03` |
+| `ip_with_vat.json` | 62642 | `0ccdad98989df41dbab8d84570f17484e5ff15b861bad7d1de7f480b1149d8b1` |
+| `ip_without_vat.docx` | 575295 | `847345547ea5c876c0eafb212c1fe0a4720ab91a149188109857653c0e8a2953` |
+| `ip_without_vat.json` | 60222 | `fed73bda59e205f6409c1709c84aecf7f0493abf3a360c08934c2d360b9ffaf6` |
+| `ooo.docx` | 575608 | `8dd45bde14eed259319af546120599759b1eb5ccb1fdb659860e0ac4f9a0c555` |
+| `ooo.json` | 62534 | `84208a276532649769721d3e90797af2fdd9cdbe7b0a6078356b5433afcb66b2` |
+
+Проверка: ruff — 0; `tools/plan_a_metrics.py` без изменений: M1
+`core/contracts/perevozka/generator.py` **1 955** строк,
+`_build_replacements_map` **691** строка, cx **78**,
+`ui/etrn_dialog.py` 1 566; M2 — **31** / **111**; M3 — **7 + 19**;
+M5 — **0**; M6 — **66,3 %**; тест-файлов 271 (unit 128, ui 98,
+integration 44, root 1), тест-функций 5 537. Код приложения и тесты не
+менялись, `core/contracts/perevozka/generator.py` не трогался.
+Стоп: golden зелёный до правок.
+Замечание на будущее: S2.3 по плану меняет
+`core/contracts/perevozka/generator.py`, а AGENTS.md § 4 относит
+`core/contracts/{perevozka,formika,logistiks_rus,arenda_ts}/*` к
+«не трогать» — перед S2.3 нужно отдельное подтверждение Сергея
+(в S2.1 оно не требовалось).
 
 **S2.2. Таблицы групп полей.**
 Файлы: новый `core/contracts/perevozka/fields.py`.
