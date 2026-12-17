@@ -564,6 +564,49 @@ def _settlement_from_address(address: str) -> str:
     return candidate if candidate and _sane_city(candidate) else ""
 
 
+#: Частицы в дефисных названиях городов: «Ростов-на-Дону» пишется со
+#: строчной, а не «Ростов-На-Дону».
+_CITY_PARTICLES = frozenset({
+    "на", "в", "во", "и", "у", "за", "под", "по", "к", "о", "об", "от", "до",
+})
+
+#: Маркер региона в адресе: после него без «г.» часто стоит город
+#: («344064, Ростовская обл., Ростов-на-Дону, ул. Вавилова, 67 Д»).
+_REGION_RE = re.compile(r"(?:обл\.?|область|край|респ\.?|республика)",
+                        re.IGNORECASE)
+
+#: Служебные слова, которые не город, а район/улица.
+_NOT_CITY_PARTS = ("район", "р-н", "округ", "ул.", "улица", "шоссе", "ш.",
+                   "проспект", "пр-т", "переулок", "пер.", "проезд", "дом",
+                   "д.")
+
+
+def _region_city(address: str) -> str:
+    """
+    Город из адреса без маркера «г.»: «Ростовская обл., Ростов-на-Дону, …».
+
+    `settlement_from_address` ищет только «г.», «с.», «д.» и т. п. — адрес
+    Ростова-на-Дону записан без них, и город выпадал из маршрута (ETRN-64).
+    Берётся следующий сегмент после «обл./край/респ.», если это действительно
+    город, а не район и не улица.
+    """
+    parts = [part.strip() for part in str(address or "").split(",")]
+    for index, part in enumerate(parts[:-1]):
+        if not _REGION_RE.search(part):
+            continue
+        candidate = parts[index + 1].strip()
+        low = candidate.casefold()
+        if not candidate or any(word in low for word in _NOT_CITY_PARTS):
+            continue
+        if any(char.isdigit() for char in candidate):
+            continue
+        candidate = re.sub(r"^(?:г\.?\s*|город\s+)", "", candidate,
+                           flags=re.IGNORECASE).strip()
+        if _sane_city(candidate, address):
+            return candidate
+    return ""
+
+
 def city_of(record: Optional[DirectoryRecord], raw: str = "",
             names: Sequence[str] = ()) -> str:
     """
@@ -581,12 +624,12 @@ def city_of(record: Optional[DirectoryRecord], raw: str = "",
             if city:
                 return _title_city(city)
 
-        settlement = _settlement_from_address(address)
+        settlement = _settlement_from_address(address) or _region_city(address)
         if settlement:
             return _title_city(settlement)
 
     if raw:
-        settlement = _settlement_from_address(raw)
+        settlement = _settlement_from_address(raw) or _region_city(raw)
         if settlement:
             return _title_city(settlement)
 
@@ -603,7 +646,8 @@ def _title_city(value: str) -> str:
 
     Снимается служебный префикс: в `salon_city` встречается «Г. Астрахань» и
     «город Пермь» — в маршруте это должно быть «Астрахань» и «Пермь».
-    Дефисные названия: «ростов-на-дону» → «Ростов-На-Дону».
+    Дефисные названия: «ростов-на-дону» → «Ростов-на-Дону» (частицы «на»,
+    «в», «и» остаются со строчной — ETRN-64).
     """
     text = " ".join(str(value or "").split())
     text = re.sub(r"^(?:г\.?\s*|город\s+)", "", text, flags=re.IGNORECASE).strip()
@@ -611,8 +655,12 @@ def _title_city(value: str) -> str:
         return ""
     parts = []
     for word in text.split(" "):
-        parts.append("-".join(piece[:1].upper() + piece[1:]
-                              for piece in word.split("-") if piece))
+        pieces = [piece for piece in word.split("-") if piece]
+        parts.append("-".join(
+            piece if index and piece.casefold() in _CITY_PARTICLES
+            else piece[:1].upper() + piece[1:]
+            for index, piece in enumerate(pieces)
+        ))
     return " ".join(parts)
 
 

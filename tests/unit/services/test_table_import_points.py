@@ -326,3 +326,16 @@ def test_nameless_terminal_ignores_salon_name():
     assert resolved.how == HOW_STRICT
     assert resolved.name == ""
     assert resolved.address == BELIY_RAST_ADDRESS
+
+
+# ── Город после «обл.,» без маркера «г.» (ETRN-64) ───────────────────
+
+def test_city_after_region_without_g_marker():
+    """«Ростовская обл., Ростов-на-Дону» — город, а не пропуск в маршруте."""
+    assert city_of(
+        None, "344064, Ростовская обл., Ростов-на-Дону, ул. Вавилова, 67 Д"
+    ) == "Ростов-на-Дону"
+    # Район после «обл.,» городом не считается.
+    assert city_of(
+        None, "Ростовская обл., Тацинский район, х. Верхнеобливский"
+    ) == ""
