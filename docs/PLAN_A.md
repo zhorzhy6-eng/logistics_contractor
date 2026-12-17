@@ -367,12 +367,97 @@ integration 44, root 1), тест-функций 5 537. Код приложен�
    S2.3 (замена `_build_replacements_map`) по-прежнему требует отдельного
    подтверждения Сергея (AGENTS.md § 4) и не начинался.
 
-**S2.3. Замена `_build_replacements_map`.**
-Файлы: `core/contracts/perevozka/generator.py:1192`.
-Что: метод становится сборщиком по таблицам; старые хелперы удаляются, если
-не используются.
-Проверка: golden совпадает по тексту/структуре; e2e на 3 бланка.
-Стоп: расхождение любого из 5 полей отпечатка — откат.
+**S2.3. Замена `_build_replacements_map` — ЗАКРЫТ 17.12.2026.**
+Вход — HEAD `5ff8dab` (S2.2: golden 5 passed, `tests/unit/contracts`
+866 passed, `test_perevozka_fields.py` 190 passed, полный `tests/unit`
+3 854 passed / 6 skipped; `git status -sb` — `## main...origin/main`;
+прежние untracked не трогались; запущенных `pythonw.exe ... main.py` нет).
+Сергей явно разрешил в рамках S2.3 правку
+`core/contracts/perevozka/generator.py` и `fields.py` при необходимости
+(AGENTS.md § 4).
+
+Файлы: `core/contracts/perevozka/generator.py` (1 955 → **1 036** строк,
+`PerevozkaGenerator` 1 871 → **976** строк / 41 → **34** метода),
+`core/contracts/perevozka/fields.py` (докстринг S2.3 + чистый
+`_build_price_facts`), `tests/unit/contracts/test_perevozka_fields.py`
+(**198 passed**), `test_perevozka_empty_bank_lines.py` и
+`test_perevozka_optional_fields.py` (только докстринги). Golden-файлы,
+`tools/make_golden.py`, шаблоны, БД, `core/etrn`, `services/etrn` и
+приватная часть не менялись; `make_*.py` не запускались; новых файлов нет
+(тест-файлов 272, unit 129 — раскладка не менялась).
+
+1. **Метод — сборщик по таблицам.** `_build_replacements_map` — **22**
+   строки, cx **0** (было 691 / 78): `ContractData.coerce(data)` →
+   `_normalize_contract_dates(contract_data.contract)` →
+   `fields.build_context(contract_data)` →
+   `fields.collect_replacements(context)` →
+   `_log_replacements(context, replacements)` → `logger.debug(...)`.
+   `collect_replacements` сам делает `_flatten_replacements` — двойного
+   flatten нет. Аннотация возврата — `Dict[str, Any]`: в карте 31 bool
+   (не только строки), значения не приводятся к str.
+2. **Эталон снят ДО правок.** Для 47 наборов `_equivalence_variants()`
+   (4 golden + 43 краевых) и 4 golden-сценариев сохранены старые карты и
+   логи — `_artifacts/s23_old_maps.json` (untracked, 567 509 байт,
+   51 карта). После переписывания: **51/51 карт совпали** по значениям,
+   типам и SHA-256 канонического JSON; **51/51 логи** совпали по уровню,
+   тексту и порядку. Отличие только в порядке вставки ключей у 8
+   ИП-наборов (`client_acting_genitive` старый метод добавлял позже);
+   состав, значения и golden от порядка не зависят. В тестах эталон
+   закреплён `_PRE_S23_SHA256` (47 SHA-256) и
+   `test_generator_matches_pre_s23_snapshot`; сверка —
+   `_artifacts/s23_verify_snapshot.py` (0 проблем).
+3. **Логи и побочные эффекты — в генераторе.** Новый `_log_replacements`
+   (45 строк, cx 7): INFO о типе/НДС/ООО/ИП (6 полей), DEBUG о
+   `loading_block` / `unloading_block` (погрузок/выгрузок и символов),
+   WARNING о нечисловом итоге, WARNING о предоплате больше стоимости,
+   `_log_split_payment` (только проценты), INFO «Итоговые суммы», DEBUG
+   «Сформировано N плейсхолдеров» — тексты, уровни и порядок как в старом
+   методе. `_normalize_contract_dates` вызывается ДО `build_context`:
+   мутация `contract` на месте для ContractData-входа сохранена (для dict
+   `coerce` копирует); добавлены тесты на оба случая.
+4. **`fields.py` — чистые функции.** `split_payment` пишет WARNING при
+   предоплате больше стоимости; чтобы `build_context` не логировал,
+   `_build_price_facts` в этом случае получает ту же пустую разбивку через
+   `split_payment(total, 0.0)` (ветка без лога), а WARNING печатает
+   генератор — в прежнем месте. Тест `test_context_and_collect_do_not_log`
+   расширен на этот случай; вход `build_context` по-прежнему не мутирует.
+5. **Старые хелперы.** Удалены (grep по core/, tests/, ui/, services/,
+   tools/ и приватной части — вызовов не осталось):
+   `_build_points_block_with_vehicles`, `_contract_city`, `_clean_ip_name`,
+   `_legal_form_prefix`, `_resolve_carrier_type`, `_paren_suffix`,
+   `_filled`, `_normalized_point_name`, константа `LEGAL_FORM_SHORT`,
+   `IP_NAME_PREFIXES`, `FEMALE_PATRONYMIC_ENDINGS` и неиспользуемые
+   импорты. Оставлены для тестов/постобработки и стали тонкими делегатами
+   в `fields.py`: `_table_vehicles`, `_resolve_route_points`,
+   `_point_title`, `_digits_only`, `_get_point_label`, `_contract_year`,
+   `_carrier_type_from_party`, `_normalize_contract_dates`;
+   `_gender_from_name` оставлен прежней обёрткой `detect_gender` (в карту
+   не входил). Выбор бланка (`_get_template_path`, `_carrier_type_of`) не
+   трогался.
+6. **Проверки.** До правок: golden 5 passed (4,89 с), `tests/unit/contracts`
+   866 passed (2:49), `test_perevozka_fields.py` 190 passed, полный
+   `tests/unit` 3 854 passed / 6 skipped (4:03), раскладка 593 passed,
+   ruff 0. После: golden **5 passed** (6,25 с) — все 5 полей отпечатка
+   всех 4 сценариев совпали, стоп-правило не сработало;
+   `tests/unit/contracts` — **874 passed** (5:30);
+   `test_perevozka_fields.py` — **198 passed**; полный `tests/unit` —
+   **3 862 passed / 6 skipped** (7:49); `tests/test_tests_layout.py` —
+   **593 passed**; ruff — **0**;
+   e2e на 3 бланка (`test_generate_docx_renders_all_templates`) — OK в
+   составе contracts; UI/VAT/предоплата/стресс/банк (`test_vat_rates.py`,
+   `test_vat_inclusive.py`, `test_prepayment.py`, `test_stress_regression.py`,
+   `test_recognition_bank_name.py`) — **297 passed**.
+7. **Метрики.** M1: `generator.py` 1 955 → **1 036**; `PerevozkaGenerator`
+   1 871 → 976 строк / 41 → 34 метода; `_build_replacements_map` **691 → 22**
+   строки, cx **78 → 0** (цель S2.4 ≤ 150 / ≤ 20 достигнута уже в
+   S2.3); `ui/etrn_dialog.py` 1 566 — без изменений. M2: 31 / 111 →
+   **30 / 110**. M3: 7 + 19; M5: 0; M6: 67,3 % (без изменений). Тест-файлов 272
+   (unit 129), тест-функций 5 631 → **5 639** (+8), parametrize 343.
+8. **Замечания.** (а) Порядок ключей у 8 ИП-наборов отличается от старого
+   (см. п. 2) — на dict-равенство, golden и шаблоны не влияет;
+   (б) `_gender_from_name` остался без вызовов в репозитории (не из карты);
+   (в) цель M1 ≤ 800 для `generator.py` не достигнута — 1 036 (вне S2.3);
+   (г) S2.4 не начинался.
 
 **S2.4. Отчёт и метрика.**
 Проверка: 691 → ≤ 150 строк, cx 78 → ≤ 20; `tests/unit/contracts` зелёные.

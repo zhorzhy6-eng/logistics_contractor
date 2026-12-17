@@ -1,14 +1,16 @@
 #!/usr/bin/env python3
 # -*- coding: utf-8 -*-
 """
-Тесты таблиц групп полей договора перевозки (PLAN-A, шаг S2.2).
+Тесты таблиц групп полей договора перевозки (PLAN-A, шаги S2.2–S2.3).
 
-Проверяется новый `core/contracts/perevozka/fields.py`:
+Проверяется `core/contracts/perevozka/fields.py` и его использование
+генератором:
   * 7 групп — кортежи пар (ключ, функция), все функции вызываются;
   * каждая группа и ветки её функций (ООО/ИП, НДС, маршрут, машины, цена);
-  * `collect_replacements(build_context(data))` совпадает со старым
-    `PerevozkaGenerator._build_replacements_map` на golden-сценариях и
-    наборах краевых данных — старый метод ещё работает, поведение не менялось;
+  * `PerevozkaGenerator._build_replacements_map` собирает карту по таблицам
+    и совпадает с эталонными картами, снятыми со СТАРОГО метода до S2.3
+    (SHA-256 47 наборов — `_PRE_S23_SHA256`, `_artifacts/s23_old_maps.json`);
+  * логи, побочные эффекты (нормализация дат) и типы значений сохранены;
   * вычисления чистые: вход не мутируется, Qt/БД/генератор не импортируются.
 
 Данные синтетические, ПДн нет. Golden-файлы только читаются.
@@ -18,6 +20,9 @@ from __future__ import annotations
 
 import ast
 import copy
+import hashlib
+import inspect
+import json
 import logging
 from dataclasses import FrozenInstanceError
 from datetime import datetime
@@ -32,6 +37,60 @@ from tools.make_golden import SCENARIOS, base_payload, gap_payload
 
 #: Фиксированный «сейчас» для проверок запасного года (не зависит от календаря).
 FIXED_NOW = datetime(2026, 12, 17, 12, 0, 0)
+
+#: SHA-256 канонического JSON карт замен СТАРОГО метода, снятых ДО S2.3
+#: (`_artifacts/s23_old_maps.json`): 4 golden + 43 краевых набора. После
+#: переписывания метода это настоящий эталон эквивалентности, а не
+#: сравнение `fields` с самим собой.
+_PRE_S23_SHA256 = {
+    "golden_ooo": "d29d5eb8b8146f96ed14a4ebc2e32b3ba26ec8a88a3f0bf14b37e6729f686c88",
+    "golden_ip_with_vat": "76875e6c3f453e6d74dd723529471c4a36a92c8ed46f6e946f26557db32770f4",
+    "golden_ip_without_vat": "5eb4575ae15e94ff16c01cb4cfa1ac4d77d36fae4902edb24241abf526f64ec0",
+    "golden_gap": "83abc45d29940c4f4135058f30a56f6e5875999e9fded8e58ff5684f7099a958",
+    "empty_dict": "0f571a9677b64d8ea17611808d8bdc6c355ecfddbd3f261fb0acd123231774db",
+    "contract_only": "0f571a9677b64d8ea17611808d8bdc6c355ecfddbd3f261fb0acd123231774db",
+    "base_ooo": "d29d5eb8b8146f96ed14a4ebc2e32b3ba26ec8a88a3f0bf14b37e6729f686c88",
+    "fixed_now_irrelevant": "d29d5eb8b8146f96ed14a4ebc2e32b3ba26ec8a88a3f0bf14b37e6729f686c88",
+    "non_iso_dates": "005244e36a2603b291a6158d9ac09ea5866460c17c956a75783426f86aafc3da",
+    "missing_date": "2312bdbd43f4e544a615b87bb7311bf3aa30314e9c718e5c1ceccbe8b61ea626",
+    "garbage_date": "aebcfa65326f1c765b09c3cbf3ea80ada4aba3f443d7e5b1184bcf74dff1ed7a",
+    "customer_ip_female": "9be4fb728c492a5dbc7d85cffdf57a0af18f1ee865ce9da3a7645072afa0a494",
+    "customer_ip_male": "e2dea8db51269e6577d3224039a11ace90c9f9a08649d06ae61cc5cde35ba1ac",
+    "customer_ip_with_kpp": "44382c4205560644d129ce7e1d5d704acc54098f9c5160563baba76b29ef6329",
+    "empty_customer_city": "5e3ba1bf941535c747ddcad18e8289e2ccb8b76373f8490daa91d12370016370",
+    "empty_customer_loading_city": "89395f24a1aaaad4a569b20d7ad99a1b713205e8807491c274f79b31940544e9",
+    "carrier_ip_female": "7d99941f27cf0a917114f86f62b54842a8daf633a2f9ea7d5765c06fd367ca0c",
+    "carrier_ip_male": "2aa1b625e506cffcb8077d90fb1beb3f7b34baf1beb868102029be5a430c8128",
+    "carrier_ip_fact_mismatch": "3c94305489456093f03a3562448c9e1392b5b138a6bd76df7956d1304b8cb0d7",
+    "carrier_type_from_party": "d29d5eb8b8146f96ed14a4ebc2e32b3ba26ec8a88a3f0bf14b37e6729f686c88",
+    "carrier_type_from_contract_entity": "96cd3d054d996477ca77124d6915b1e197bde412ecef35b660eedead8b0591a4",
+    "ooo_vat_free": "4e4850b88f5fa47695810760688f02084673d9124fdd6002df29c25737a41108",
+    "ooo_rate_0%": "a856b29d033716a5c2a67549af88c2a86773003259efe39fe8200dcfc857cbc6",
+    "ooo_rate_5%": "9d5f588bd9489038f9cfa3816c7d78b045db5c984c5e81f7d02adfd37d457895",
+    "ooo_rate_7%": "bab6cbe24ef7e52f86b5356897093a97c99aedf0607789a29b1dee99bc666327",
+    "only_base_22": "d29d5eb8b8146f96ed14a4ebc2e32b3ba26ec8a88a3f0bf14b37e6729f686c88",
+    "invalid_total": "d29d5eb8b8146f96ed14a4ebc2e32b3ba26ec8a88a3f0bf14b37e6729f686c88",
+    "empty_total": "d29d5eb8b8146f96ed14a4ebc2e32b3ba26ec8a88a3f0bf14b37e6729f686c88",
+    "custom_vat_rate_num": "ca4225f7edd721ad048d53fdd6356dcaf515f83a31171b34f96dd05dba9d6243",
+    "invalid_vat_rate_num": "d29d5eb8b8146f96ed14a4ebc2e32b3ba26ec8a88a3f0bf14b37e6729f686c88",
+    "prepayment_66000": "110cbcaf5d0d6a697ba4e80a977e584a3d2b3b62f8fb9228789ef389df786c21",
+    "prepayment_too_big": "d29d5eb8b8146f96ed14a4ebc2e32b3ba26ec8a88a3f0bf14b37e6729f686c88",
+    "payment_days_45": "87ea8b09c8688032779e6b02b28b373b36fc3c2b24c255ed3c18d93007b242f1",
+    "payment_days_none": "1c681d49ca4826c70a81be008b4e89949ea4206ce03a093dde37bea1705e086c",
+    "legacy_route": "60b0b8ab6975b24df542a5b5392bce8f83b3b4525323f51367c460dd236be5ff",
+    "no_points": "f3432d21e2c364f7c0917b8eccd1730de7940536a5adc1b907f6a5dfc82fa537",
+    "thirteen_cars": "f117172b6e2bf993d53f9f24b32bcf97dce83e3b102cb85f057a9c08fd879639",
+    "mixed_vehicle_types": "83abc45d29940c4f4135058f30a56f6e5875999e9fded8e58ff5684f7099a958",
+    "no_vehicles_gap": "847103a099b8409a4123099ab478788af3f049a38568528549daa338fa88993e",
+    "whitespace": "376db9147d9dba5c87ce9ea672002e2990b2f2118ee61e7a60f9c6425a034490",
+    "zero_filled": "f1bc4f91e041da78b35d33e1851ca90350a6d13fb4ff133e1f9b86b696e39ff0",
+    "digits_zero_dot": "8461a7bc4921dca047a1206957368d8097155b422df151a0537faaddbb135ce2",
+    "names_prefix": "ad01a99344de894e79dd04d92faf2dabf88de5cd56d8bb98636ca36d3bad60cb",
+    "female_directors": "ae59c6f6595c7cb79998fb979a7e974ade7eafce364ee0ea101bb69d11694d41",
+    "sparse": "0f571a9677b64d8ea17611808d8bdc6c355ecfddbd3f261fb0acd123231774db",
+    "nested_trailer_format": "d29d5eb8b8146f96ed14a4ebc2e32b3ba26ec8a88a3f0bf14b37e6729f686c88",
+    "free_mismatched_totals": "794e370aa1a889d0668dd89fd0b9b25d32dc2ffba41208feb160014f12649358",
+}
 
 #: Корень проекта — по маркеру pytest.ini (не по числу parents).
 PROJECT_ROOT = next(
@@ -1410,7 +1469,7 @@ def test_price_payment_days_words(days, text, words):
 
 
 def _equivalence_variants() -> dict:
-    """Набор данных, на котором новая карта обязана совпасть со старой."""
+    """47 наборов, на которых карта сверяется с эталоном старого метода."""
     variants: dict = {}
 
     def add(name, payload):
@@ -1633,48 +1692,177 @@ def _equivalence_variants() -> dict:
     return variants
 
 
+def _map_sha256(mapping):
+    """SHA-256 канонического JSON карты (ключи отсортированы)."""
+    text = json.dumps(mapping, ensure_ascii=False, sort_keys=True,
+                      separators=(",", ":"))
+    return hashlib.sha256(text.encode("utf-8")).hexdigest()
+
+
 @pytest.mark.parametrize(
     "name,payload",
     list(_equivalence_variants().items()),
     ids=list(_equivalence_variants().keys()),
 )
-def test_collect_replacements_matches_old_method(name, payload, generator):
-    """Новая карта по 7 таблицам == старый `_build_replacements_map`."""
-    old = generator._build_replacements_map(copy.deepcopy(payload))
-    new = fields.collect_replacements(
-        fields.build_context(copy.deepcopy(payload))
+def test_generator_matches_pre_s23_snapshot(name, payload, generator):
+    """Карта генератора == эталонной карте старого метода (снята до S2.3)."""
+    actual = generator._build_replacements_map(copy.deepcopy(payload))
+    assert _map_sha256(actual) == _PRE_S23_SHA256[name], (
+        f"{name}: карта замен разошлась с эталоном, снятым до S2.3"
     )
-    assert new == old, f"{name}: карты замен разошлись"
 
 
-def test_collect_replacements_matches_old_for_contract_data_instance(generator):
-    """Вход ContractData (а не dict) даёт ту же карту."""
+def test_snapshot_covers_all_47_variants():
+    """В эталоне ровно 47 наборов, и все они есть в параметризации."""
+    assert len(_PRE_S23_SHA256) == 47
+    assert set(_PRE_S23_SHA256) == set(_equivalence_variants())
+
+
+def test_generator_matches_snapshot_for_contract_data_instance(generator):
+    """Вход ContractData даёт ту же карту, что и dict."""
     payload = _payload()
-    old = generator._build_replacements_map(ContractData.coerce(payload))
-    new = fields.collect_replacements(
+    actual = generator._build_replacements_map(ContractData.coerce(payload))
+    expected = fields.collect_replacements(
         fields.build_context(ContractData.coerce(payload))
     )
-    assert new == old
+    assert actual == expected
+    assert _map_sha256(actual) == _PRE_S23_SHA256["base_ooo"]
 
 
-def test_old_method_still_works_and_returns_200_keys(generator):
-    """Старый метод не изменён и по-прежнему отдаёт полную карту замен."""
+def test_generator_normalizes_dates_in_place_for_contract_data(generator):
+    """
+    Старый метод нормализовал даты `contract` переданного ContractData на
+    месте — S2.3 это сохраняет (`build_context` сам работает с копией).
+    """
+    payload = _payload()
+    payload["contract"]["date"] = "24.09.2026"
+    payload["contract"]["loading_plan_date"] = "30.09.2026"
+    data = ContractData.coerce(payload)
+    result = generator._build_replacements_map(data)
+    assert data.contract["date"] == "2026-09-24"
+    assert data.contract["loading_plan_date"] == "2026-09-30"
+    assert result["contract_date"] == "24"
+    assert result["loading_plan_date"] == "30.09.2026"
+
+
+def test_generator_does_not_mutate_plain_dict(generator):
+    """Для dict коэрция делает копию — вход не меняется (как и раньше)."""
+    payload = _payload()
+    payload["contract"]["date"] = "24.09.2026"
+    payload["contract"]["loading_plan_date"] = "30.09.2026"
+    snapshot = copy.deepcopy(payload)
+    generator._build_replacements_map(payload)
+    assert payload == snapshot
+
+
+def test_build_replacements_map_returns_200_keys(generator):
+    """Новый метод отдаёт ту же полную карту: 200 ключей и типы значений."""
     replacements = generator._build_replacements_map(_payload())
     assert len(replacements) == 200
+    assert sum(isinstance(v, bool) for v in replacements.values()) == 31
     assert replacements["sum_total"] == "219966.00"
     assert replacements["carrier_name"] == "ООО «Ромашка»"
     assert replacements["loading_block"].startswith("Погрузка: ООО «Салон Погрузки»")
 
 
-def test_old_method_still_used_by_generator():
-    """В S2.2 генератор не переключён на таблицы: метод — его же код."""
-    import inspect
-
+def test_build_replacements_map_collects_from_fields_tables():
+    """S2.3: тело метода — сборщик по таблицам fields, старого inline-кода нет."""
     from core.contracts.perevozka.generator import PerevozkaGenerator
 
     source = inspect.getsource(PerevozkaGenerator._build_replacements_map)
     assert "ContractData.coerce(data)" in source
-    assert "fields" not in source
+    assert "fields.build_context(" in source
+    assert "fields.collect_replacements(" in source
+    assert 'replacements["' not in source
+    assert "if is_ooo:" not in source
+    assert "if is_client_ip:" not in source
+
+
+def test_obsolete_map_helpers_removed():
+    """Старые хелперы карты, на которые не осталось ни одной ссылки, удалены."""
+    from core.contracts.perevozka.generator import PerevozkaGenerator
+
+    for name in (
+        "_build_points_block_with_vehicles",
+        "_contract_city",
+        "_clean_ip_name",
+        "_legal_form_prefix",
+        "_resolve_carrier_type",
+        "_paren_suffix",
+        "_filled",
+        "_normalized_point_name",
+    ):
+        assert not hasattr(PerevozkaGenerator, name), name
+
+
+def _generator_log(generator, payload, caplog):
+    """Карта + записи логгера генератора: (levelno, message) по порядку."""
+    caplog.clear()
+    with caplog.at_level(logging.DEBUG, logger="core.contract_generator"):
+        result = generator._build_replacements_map(copy.deepcopy(payload))
+    records = [
+        (record.levelno, record.getMessage())
+        for record in caplog.records
+        if record.name == "core.contract_generator"
+    ]
+    return result, records
+
+
+def test_logs_keep_texts_levels_and_order(generator, caplog):
+    """Шесть прежних записей — те же тексты, уровни и порядок (S2.3)."""
+    _, records = _generator_log(generator, _payload(), caplog)
+    assert records == [
+        (logging.INFO,
+         "ContractGenerator: тип=ООО (с НДС), НДС=22.0%, ООО=True, "
+         "ИП_с_НДС=False, ИП_без_НДС=False"),
+        (logging.DEBUG,
+         "loading_block сформирован: погрузок 1, символов 134"),
+        (logging.DEBUG,
+         "unloading_block сформирован: выгрузок 1, символов 119"),
+        (logging.INFO, "Предоплата не предусмотрена"),
+        (logging.INFO,
+         "Итоговые суммы: без НДС=180300.00, НДС=39666.00 (22%), "
+         "итого=219966.00"),
+        (logging.DEBUG, "Сформировано 200 плейсхолдеров"),
+    ]
+
+
+def test_invalid_total_logs_warning_in_old_place(generator, caplog):
+    """WARNING о нечисловом итоге — между блоками маршрута и разбивкой."""
+    payload = _payload()
+    payload["contract"]["price_with_vat"] = "не число"
+    result, records = _generator_log(generator, payload, caplog)
+    assert result["sum_total"] == "219966.00"
+    assert records[3] == (
+        logging.WARNING,
+        "Итоговая сумма в данных не число — взята база без НДС",
+    )
+    assert records[4] == (logging.INFO, "Предоплата не предусмотрена")
+    assert len(records) == 7
+
+
+def test_prepayment_too_big_warning_logged_once_by_generator(generator, caplog):
+    """WARNING о предоплате больше стоимости пишет генератор, а не fields."""
+    payload = _payload()
+    payload["contract"]["prepayment_amount"] = 999999
+    result, records = _generator_log(generator, payload, caplog)
+    warning = "Предоплата больше стоимости — разбивка оплаты не печатается"
+    assert result["has_prepayment"] is False
+    assert [level for level, msg in records if msg == warning] == [
+        logging.WARNING
+    ]
+    assert records[3] == (logging.WARNING, warning)
+    assert records[4] == (logging.INFO, "Предоплата не предусмотрена")
+
+
+def test_prepayment_split_log_uses_percents_only(generator, caplog):
+    """Лог разбивки оплаты — только проценты, без сумм договора."""
+    payload = _payload()
+    payload["contract"]["prepayment_amount"] = 66000
+    _, records = _generator_log(generator, payload, caplog)
+    messages = [message for _, message in records]
+    assert "Предоплата: 30%, остаток: 70%" in messages
+    assert not any("66000" in m or "153966" in m for m in messages)
 
 
 def test_build_context_does_not_mutate_plain_dict():
@@ -1709,10 +1897,15 @@ def test_collect_replacements_is_repeatable():
 
 
 def test_context_and_collect_do_not_log(caplog):
-    """Чистые вычисления не пишут в лог генератора."""
-    payload = _payload()
+    """
+    Чистые вычисления не пишут в лог генератора — в том числе при
+    предоплате больше стоимости (этот WARNING печатает только генератор).
+    """
+    too_big = _payload()
+    too_big["contract"]["prepayment_amount"] = 999999
     with caplog.at_level(logging.DEBUG, logger="core.contract_generator"):
-        fields.collect_replacements(fields.build_context(payload))
+        for payload in (_payload(), too_big):
+            fields.collect_replacements(fields.build_context(payload))
     assert not [r for r in caplog.records
                 if r.name == "core.contract_generator"]
 

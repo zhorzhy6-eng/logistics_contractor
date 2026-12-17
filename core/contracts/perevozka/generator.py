@@ -5,7 +5,7 @@
 
 Механический перенос класса ContractGenerator из core/contract_generator.py
 (до shim) в подкласс PerevozkaGenerator(BaseContractGenerator). Вся логика
-перенесена без изменений, кроме трёх точечных правок:
+перенесена без изменений, кроме точечных правок:
 
   S1. Жёсткие ссылки «ContractGenerator.» внутри тел методов заменены на
       cls (classmethod): после переименования класса имени ContractGenerator
@@ -14,13 +14,15 @@
       генерации через caplog именно по этому имени.
   S3. default_output_dir() считает корень проекта от нового местоположения
       файла: parents[3] = core/contracts/perevozka/generator.py → корень.
+  S4. PLAN-A S2.3: `_build_replacements_map` собирает карту по таблицам
+      `core/contracts/perevozka/fields.py`; старые inline-хелперы карты
+      удалены. Логи и нормализация дат на месте остались здесь.
 
 Общая часть (категория A) продублирована намеренно: до шага 4 подкласс
 должен вести себя 1:1 как старый класс, независимо от базового.
 """
 
 import logging
-import re
 from datetime import datetime
 from typing import Any, Dict, List, Optional
 
@@ -35,46 +37,20 @@ from core.contracts.base_generator import (
 from core.contracts.contract_types import ContractType
 from core.contracts.base.postprocess import replace_paragraph_line
 from core.contracts.party_names import (
-    company_city,
-    company_short_name,
-    is_ip_party,
     normalize_legal_form,
     party_short_name,
 )
+from core.contracts.perevozka import fields
 from core.contracts.perevozka.postprocess import (
     RemoveEmptyVehicleRowsStep,
     RequisitesShortNamesStep,
     RouteTablesStep,
 )
 from core.contracts.perevozka.validator import PerevozkaValidator
-from core.contracts.ru_morphology import (
-    acting_by_gender,
-    detect_gender,
-    genitive_fio,
-    genitive_position,
-    nominative_position,
-    pronoun_by_gender,
-)
-from core.dates import to_iso
-from core.num_to_words import amount_to_words
-from core.vat import (
-    VAT_FREE,
-    compute_carrier_type,
-    compute_vat,
-    is_vat_free,
-    total_from_base,
-    vat_rate_label,
-    vat_rate_number,
-)
+from core.contracts.ru_morphology import detect_gender
+from core.vat import compute_carrier_type
 
 logger = logging.getLogger("core.contract_generator")
-
-#: Вид лица и его сокращение: по сокращению узнаётся, что наименование уже
-#: содержит приставку («ООО «Ромашка»»), и второй раз её печатать не надо.
-LEGAL_FORM_SHORT = {
-    "общество с ограниченной ответственностью": "ООО",
-    "индивидуальный предприниматель": "ИП",
-}
 
 
 class PerevozkaGenerator(BaseContractGenerator):
@@ -355,39 +331,17 @@ class PerevozkaGenerator(BaseContractGenerator):
     def _resolve_route_points(self, contract_data: ContractData):
         """
         Возвращает (loadings, unloadings) — точки маршрута с учётом
-        исторических полей в contract (как в _build_replacements_map).
+        исторических полей в contract.
+
+        С S2.3 правило — `fields._resolve_route_points` (единственный
+        источник правды); здесь — тонкий делегат для постобработки.
         """
-        contract = contract_data.contract
-        loadings = list(contract_data.loadings)
-        unloadings = list(contract_data.unloadings)
-
-        if not loadings and contract.get("loading_address"):
-            loadings = [{
-                "name": contract.get("loading_name", ""),
-                "address": contract.get("loading_address", ""),
-                "date": contract.get("loading_date", ""),
-                "time_window": contract.get("loading_time_window", ""),
-            }]
-
-        if not unloadings:
-            legacy = []
-            if contract.get("unloading_address_1"):
-                legacy.append({
-                    "name": contract.get("unloading_name_1", ""),
-                    "address": contract.get("unloading_address_1", ""),
-                    "date": contract.get("unloading_date", ""),
-                    "time_window": contract.get("unloading_time_window", ""),
-                })
-            if contract.get("unloading_address_2"):
-                legacy.append({
-                    "name": contract.get("unloading_name_2", ""),
-                    "address": contract.get("unloading_address_2", ""),
-                    "date": contract.get("unloading_date", ""),
-                    "time_window": contract.get("unloading_time_window", ""),
-                })
-            unloadings = legacy
-
-        return loadings, unloadings
+        loadings, unloadings = fields._resolve_route_points(
+            contract_data.contract,
+            contract_data.loadings,
+            contract_data.unloadings,
+        )
+        return list(loadings), list(unloadings)
 
     def _replace_marker(
         self,
@@ -629,11 +583,11 @@ class PerevozkaGenerator(BaseContractGenerator):
         таблицей, поэтому в перечень груза не попадают. Правило одно на
         карту замен (`car_N`) и на расширение таблицы в постобработке —
         иначе номера строк разъехались бы с номерами машин.
+
+        С S2.3 само правило — `fields._table_vehicles` (единственный
+        источник правды); здесь — тонкий делегат для постобработки.
         """
-        return [
-            vehicle for vehicle in contract_data.vehicles
-            if vehicle.get("vehicle_type") not in self.NON_CARGO_VEHICLE_TYPES
-        ]
+        return list(fields._table_vehicles(contract_data.vehicles))
 
     def _cargo_vehicles(self, vehicles: List[Dict[str, Any]]) -> List[Dict[str, Any]]:
         """
@@ -769,8 +723,10 @@ class PerevozkaGenerator(BaseContractGenerator):
         «Корреспондентский счет БИК 044030786» в поле БИК — это мусор из
         исходного документа (распознавание или вставка), а не значение.
         Пустое поле остаётся пустым: ничего не выдумываем.
+
+        С S2.3 правило — `fields._digits_only` (оставлено для тестов).
         """
-        return re.sub(r"\D", "", "" if value is None else str(value))
+        return fields._digits_only(value)
 
     # ─────────────────────────────────────────────────────────
     # УДАЛЕНИЕ ПУСТЫХ СТРОК В ТАБЛИЦЕ ТС
@@ -801,24 +757,8 @@ class PerevozkaGenerator(BaseContractGenerator):
         return False
 
     # ─────────────────────────────────────────────────────────
-    # НАИМЕНОВАНИЕ САЛОНА В ЗАГОЛОВКЕ ТОЧКИ
+    # ЗАГОЛОВОК ТОЧКИ В ТАБЛИЦАХ МАРШРУТА
     # ─────────────────────────────────────────────────────────
-
-    @classmethod
-    def _normalized_point_name(cls, point: Dict[str, Any]) -> str:
-        """
-        Наименование салона точки одной строкой.
-
-        Ключ называется `name` (так его отдаёт вкладка «Условия договора»),
-        но принимается и `salon_name`: так поле называется в справочнике
-        адресов и в блоке грузополучателя клиента B — если точка пришла
-        оттуда, имя не потеряется. Поле необязательное: точку можно ввести
-        руками, и тогда наименования у неё просто нет.
-        """
-        name = point.get("name")
-        if not name:
-            name = point.get("salon_name")
-        return re.sub(r"\s+", " ", str(name or "")).strip()
 
     @classmethod
     def _point_title(
@@ -835,111 +775,11 @@ class PerevozkaGenerator(BaseContractGenerator):
         ``number=None`` — в разделе ОДНА точка, и номер не печатается:
         «Погрузка: адрес» (требование оператора 12.12.2026). Номер точки в
         таблице машин при этом тоже не ставится — см. _get_point_label.
+
+        С S2.3 правило — `fields._point_title` (оставлено для постобработки
+        и тестов).
         """
-        address = cls._normalized_point_address(point)
-        name = cls._normalized_point_name(point)
-
-        body = f"{name} {address}".strip() if name else address
-        if number is None:
-            return f"{prefix}: {body}".strip()
-        return f"{prefix} {number}: {body}".strip()
-
-    # ─────────────────────────────────────────────────────────
-    # БЛОК ТОЧЕК С ПРИВЯЗКОЙ МАШИН
-    # ─────────────────────────────────────────────────────────
-
-    def _build_points_block_with_vehicles(
-        self,
-        points: List[Dict[str, Any]],
-        title: str,
-        vehicles: List[Dict[str, Any]],
-        index_field: str,
-    ) -> str:
-        if not points:
-            return ""
-
-        point_vehicles = {i: [] for i in range(1, len(points) + 1)}
-
-        for v in vehicles:
-            vtype = v.get("vehicle_type", "")
-            if vtype in ("Тягач", "Полуприцеп", "Прицеп"):
-                continue
-
-            vin = (v.get("vin") or "").strip()
-            if not vin:
-                continue
-
-            try:
-                idx = int(v.get(index_field, 0) or 0)
-            except (ValueError, TypeError):
-                idx = 0
-
-            if idx == 0:
-                for p_idx in point_vehicles:
-                    point_vehicles[p_idx].append(vin)
-            elif 1 <= idx <= len(points):
-                point_vehicles[idx].append(vin)
-            else:
-                for p_idx in point_vehicles:
-                    point_vehicles[p_idx].append(vin)
-
-        lines = []
-        numbered = 0  # сквозная нумерация машин по всем точкам раздела
-        # Одна точка в разделе — без номера: «Погрузка: адрес» (12.12.2026).
-        show_numbers = len(points) > 1
-        for i, p in enumerate(points, 1):
-            # Заголовок точки — тем же помощником, что и таблицы по точкам:
-            # наименование салона перед адресом, без имени — только адрес.
-            parts = [self._point_title(title, i if show_numbers else None, p)]
-            date_str = self._format_date_full(p.get("date", ""))
-            if date_str:
-                parts.append(date_str)
-            time_str = (p.get("time_window", "") or "").strip()
-            if time_str:
-                parts.append(time_str)
-            lines.append(" — ".join(parts))
-
-            vins_here = point_vehicles.get(i, [])
-            if vins_here:
-                # Номера сквозные по разделу — как в таблицах по точкам:
-                # «Машины (2 шт.): 3. VIN…, 4. VIN…». Иначе плоский блок и
-                # таблицы нумеровали бы одни машины по-разному.
-                marked = [
-                    f"{numbered + offset}. {vin}"
-                    for offset, vin in enumerate(vins_here, 1)
-                ]
-                numbered += len(vins_here)
-                lines.append(f"  Машины ({len(vins_here)} шт.): {', '.join(marked)}")
-            else:
-                lines.append("  Машины: —")
-
-        return "\n".join(lines)
-
-    # ─────────────────────────────────────────────────────────
-    # ГОРОД СОСТАВЛЕНИЯ ДОГОВОРА
-    # ─────────────────────────────────────────────────────────
-
-    @staticmethod
-    def _contract_city(contract_data: ContractData) -> str:
-        """
-        Город составления: фиксирован формой НАШЕЙ стороны (Заказчик).
-
-        ООО «ТЕХНОЛОГИСТИКА» — Москва, ИП Хейгетян — Ростов-на-Дону
-        (константы в core/contracts/party_names.py). Город погрузки, явное
-        поле формы и адрес перевозчика больше НЕ участвуют: место
-        заключения договора не зависит от рейса (требование оператора
-        12.12.2026).
-
-        Заказчик не заполнен вовсе (старые записи, тесты без стороны) —
-        работает прежняя цепочка ContractData.resolved_city(), иначе город
-        печатать было бы не из чего.
-        """
-        customer = contract_data.customer
-        if str(customer.get("full_name") or "").strip():
-            return company_city(is_ip_party(customer))
-
-        city = contract_data.resolved_city()
-        return city.replace("г. ", "").replace("г.", "").strip()
+        return fields._point_title(prefix, number, point)
 
     # ─────────────────────────────────────────────────────────
     # РАЗДЕЛ 9: КРАТКИЕ НАИМЕНОВАНИЯ В РЕКВИЗИТАХ
@@ -1001,42 +841,12 @@ class PerevozkaGenerator(BaseContractGenerator):
             )
 
     # ─────────────────────────────────────────────────────────
-    # ДИНАМИЧЕСКИЕ СТОРОНЫ: ИП ИЛИ ООО
+    # ПОМОЩНИКИ СТОРОН, ОСТАВЛЕННЫЕ ДЛЯ ВНЕШНИХ ВЫЗОВОВ (S2.3)
     # ─────────────────────────────────────────────────────────
     #
-    # Бланк перевозки печатал сторону одной жёсткой формулировкой: в п. 1.1
-    # стояло «в лице Генерального директора Ахмедова Тимура Артуровича»
-    # (константа, а не поле), в п. 9 — «Генеральный директор /Т.А. Ахмедов /»,
-    # а ОГРНИП был захардкожен. У заказчика-ИП в договоре печатался чужой
-    # директор. Ниже считаются ключи, по которым бланк выбирает ветку.
-
-    #: Приставки, которые справочник хранит в full_name индивидуального
-    #: предпринимателя («Индивидуальный предприниматель Добросоцкий А.Н.»).
-    #: В бланке приставку печатает сам шаблон ({{*_legal_form}}), поэтому из
-    #: ФИО её надо убрать — иначе выходит «Индивидуальный предприниматель
-    #: Индивидуальный предприниматель Добросоцкий…». «ООО » стоит здесь же:
-    #: запись могла остаться от прежнего вида стороны, а в ветви ИП это
-    #: чужое сокращение («Индивидуальный предприниматель ООО «Ромашка»»).
-    IP_NAME_PREFIXES = ("Индивидуальный предприниматель ", "ИП ", "ООО ")
-
-    #: Окончания женских отчеств — по ним определяется род ФИО.
-    FEMALE_PATRONYMIC_ENDINGS = ("овна", "евна", "ична", "инична")
-
-    @classmethod
-    def _clean_ip_name(cls, full_name: Any) -> str:
-        """
-        ФИО индивидуального предпринимателя без приставки вида лица.
-
-        Приставка не часть имени, а вид лица: её печатает шаблон отдельным
-        плейсхолдером ({{carrier_legal_form}} / {{client_legal_form}}).
-        Значение без приставки остаётся как есть — у ООО наименование не
-        трогается вовсе (метод вызывается только для ИП).
-        """
-        text = str(full_name or "").strip()
-        for prefix in cls.IP_NAME_PREFIXES:
-            if text.lower().startswith(prefix.lower()):
-                return text[len(prefix):].strip()
-        return text
+    # Правила вида лица, падежей, реквизитов и флагов теперь живут в
+    # `core/contracts/perevozka/fields.py`. Здесь — только обёртки, которые
+    # вызывают тесты (в т.ч. приватные) и прежний внешний код.
 
     @classmethod
     def _gender_from_name(cls, full_name: Any) -> str:
@@ -1044,49 +854,9 @@ class PerevozkaGenerator(BaseContractGenerator):
         Род («male» / «female») по отчеству ФИО.
 
         Тонкая обёртка над `core.contracts.ru_morphology.detect_gender`:
-        правила живут в одном месте (там же склонение ФИО и должности),
-        а имя метода оставлено прежним — на него ссылаются тесты и
-        внешний код.
+        правила живут в одном месте (там же склонение ФИО и должности).
         """
         return detect_gender(full_name)
-
-    @staticmethod
-    def _legal_form_prefix(legal_form: Any, full_name: Any) -> str:
-        """
-        «Общество с ограниченной ответственностью » к наименованию стороны.
-
-        Приставка нужна, потому что в справочнике наименование ООО часто
-        лежит коротким («ООО «Ромашка»»). Но если полное наименование УЖЕ
-        начинается с этой приставки — целиком или сокращённо («ООО»), —
-        второй раз она не печатается: «Общество с ограниченной
-        ответственностью ООО «Ромашка»» читается как ошибка.
-
-        У ИП приставка не добавляется никогда: приставку вида лица снимает
-        `_clean_ip_name` (иначе в договоре выходило «Индивидуальный
-        предприниматель Индивидуальный предприниматель Добросоцкий…»), а
-        саму приставку печатает ветка ИП своим ключом `{{*_legal_form}}`.
-        """
-        form = str(legal_form or "").strip()
-        if form.lower() == "индивидуальный предприниматель":
-            return ""
-
-        name = str(full_name or "").strip()
-        if not form or not name:
-            return form + " " if form else ""
-
-        if name.lower().startswith(form.lower()):
-            return ""
-
-        # Сокращение вида лица: «ООО». Составлять его из первых букв слов
-        # нельзя — «Общество с ограниченной ответственностью» дало бы «О»
-        # (со строчных слов буквы не берутся), поэтому пара задана явно.
-        # Сокращение сверяется и с пробелом, и с кавычкой: в справочнике
-        # встречается «ООО «Ромашка»».
-        short_form = LEGAL_FORM_SHORT.get(form.lower(), "")
-        if short_form and name.upper().startswith(short_form.upper()):
-            return ""
-
-        return form + " "
 
     @staticmethod
     def _carrier_type_from_party(
@@ -1095,64 +865,11 @@ class PerevozkaGenerator(BaseContractGenerator):
         """
         Вид перевозчика из формы стороны и ставки НДС — или пустая строка.
 
-        Так приходят данные распознавания, справочника и старых записей:
-        отдельного поля `carrier_type` в них нет, зато есть `entity_type`
-        и/или `vat_rate`. Пустая строка означает «в данных нет ни того, ни
-        другого» — тогда вызывающий код берёт своё значение по умолчанию.
+        Делегат `fields._carrier_type_from_party` (S2.3): оставлен, потому
+        что его напрямую зовут приватные тесты
+        (`test_arenda_ts_vat_form_like_expedition.py`).
         """
-        entity_type = contract.get("entity_type") or carrier.get("entity_type")
-        vat_rate = contract.get("vat_rate")
-        if not entity_type and not vat_rate:
-            return ""
-        return compute_carrier_type(entity_type, vat_rate)
-
-    @staticmethod
-    def _resolve_carrier_type(carrier_type: Any, is_carrier_ip_hint: bool) -> str:
-        """
-        Вид перевозчика: «ООО (с НДС)» / «ИП с НДС» / «ИП без НДС».
-
-        Тип приходит из вкладки «Договор» и выбирает бланк, но он может
-        разойтись с данными стороны: в справочнике ИП записан как
-        «Индивидуальный предприниматель Пестряев А.Н.», а тип в форме
-        остался прежним «ООО (с НДС)». Тогда ветвь бланка выбирается по
-        ФАКТУ (приставка «ИП» или entity_type из справочника), а не по
-        устаревшему переключателю: иначе ИП печатался как ООО — с ОГРН,
-        КПП и «именуемое».
-
-        Ставка НДС при этом сохраняется: «ООО (с НДС)» + ИП → «ИП с НДС»,
-        «ООО (без НДС)» + ИП → «ИП без НДС».
-        """
-        text = str(carrier_type or "").strip()
-        if not is_carrier_ip_hint:
-            return text or "ООО (с НДС)"
-        return "ИП без НДС" if "без НДС" in text else "ИП с НДС"
-
-    @staticmethod
-    def _paren_suffix(full_name: Any, short_name: Any) -> str:
-        """
-        « (сокращённое наименование)» — только если оно отличается от полного.
-
-        В справочнике short_name часто повторяет full_name (в рабочей базе
-        так у ИП и у части ООО) — тогда в договоре печаталось
-        «ООО «Ромашка» (ООО «Ромашка»)». Пустая скобка не выводится.
-        """
-        full = str(full_name or "").strip()
-        short = str(short_name or "").strip()
-        if short and short != full:
-            return f" ({short})"
-        return ""
-
-    @staticmethod
-    def _filled(value: Any) -> bool:
-        """
-        True, если значение непустое — для флагов «печатать строку или нет».
-
-        «0» и «0.0» считаются пустыми: так интерфейс отдаёт незаполненный
-        год выпуска (ШАГ FIX-6, часть C), и строка «Год выпуска: 0» в бланке
-        не нужна. Для КПП это же правило закрывает запись с КПП = «0».
-        """
-        text = str(value if value is not None else "").strip()
-        return bool(text) and text not in ("0", "0.0")
+        return fields._carrier_type_from_party(contract, carrier)
 
     # ─────────────────────────────────────────────────────────
     # КАРТА ЗАМЕН
@@ -1180,706 +897,80 @@ class PerevozkaGenerator(BaseContractGenerator):
         Что НЕ трогаем: значение, которое разобрать не удалось. Оно остаётся
         как есть — пусть мусор виден в договоре и ловится валидатором. Это
         лучше, чем молча напечатать пустое место вместо даты.
+
+        С S2.3 правило — `fields._normalize_dates`; метод сохраняет прежний
+        побочный эффект (правит переданный contract на месте).
         """
-        for key in PerevozkaGenerator.DATE_KEYS:
-            value = contract.get(key)
-            if not value:
-                continue
-            iso = to_iso(value)
-            if iso:
-                contract[key] = iso
+        contract.update(fields._normalize_dates(contract))
 
-    def _build_replacements_map(self, data: Dict[str, Any]) -> Dict[str, str]:
+    def _build_replacements_map(self, data: Dict[str, Any]) -> Dict[str, Any]:
+        """
+        Карта замен договора перевозки — сборка по таблицам `fields.py` (S2.3).
+
+        Значения всех 7 групп полей (договор, перевозчик, заказчик,
+        водитель, машины, маршрут, цена) считает чистый модуль
+        `core/contracts/perevozka/fields.py`. Здесь остаются коэрция входа,
+        нормализация дат, логи и `_log_split_payment`.
+
+        Даты нормализуются НА МЕСТЕ в `contract_data.contract`: старый
+        метод менял переданный ContractData, и это наблюдаемое поведение
+        сохранено (`build_context` сам работает с копией).
+        """
         contract_data = ContractData.coerce(data)
-        replacements: Dict[str, str] = {}
+        self._normalize_contract_dates(contract_data.contract)
 
-        # ── Данные договора ──
-        contract = contract_data.contract
-        self._normalize_contract_dates(contract)
-        replacements["contract_number"] = contract.get("number", "")
+        context = fields.build_context(contract_data)
+        replacements = fields.collect_replacements(context)
+        self._log_replacements(context, replacements)
 
-        date_iso = contract.get("date", "")
-        replacements["contract_date"] = self._day_of_month(date_iso) if date_iso else ""
-        replacements["contract_month"] = self._month_name(date_iso)
-        # Год договора — из ЕГО даты, а не из сегодняшнего числа: договор
-        # от 23.09.2026 не должен печатать «2027», если его распечатали
-        # в январе. Даты нет или она не разбирается — текущий год.
-        replacements["contract_year"] = self._contract_year(date_iso)
+        logger.debug(f"Сформировано {len(replacements)} плейсхолдеров")
+        return replacements
 
-        # Город составления договора (12.12.2026): ФИКСИРОВАН формой нашей
-        # стороны — ООО «ТЕХНОЛОГИСТИКА» → Москва, ИП Хейгетян → Ростов-на-
-        # Дону. Раньше город брался из явного поля, города первой погрузки
-        # или юр. адреса перевозчика, и в одном договоре стояла Москва, в
-        # другом — Калуга: место заключения зависело от рейса.
-        # Если заказчик не заполнен вовсе (старые записи, тесты без стороны),
-        # работает прежняя цепочка — иначе город печатать не из чего.
-        replacements["city"] = self._contract_city(contract_data)
-
-        # ── Перевозчик ──
-        carrier = contract_data.carrier
-
-        # Вид перевозчика. Главный признак — тип из вкладки «Договор» (он же
-        # выбирает бланк), но есть и запасные: `entity_type` из справочника,
-        # распознавания или DaData и приставка «ИП» в наименовании.
-        # Это не украшение: в справочнике ИП записан как «Индивидуальный
-        # предприниматель Пестряев А.Н.», а тип в форме мог остаться
-        # прежним «ООО (с НДС)» — тогда ИП печатался как ООО (в договоре
-        # выходило «ОГРН», «КПП» и «именуемое»).
-        carrier_full_raw = str(carrier.get("full_name", "") or "").strip()
-        carrier_full_lower = carrier_full_raw.lower()
-        is_carrier_ip_hint = (
-            str(carrier.get("entity_type") or "").strip().upper().startswith("ИП")
-            or carrier_full_lower.startswith("индивидуальный предприниматель")
-            or carrier_full_lower.startswith("ип ")
-        )
-
-        carrier_type_ui = self._resolve_carrier_type(
-            contract.get("carrier_type")
-            or self._carrier_type_from_party(contract, carrier)
-            or carrier.get("carrier_type")
-            or ("ИП с НДС" if is_carrier_ip_hint else "ООО (с НДС)"),
-            is_carrier_ip_hint,
-        )
-
-        # ── Ставка НДС ──
-        # «Без НДС» — не ставка, а её отсутствие: в бланке она печатается
-        # словами «НДС не облагается» (условный блок is_vat_free в п. 4.1),
-        # числом такая ставка не выражается, поэтому в расчёт идёт ноль.
-        # «0%» — ставка ЕСТЬ (экспорт, международные перевозки), налог при
-        # ней нулевой, и в договоре печатается «в настоящее время 0%».
-        vat_rate_raw = contract.get("vat_rate")
-        vat_rate_is_free = is_vat_free(vat_rate_raw)
-        vat_rate_num = contract.get("vat_rate_num")
-        if vat_rate_num is None or vat_rate_is_free:
-            vat_rate_num = vat_rate_number(vat_rate_raw)
-        else:
-            try:
-                vat_rate_num = float(vat_rate_num)
-            except (TypeError, ValueError):
-                vat_rate_num = vat_rate_number(vat_rate_raw)
-
-        is_ip_type = "ИП" in carrier_type_ui
-        # Вид ООО/ИП считается по ФАКТУ (приставка в наименовании или
-        # entity_type из справочника), а не только по переключателю в форме:
-        # они могут разойтись, если оператор загрузил ИП в форму, где тип
-        # остался прежним. Раньше в этом случае в договоре печатались ОГРН,
-        # КПП и «именуемое» — ИП выглядел как ООО.
-        is_carrier_ip = is_carrier_ip_hint or is_ip_type
-        is_ooo = not is_carrier_ip
-        is_ip_with_vat = is_carrier_ip and "без НДС" not in carrier_type_ui
-        is_ip_without_vat = is_carrier_ip and "без НДС" in carrier_type_ui
-
-        # Налогом не облагается: «Без НДС» в ставке ЛИБО вид «ИП без НДС»
-        # (так помечены старые записи, где ставку не выбирали отдельно).
-        is_vat_free_flag = vat_rate_is_free or is_ip_without_vat
-
-        carrier_gender = detect_gender(carrier_full_raw)
-        # Приставку «Индивидуальный предприниматель» печатает сам бланк
-        # ({{carrier_legal_form}}) — в ФИО она не нужна, иначе в договоре
-        # выходит «Индивидуальный предприниматель Индивидуальный
-        # предприниматель Добросоцкий…».
-        carrier_full = (
-            self._clean_ip_name(carrier_full_raw) if is_carrier_ip
-            else normalize_legal_form(carrier_full_raw)
-        )
-        carrier_director_name = str(carrier.get("director_name", "") or "").strip()
-        # Пол подписанта: у ООО это директор, у ИП — он сам (у ИП в
-        # `director_name` справочника пусто, род берётся из ФИО).
-        carrier_signer_gender = detect_gender(
-            carrier_director_name or carrier_full_raw
-        )
-        # Подписант ООО: должность и ФИО из данных. Пустая должность —
-        # «Директор» (так печатал прежний бланк константой).
-        carrier_position = (
-            str(carrier.get("director_position", "") or "").strip() or "Директор"
-        )
-        carrier_basis = (
-            str(carrier.get("basis", "") or "").strip()
-            or ("Устава" if not is_carrier_ip
-                else "свидетельства о государственной регистрации")
-        )
-
-        if is_ooo:
-            legal_form = "Общество с ограниченной ответственностью"
-            pronoun = "именуемое"
-            director_position_full = genitive_position(carrier_position)
-            # В подписи — именительный падеж из того же helper'а: капс
-            # («ДИРЕКТОР») и двойной титул снимаются одинаково в п. 1.2
-            # и в подписи, иначе в одном документе два написания.
-            director_position_short = nominative_position(carrier_position)
-            kpp = self._digits_only(carrier.get("kpp"))
-            ogrn_label = "ОГРН"
-        else:
-            legal_form = "Индивидуальный предприниматель"
-            pronoun = pronoun_by_gender(carrier_gender)
-            director_position_full = "Индивидуального предпринимателя"
-            director_position_short = "Индивидуальный предприниматель"
-            kpp = ""
-            ogrn_label = "ОГРНИП"
-
-        # ── Оговорка о налоге (п. 4.2) ──
-        # Она обязана совпадать с п. 4.1: «НДС не облагается» в стоимости и
-        # «является плательщиком НДС» в статусе — противоречие в одном
-        # договоре. Поэтому признак один — is_vat_free_flag, а не форма:
-        # у ООО на УСН (доход до 20 млн ₽) налога тоже нет.
-        # Ставки 5% и 7% — специальные ставки УСН, а не общая система
-        # (п. 8 ст. 164 НК РФ; без налоговых вычетов). Оговорка обязана
-        # совпадать со ставкой из п. 4.1, иначе в договоре «5%» рядом с
-        # «применяет общую систему».
-        usn_special_rate = (
-            not is_vat_free_flag and vat_rate_num in (5.0, 7.0)
-        )
-        if is_vat_free_flag:
-            vat_rate_num = 0.0
-            nds_status_text = ("Перевозчик подтверждает, что применяет упрощённую "
-                               "систему налогообложения и не является плательщиком НДС.")
-        elif usn_special_rate:
-            nds_status_text = (
-                "Перевозчик подтверждает, что применяет упрощённую систему "
-                "налогообложения и уплачивает НДС по специальной ставке "
-                f"{vat_rate_num:g}% без применения налоговых вычетов."
-            )
-        else:
-            nds_status_text = ("Перевозчик подтверждает, что применяет общую систему "
-                               "налогообложения и является плательщиком НДС.")
-
+    def _log_replacements(
+        self, context: fields.FieldContext, replacements: Dict[str, Any]
+    ) -> None:
+        """Логи сборки карты замен — прежние тексты, уровни и порядок (S2.3)."""
+        carrier = context.carrier_facts
+        price = context.price_facts
         logger.info(
-            f"ContractGenerator: тип={carrier_type_ui}, "
-            f"НДС={vat_rate_num}%, ООО={is_ooo}, "
-            f"ИП_с_НДС={is_ip_with_vat}, ИП_без_НДС={is_ip_without_vat}"
+            f"ContractGenerator: тип={carrier.type_ui}, "
+            f"НДС={context.vat_facts.rate_num}%, ООО={carrier.is_ooo}, "
+            f"ИП_с_НДС={carrier.is_ip_with_vat}, "
+            f"ИП_без_НДС={carrier.is_ip_without_vat}"
         )
-
-        replacements["is_carrier_ip"] = is_carrier_ip
-        replacements["carrier_legal_form"] = legal_form
-        # «Общество с ограниченной ответственностью » — отдельным ключом:
-        # повтор приставки в наименовании бланк не должен печатать дважды.
-        replacements["carrier_legal_form_prefix"] = self._legal_form_prefix(
-            legal_form, carrier_full
-        )
-        # Род причастия: у ИП «действующий» («действующая» — женщина),
-        # у ООО «действующего» — «в лице директора …, действующего…».
-        replacements["carrier_acting"] = (
-            "действующего" if is_ooo else acting_by_gender(carrier_gender)
-        )
-        # Род причастия в п. 1.2 — по полу ПОДПИСАНТА (директора у ООО,
-        # самого ИП у ИП): у директора-женщины «действующей».
-        replacements["carrier_acting_genitive"] = (
-            "действующей" if carrier_signer_gender == "female" else "действующего"
-        )
-        replacements["carrier_pronoun"] = pronoun
-        replacements["carrier_basis"] = carrier_basis
-        replacements["carrier_full_name"] = carrier_full
-        # Краткое имя (подписи, шапка): «ООО «Ромашка»» даже при пустом
-        # short_name в справочнике — из полного вида лица.
-        replacements["carrier_name"] = company_short_name(
-            carrier.get("full_name", ""), carrier.get("short_name", "")
-        )
-        # Скобки с сокращённым наименованием — только если оно ОТЛИЧАЕТСЯ от
-        # полного: в рабочей базе short_name часто его повторяет, и в договоре
-        # печаталось «ООО «Ромашка» (ООО «Ромашка»)».
-        replacements["carrier_name_in_parens"] = self._paren_suffix(
-            carrier.get("full_name", ""),
-            self._clean_ip_name(carrier.get("short_name", "")) if is_carrier_ip
-            else carrier.get("short_name", ""),
-        )
-        # Реквизиты печатаются ТОЛЬКО цифрами. В поля ИНН / КПП / ОГРН / БИК /
-        # корр. счёт могло попасть словосочетание из исходного документа
-        # («Корреспондентский счет БИК 044030786») — из распознавания или
-        # вставки из чужого файла; служебных слов в договоре быть не должно.
-        replacements["carrier_inn"] = self._digits_only(carrier.get("inn"))
-        replacements["carrier_kpp"] = kpp
-        replacements["carrier_kpp_line"] = f"КПП {kpp}" if kpp else ""
-        replacements["carrier_ogrn_label"] = ogrn_label
-        replacements["carrier_ogrn"] = self._digits_only(carrier.get("ogrn"))
-        replacements["carrier_address"] = carrier.get("legal_address", "")
-        replacements["carrier_actual_address"] = carrier.get("actual_address", "")
-        replacements["carrier_account"] = self._digits_only(carrier.get("bank_account"))
-        replacements["carrier_bik"] = self._digits_only(carrier.get("bik"))
-        replacements["carrier_bank"] = carrier.get("bank_name", "")
-        replacements["carrier_corr_account"] = self._digits_only(
-            carrier.get("correspondent_account")
-        )
-        replacements["carrier_director"] = carrier_director_name
-        # ИП подписывает договор сам, а «директора» у него нет: в п. 9 бланка
-        # стоит «{{carrier_director_position_short}} ________
-        # /{{carrier_director}}/», и с пустым director_name справочника
-        # печаталось «Индивидуальный предприниматель ________ //».
-        if is_carrier_ip and carrier_full:
-            replacements["carrier_director"] = carrier_full
-        replacements["carrier_director_position"] = director_position_full
-        replacements["carrier_director_position_short"] = director_position_short
-        # Падежи п. 1.2: «в лице директора Иванова Ивана Ивановича,
-        # действующего на основании Устава» — именительный в справочнике
-        # и вкладке, родительный в бланке.
-        replacements["carrier_director_position_genitive"] = (
-            director_position_full if is_ooo
-            else "Индивидуального предпринимателя"
-        )
-        replacements["carrier_director_genitive"] = (
-            genitive_fio(carrier_director_name, carrier_signer_gender)
-            if not is_carrier_ip else carrier_full
-        )
-        replacements["carrier_phone"] = carrier.get("phone", "")
-        replacements["carrier_email"] = carrier.get("email", "")
-
-        # ── Флаги «печатать строку или нет» ──
-        # Пустое необязательное поле бланк печатал «дыркой»: «КПП ,»,
-        # «Фактический адрес:», «E-mail:». Шаблон по этим ключам выводит
-        # строку только с заполненным значением ({%p if has_... %}).
-        replacements["has_carrier_kpp"] = self._filled(kpp)
-        replacements["has_carrier_actual_address"] = self._filled(
-            carrier.get("actual_address")
-        )
-        replacements["has_carrier_email"] = self._filled(carrier.get("email"))
-        replacements["has_carrier_phone"] = self._filled(carrier.get("phone"))
-        replacements["has_carrier_license_number"] = self._filled(
-            carrier.get("license_number")
-        )
-        replacements["has_carrier_license_date"] = self._filled(
-            carrier.get("license_date")
-        )
-        # Банковские реквизиты перевозчика (ШАГ «Банковские строки без
-        # значения в п. 9»): пустое поле печатало строку-«дырку» — «р/с »,
-        # «Банк: », «БИК », «Корр. счёт: ». Флаг считается по НАПЕЧАТАННОМУ
-        # значению (счета и БИК печатаются только цифрами, `_digits_only`):
-        # у «мусорного» поля значения в договоре нет, и строки быть не должно.
-        replacements["has_carrier_account"] = self._filled(
-            replacements["carrier_account"]
-        )
-        replacements["has_carrier_bik"] = self._filled(
-            replacements["carrier_bik"]
-        )
-        replacements["has_carrier_corr_account"] = self._filled(
-            replacements["carrier_corr_account"]
-        )
-        replacements["has_carrier_bank"] = self._filled(carrier.get("bank_name"))
-
-        # ── Заказчик ──
-        # ВАЖНО (Шаг 2): здесь больше нет выдуманных значений по умолчанию
-        # («ООО ЗАКАЗЧИК», ИНН 9709112631, «Ахмедова Т.А.»).
-        # Если заказчик не заполнен — подставляется пустая строка, а
-        # core.validator сообщает об этом пользователю до генерации.
-        #
-        # ШАГ «Динамические стороны»: заказчик бывает и ИП, и ООО, а бланк
-        # печатал для обоих одно и то же — «в лице Генерального директора
-        # Ахмедова Тимура Артуровича» (КОНСТАНТА шаблона, не поле) и подпись
-        # «Генеральный директор /Т.А. Ахмедов /». Ветвь в бланке выбирают
-        # ключи, которые считаются здесь.
-        customer = contract_data.customer
-        customer_full_raw = str(customer.get("full_name", "") or "").strip()
-        customer_full_lower = customer_full_raw.lower()
-        is_client_ip = (
-            str(customer.get("entity_type") or "").strip().upper().startswith("ИП")
-            or customer_full_lower.startswith("индивидуальный предприниматель")
-            or customer_full_lower.startswith("ип ")
-        )
-        # Приставка — не часть имени: её печатает {{client_legal_form}}.
-        # Вид лица, пришедший КАПСОМ из распознавания, печатается обычным
-        # регистром (требование оператора 12.12.2026); название в кавычках
-        # остаётся как в документе.
-        customer_full = normalize_legal_form(
-            self._clean_ip_name(customer_full_raw) if is_client_ip else customer_full_raw
-        )
-        client_director = str(customer.get("director_name", "") or "").strip()
-        # Род — по ФИО ПОДПИСАНТА: у ООО это директор, у ИП — он сам
-        # (у ИП в director_name справочника пусто, и род берётся из ФИО).
-        client_gender = detect_gender(client_director or customer_full_raw)
-        # Должность подписанта: у ООО это «Генеральный директор» (или своё
-        # значение из справочника), пустое поле печатало бы «в лице  Иванов».
-        client_position = (
-            str(customer.get("director_position", "") or "").strip()
-            or "Генеральный директор"
-        )
-        client_basis = (
-            str(customer.get("basis", "") or "").strip()
-            or ("свидетельства о государственной регистрации" if is_client_ip
-                else "Устава")
-        )
-
-        replacements["is_client_ip"] = is_client_ip
-        replacements["client_legal_form_prefix"] = self._legal_form_prefix(
-            "Индивидуальный предприниматель" if is_client_ip
-            else "Общество с ограниченной ответственностью",
-            customer_full,
-        )
-        replacements["client_full_name"] = customer_full
-        # Краткое имя (подписи, шапка) — тем же правилом, что у перевозчика.
-        replacements["client_name"] = company_short_name(
-            customer.get("full_name", ""), customer.get("short_name", "")
-        )
-        replacements["client_name_in_parens"] = self._paren_suffix(
-            customer.get("full_name", ""),
-            self._clean_ip_name(customer.get("short_name", "")) if is_client_ip
-            else customer.get("short_name", ""),
-        )
-        # У ИП вместо ОГРН — ОГРНИП (15 цифр), метка зависит от вида заказчика.
-        replacements["client_ogrn_label"] = "ОГРНИП" if is_client_ip else "ОГРН"
-
-        if is_client_ip:
-            # Индивидуальный предприниматель действует сам, «в лице»
-            # директора у него не бывает: основание — свидетельство
-            # о государственной регистрации.
-            replacements["client_legal_form"] = "Индивидуальный предприниматель"
-            replacements["client_pronoun"] = pronoun_by_gender(client_gender)
-            replacements["client_acting"] = acting_by_gender(client_gender)
-            replacements["client_director_position_short"] = "Индивидуальный предприниматель"
-            replacements["client_director"] = customer_full
-            replacements["client_director_short"] = customer_full
-        else:
-            replacements["client_legal_form"] = (
-                "Общество с ограниченной ответственностью"
-            )
-            replacements["client_pronoun"] = "именуемое"
-            replacements["client_acting"] = "действующее"
-            replacements["client_acting_genitive"] = (
-                "действующей" if client_gender == "female" else "действующего"
-            )
-            replacements["client_director_position_short"] = nominative_position(
-                client_position
-            )
-            replacements["client_director"] = client_director
-            replacements["client_director_short"] = self._short_fio(client_director)
-
-        replacements["client_basis"] = client_basis
-        # Падежи п. 1.1: «в лице директора Ахмедова Тимура Артуровича,
-        # действующего на основании Устава» — в справочнике и на вкладке
-        # именительный, в бланке родительный.
-        replacements["client_director_position_genitive"] = (
-            genitive_position(client_position) if not is_client_ip
-            else "Индивидуального предпринимателя"
-        )
-        replacements["client_director_genitive"] = (
-            genitive_fio(client_director, client_gender) if not is_client_ip
-            else customer_full
-        )
-        # Род причастия — по полу ДИРЕКТОРА (ООО) или самого ИП.
-        replacements["client_acting_genitive"] = (
-            "действующей" if client_gender == "female" else "действующего"
-        )
-
-        replacements["client_inn"] = self._digits_only(customer.get("inn"))
-        replacements["client_kpp"] = self._digits_only(customer.get("kpp"))
-        replacements["client_kpp_line"] = (
-            f"КПП {self._digits_only(customer.get('kpp'))}"
-            if self._filled(self._digits_only(customer.get("kpp"))) else ""
-        )
-        replacements["client_ogrn"] = self._digits_only(customer.get("ogrn"))
-        replacements["client_address"] = customer.get("legal_address", "")
-        replacements["client_account"] = self._digits_only(customer.get("bank_account"))
-        replacements["client_bik"] = self._digits_only(customer.get("bik"))
-        replacements["client_bank"] = customer.get("bank_name", "")
-        replacements["client_corr_account"] = self._digits_only(
-            customer.get("correspondent_account")
-        )
-        # Историческое имя ключа (было = director_name): оставлено, чтобы
-        # шаблоны и внешний код не сломались. В бланке печатается
-        # client_director — он зависит от вида заказчика.
-        replacements["client_director_position"] = customer.get("director_position", "")
-        replacements["client_phone"] = customer.get("phone", "")
-        replacements["client_email"] = customer.get("email", "")
-
-        # ── Необязательные поля заказчика: пустые не печатаются ──
-        replacements["has_client_kpp"] = self._filled(
-            replacements["client_kpp"]
-        )
-        replacements["has_client_actual_address"] = self._filled(
-            customer.get("actual_address")
-        )
-        replacements["has_client_phone"] = self._filled(customer.get("phone"))
-        replacements["has_client_email"] = self._filled(customer.get("email"))
-
-        # ── Банковские реквизиты заказчика: пустые строки не печатаются ──
-        # Правило то же, что у перевозчика (см. выше): флаг — по напечатанному
-        # значению. У заказчика строк две части: счёт и банк в одной строке
-        # («р/с … в …»), поэтому банк проверяется отдельным ключом
-        # `has_client_bank` — счёт без банка печатается, «в » без названия нет.
-        replacements["has_client_account"] = self._filled(
-            replacements["client_account"]
-        )
-        replacements["has_client_bik"] = self._filled(
-            replacements["client_bik"]
-        )
-        replacements["has_client_corr_account"] = self._filled(
-            replacements["client_corr_account"]
-        )
-        replacements["has_client_bank"] = self._filled(customer.get("bank_name"))
-
-        # ── Водитель ──
-        driver = contract_data.driver
-        replacements["driver_name"] = driver.get("full_name", "")
-        replacements["driver_birth_date"] = self._format_date_full(driver.get("birth_date", ""))
-        replacements["driver_birth_place"] = driver.get("birth_place", "")
-
-        passport_series = driver.get("passport_series", "")
-        passport_number = driver.get("passport_number", "")
-        replacements["driver_passport"] = f"{passport_series} {passport_number}".strip()
-
-        replacements["driver_passport_date"] = self._format_date_full(driver.get("passport_issue_date", ""))
-        replacements["driver_passport_issuer"] = driver.get("passport_issuer", "")
-        replacements["driver_address"] = driver.get("registration_address", "")
-
-        license_series = driver.get("license_series", "")
-        license_number = driver.get("license_number", "")
-        replacements["driver_license"] = f"{license_series} {license_number}".strip()
-
-        replacements["driver_license_date"] = self._format_date_full(driver.get("license_issue_date", ""))
-        replacements["driver_license_expiry"] = self._format_date_full(driver.get("license_expiry_date", ""))
-        replacements["driver_license_categories"] = driver.get("license_categories", "")
-        replacements["driver_phone"] = driver.get("phone", "")
-
-        # ── Необязательные поля водителя: пустые строки не печатаются ──
-        replacements["has_driver_birth_place"] = self._filled(driver.get("birth_place"))
-        replacements["has_driver_passport_code"] = self._filled(
-            driver.get("passport_code")
-        )
-        replacements["has_driver_license_categories"] = self._filled(
-            driver.get("license_categories")
-        )
-        replacements["has_driver_license_expiry"] = self._filled(
-            driver.get("license_expiry_date")
-        )
-        replacements["has_driver_phone"] = self._filled(driver.get("phone"))
-
-        # ── Тягач / Прицеп ──
-        # Исправление бага 2.2: UI отдаёт tractor/trailer ПЛОСКО
-        # (MainWindow._collect_data → ContractData), а не в data["trailer"]["tractor"].
-        tractor = contract_data.tractor
-        trailer = contract_data.trailer
-
-        replacements["tractor_brand"] = tractor.get("brand_model", "")
-        replacements["tractor_plate"] = tractor.get("plate_number", "")
-        replacements["tractor_color"] = tractor.get("color", "")
-        replacements["tractor_year"] = str(tractor.get("year", ""))
-        replacements["trailer_brand"] = trailer.get("brand_model", "")
-        replacements["trailer_plate"] = trailer.get("plate_number", "")
-        replacements["trailer_color"] = trailer.get("color", "")
-        replacements["trailer_year"] = str(trailer.get("year", ""))
-
-        # ── Необязательные поля ТС: пустые строки не печатаются ──
-        replacements["has_tractor_color"] = self._filled(tractor.get("color"))
-        replacements["has_tractor_year"] = self._filled(tractor.get("year"))
-        replacements["has_trailer_color"] = self._filled(trailer.get("color"))
-        replacements["has_trailer_year"] = self._filled(trailer.get("year"))
-
-        # ── Груз и ТС ──
-        all_vehicles = contract_data.vehicles
-        # Список таблицы 3.1 — тот же, что отдаёт _table_vehicles: от него
-        # же считает строки постобработка (ExpandVehicleRowsStep). Раньше
-        # фильтр был выписан здесь второй раз, и правка в одном месте
-        # молча расходилась с другим.
-        vehicles = self._table_vehicles(contract_data)
-        replacements["cargo_count"] = str(len(vehicles))
-
-        # Плейсхолдеры заполняются для ВСЕХ машин: в бланке их 12, но
-        # лишние ключи docxtpl просто игнорирует, а бланк с большим числом
-        # строк заполнится сам. Машинам сверх 12 строки дописывает
-        # постобработка — жёсткого предела в 12 машин здесь больше нет.
-        for i in range(1, max(self.TEMPLATE_VEHICLE_ROWS, len(vehicles)) + 1):
-            if i <= len(vehicles):
-                v = vehicles[i - 1]
-                replacements[f"car_{i}_brand"] = v.get("brand_model", "")
-                replacements[f"car_{i}_vin"] = v.get("vin", "")
-                replacements[f"car_{i}_loading"] = self._get_point_label(
-                    v.get("loading_index", 0), contract_data.loadings, "Погрузка"
-                )
-                replacements[f"car_{i}_unloading"] = self._get_point_label(
-                    v.get("unloading_index", 0), contract_data.unloadings, "Выгрузка"
-                )
-            else:
-                replacements[f"car_{i}_brand"] = ""
-                replacements[f"car_{i}_vin"] = ""
-                replacements[f"car_{i}_loading"] = ""
-                replacements[f"car_{i}_unloading"] = ""
-
-        # ── Погрузки / выгрузки ──
-        # Единый разбор точек (включая исторические поля loading_address /
-        # unloading_address_1..2) — см. _resolve_route_points: раньше эта
-        # логика была продублирована здесь и в _insert_route_tables.
-        loadings, unloadings = self._resolve_route_points(contract_data)
-
-        # legacy: используется старыми шаблонами без метки
-        # LOADING_TABLE_HERE / UNLOADING_TABLE_HERE — плоский текст с
-        # погрузками/выгрузками и VIN-ами. Оставлен как fallback, пока в
-        # шаблоне стоит {{loading_block}} вместо {{LOADING_TABLE_HERE}}.
-        replacements["loading_block"] = self._build_points_block_with_vehicles(
-            loadings, "Погрузка", all_vehicles, "loading_index"
-        )
-        replacements["unloading_block"] = self._build_points_block_with_vehicles(
-            unloadings, "Выгрузка", all_vehicles, "unloading_index"
-        )
-
-        # Метки под таблицы погрузок/выгрузок (блоки 3.2 и 3.3).
-        # docxtpl не умеет вставлять таблицы, поэтому {{LOADING_TABLE_HERE}}
-        # превращается в текстовый маркер LOADING_TABLE_HERE, который
-        # постобработка (_postprocess_document) находит и заменяет на
-        # последовательность «жирный заголовок + таблица». В шаблонах без
-        # метки эти ключи просто не используются.
-        replacements[self.LOADING_TABLE_PLACEHOLDER] = self.LOADING_TABLE_MARKER
-        replacements[self.UNLOADING_TABLE_PLACEHOLDER] = self.UNLOADING_TABLE_MARKER
-
-        # В лог пишем только размеры блоков: содержимое содержит адреса
-        # погрузки/выгрузки, которым в логах не место (Шаг 4 задания).
         logger.debug(
-            f"loading_block сформирован: погрузок {len(loadings)}, "
+            f"loading_block сформирован: погрузок {len(context.loadings)}, "
             f"символов {len(replacements['loading_block'])}"
         )
         logger.debug(
-            f"unloading_block сформирован: выгрузок {len(unloadings)}, "
+            f"unloading_block сформирован: выгрузок {len(context.unloadings)}, "
             f"символов {len(replacements['unloading_block'])}"
         )
-
-        if loadings:
-            replacements["loading_address"] = loadings[0].get("address", "")
-            replacements["loading_date"] = self._format_date_dot(loadings[0].get("date", ""))
-            replacements["loading_time_window"] = loadings[0].get("time_window", "")
-        else:
-            replacements["loading_address"] = ""
-            replacements["loading_date"] = ""
-            replacements["loading_time_window"] = ""
-
-        replacements["unloading_address_1"] = unloadings[0].get("address", "") if len(unloadings) > 0 else ""
-        replacements["unloading_address_2"] = unloadings[1].get("address", "") if len(unloadings) > 1 else ""
-        if unloadings:
-            replacements["unloading_date"] = self._format_date_dot(unloadings[-1].get("date", ""))
-            replacements["unloading_time_window"] = unloadings[-1].get("time_window", "")
-        else:
-            replacements["unloading_date"] = ""
-            replacements["unloading_time_window"] = ""
-
-        replacements["route"] = contract.get("route", "")
-
-        # ── Плановые даты ──
-        loading_plan_date = contract.get("loading_plan_date", "")
-        unloading_plan_date = contract.get("unloading_plan_date", "")
-        loading_plan_time_from = contract.get("loading_plan_time_from", "")
-        loading_plan_time_to = contract.get("loading_plan_time_to", "")
-
-        replacements["loading_plan_date"] = self._format_date_full(loading_plan_date)
-        replacements["unloading_plan_date"] = self._format_date_full(unloading_plan_date)
-        replacements["loading_plan_time_from"] = loading_plan_time_from
-        replacements["loading_plan_time_to"] = loading_plan_time_to
-        replacements["loading_plan_time_full"] = (
-            f"с {loading_plan_time_from} по {loading_plan_time_to}"
-            if loading_plan_time_from and loading_plan_time_to else ""
-        )
-
-        # ── Стоимость и НДС ──
-        # Суммы считаются «НДС В ТОМ ЧИСЛЕ»: главная величина — ИТОГ договора
-        # (`price_with_vat`, та сумма, которую ввёл оператор), а база без НДС
-        # и налог выводятся из него. Раньше главной была база, налог считался
-        # сверху и прибавлялся — из-за этого сумма в договоре была больше
-        # введённой оператором.
-        #
-        # Записи, сохранённые до перехода, хранят только базу без НДС: тогда
-        # итог восстанавливается умножением на (1 + ставка/100) — тем же
-        # множителем, каким он считался раньше, поэтому пересборка старого
-        # договора даёт прежние суммы до копейки.
-        price_with_vat = contract.get("price_with_vat")
-        price_without_vat = contract.get("price_without_vat", 0)
-        if price_with_vat in (None, ""):
-            total_amount = total_from_base(price_without_vat or 0, vat_rate_num)
-        else:
+        # WARNING о нечисловом итоге — то же условие, что в старом методе и
+        # в `_build_price_facts`: price_with_vat заполнен, но не число.
+        price_with_vat = context.contract.get("price_with_vat")
+        if price_with_vat not in (None, ""):
             try:
-                total_amount = round(float(price_with_vat), 2)
+                round(float(price_with_vat), 2)
             except (TypeError, ValueError):
                 logger.warning(
                     "Итоговая сумма в данных не число — взята база без НДС"
                 )
-                total_amount = total_from_base(price_without_vat or 0, vat_rate_num)
-
-        # «Без НДС» — налога нет вовсе, и итог РАВЕН базе. Если в данных эти
-        # две суммы расходятся (старая запись: базу писали отдельно, а итог
-        # считался сверху), верна база — иначе договор без налога вырос бы на
-        # ставку. У новых записей суммы совпадают, и правило ничего не меняет.
-        if is_vat_free_flag and price_without_vat not in (None, ""):
-            try:
-                total_amount = round(float(price_without_vat), 2)
-            except (TypeError, ValueError):
-                pass
-
-        vat = compute_vat(
-            total_amount, VAT_FREE if is_vat_free_flag else vat_rate_raw
-        )
-        total_amount = vat["sum_total"]
-        sum_wo_nds = vat["sum_wo_nds"]
-        nds_amount = vat["sum_nds"]
-
-        replacements["sum_wo_nds"] = f"{sum_wo_nds:.2f}"
-        replacements["sum_wo_nds_words"] = amount_to_words(sum_wo_nds)
-        replacements["sum_total"] = f"{total_amount:.2f}"
-        replacements["sum_total_words"] = amount_to_words(total_amount)
-
-        if is_vat_free_flag:
-            # Ветвь «НДС не облагается» — для ставки «Без НДС» и вида
-            # «ИП без НДС». Ставка «0%» (экспорт) налогом не облагается по
-            # сумме, но ставкой остаётся: печатается «в настоящее время 0%»
-            # и нулевой НДС, а не «НДС не облагается».
-            replacements["nds_text"] = "НДС не облагается"
-            replacements["sum_nds"] = ""
-            replacements["sum_nds_words"] = ""
-        else:
-            replacements["sum_nds"] = f"{nds_amount:.2f}"
-            replacements["sum_nds_words"] = amount_to_words(nds_amount)
-
-            replacements["nds_text"] = (
-                f"НДС по ставке, действующей на дату оказания услуг "
-                f"(в настоящее время {vat_rate_num:.0f}%) — {nds_amount:.2f} руб."
+        # WARNING о предоплате больше стоимости раньше писала `split_payment`.
+        # Теперь она не логирует (fields чистые), поэтому печатаем здесь —
+        # тем же текстом и перед `_log_split_payment`, как было.
+        prepayment = float(context.contract.get("prepayment_amount", 0) or 0)
+        total_amount = context.price_facts.total_amount
+        if total_amount > 0 and prepayment > 0 and prepayment > total_amount:
+            logger.warning(
+                "Предоплата больше стоимости — разбивка оплаты не печатается"
             )
-
-        # Синонимы ключей сумм: «wo_nds» — историческое имя перевозки,
-        # «wo_vat» — имя сумм в остальных типах (аренда, клиента B).
-        # Бланки перевозки читают ключи с «nds», но если в бланк когда-нибудь
-        # добавят сумму прописью из общего ряда — значение уже готово,
-        # и оно ПРОПИСЬЮ, а не цифрами.
-        replacements["sum_wo_vat"] = replacements["sum_wo_nds"]
-        replacements["sum_wo_vat_words"] = replacements["sum_wo_nds_words"]
-        replacements["sum_vat"] = replacements["sum_nds"]
-        replacements["sum_vat_words"] = replacements["sum_nds_words"]
-        replacements["price_without_vat_words"] = replacements["sum_wo_nds_words"]
-        replacements["price_with_vat_words"] = replacements["sum_total_words"]
-
-        replacements["nds_status_text"] = nds_status_text
-        # В бланк уходит выбранная ставка как есть: «22%», «10%», «7%»,
-        # «5%», «0%». Для «Без НДС» ключ не печатается — в п. 4.1 работает
-        # условный блок is_vat_free.
-        replacements["vat_rate"] = vat_rate_label(vat_rate_raw)
-        # Флаг условного блока п. 4.1: True — печатается «НДС не облагается».
-        replacements["is_vat_free"] = bool(is_vat_free_flag)
-
-        # ── Предоплата: разбивка оплаты на предоплату и окончательный расчёт ──
-        # База процента — итог договора (`total_amount`, сумма с НДС):
-        # именно её видит заказчик в п. 4.1 бланка. Сумма предоплаты введена
-        # оператором в рублях, поэтому при изменении стоимости
-        # пересчитывается только процент (см.
-        # BaseContractGenerator._split_payment).
-        prepayment = float(contract.get("prepayment_amount", 0) or 0)
-        split = self._split_payment(total_amount, prepayment)
-        replacements.update(split)
-        self._log_split_payment(split)
-
+        self._log_split_payment(dict(price.split))
         logger.info(
-            f"Итоговые суммы: без НДС={sum_wo_nds:.2f}, "
-            f"НДС={nds_amount:.2f} ({vat_rate_num:.0f}%), итого={total_amount:.2f}"
+            f"Итоговые суммы: без НДС={price.sum_wo_nds:.2f}, "
+            f"НДС={price.nds_amount:.2f} ({context.vat_facts.rate_num:.0f}%), "
+            f"итого={price.total_amount:.2f}"
         )
-
-        payment_days = contract.get("payment_days", 10)
-        replacements["payment_days"] = str(payment_days)
-        # Срок оплаты прописью — в родительном падеже и для ЛЮБОГО числа:
-        # «10 (десяти)», «25 (двадцати пяти)», «45 (сорока пяти)».
-        # Прежний _days_to_words знает только 1…20 и 30, а на 45 печатал
-        # цифры — в поле «..._words» цифр быть не должно.
-        replacements["payment_days_words"] = self._days_to_words_genitive(payment_days)
-        replacements["penalty_rate"] = "5000"
-
-        # Данные из справочников и импорта приходят с переносами строк и
-        # задвоенными пробелами: «Общество с ограниченной ответственностью\n
-        # "ЗАКАЗЧИК"». В договоре такой перенос превращался в <w:br/>,
-        # и Word при выравнивании по ширине растягивал строку перед разрывом:
-        # «Общество      с      ограниченной      ответственностью».
-        self._flatten_replacements(replacements)
-
-        logger.debug(f"Сформировано {len(replacements)} плейсхолдеров")
-        return replacements
 
     # ─────────────────────────────────────────────────────────
     # Предоплата
@@ -1917,13 +1008,10 @@ class PerevozkaGenerator(BaseContractGenerator):
 
         Раньше здесь стояло `datetime.now().year`: договор, подготовленный
         в декабре, а напечатанный в январе, уезжал в новый год.
+
+        С S2.3 правило — `fields._contract_year_from` (оставлено для тестов).
         """
-        if date_iso:
-            try:
-                return str(datetime.strptime(str(date_iso)[:10], "%Y-%m-%d").year)
-            except (ValueError, TypeError):
-                pass
-        return str(datetime.now().year)
+        return fields._contract_year_from(date_iso, datetime.now())
 
     # ─────────────────────────────────────────────────────────
     # Краткая метка точки для таблицы ТС
@@ -1937,17 +1025,10 @@ class PerevozkaGenerator(BaseContractGenerator):
         В разделе ОДНА точка — номер не печатается: в колонке таблицы ТС
         стоит просто «Погрузка» / «Выгрузка» (требование оператора
         12.12.2026: «если погрузка одна — не нужно ставить „погрузка 1“»).
-        """
-        try:
-            idx = int(index or 0)
-        except (ValueError, TypeError):
-            idx = 0
 
-        if idx == 0:
-            return "—"
-        if 1 <= idx <= len(points):
-            return title if len(points) == 1 else f"{title} {idx}"
-        return "—"
+        С S2.3 правило — `fields._point_label` (оставлено для тестов).
+        """
+        return fields._point_label(index, points, title)
 
 
 #: Историческое имя класса — страховка от ссылок вида
