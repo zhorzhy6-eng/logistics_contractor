@@ -510,14 +510,79 @@ golden-файлы, `tools/make_golden.py`, шаблоны, БД, `core/etrn`,
 
 ### Этап 3. Безопасность и надёжность (2–3 сессии)
 
-**S3.1. XML.**
-Файлы: `core/etrn/parser.py`, `core/etrn/validation.py`, новый
-`tests/unit/etrn/test_etrn_security.py`.
-Что: `defusedxml` для входящих; `etree.XMLParser(resolve_entities=False,
-no_network=True)`; лимит размера файла (например, 20 МБ) до парсинга.
-Проверка: «billion laughs», XXE, гигантский файл — отказ с понятной ошибкой;
-обычные комплекты проходят.
-Стоп: комплекты оператора (16, 21, 25) не проходят — стоп.
+**S3.1. XML — ЗАКРЫТ 18.12.2026.**
+Вход — HEAD `655e6f4` (S2.4: этап 2 закрыт; `git status -sb` —
+`## main...origin/main`; прежние untracked `_artifacts/`,
+`config/table_import_layouts.json`, `docs/video_materials/` не трогались;
+запущенных `pythonw.exe ... main.py` нет). Файлы: `core/etrn/parser.py`,
+`core/etrn/validation.py`, новый `tests/unit/etrn/test_etrn_security.py`
+(**15 passed**), `tests/test_tests_layout.py` (unit 129 → 130),
+`docs/PLAN_A.md`, `docs/STATE.md`. **Отступление от списка файлов плана:**
+точечно изменён `services/etrn/incoming.py` — `load_incoming_file`
+проверяет размер файла по `os.fstat` до чтения (`handle.read()`), чтобы
+гигантский файл не попадал в память целиком; ошибка —
+`IncomingFileError(kind="parse")` с тем же текстом (размер и лимит).
+Остальные файлы (golden, шаблоны, БД, `core/contracts/*`, остальные модули
+`core/etrn/*`, приватная часть) не менялись; новых зависимостей нет
+(`defusedxml 0.7.1` уже был в requirements); `make_*.py` не запускались.
+
+1. **Лимит размера (`validation.py`).** `MAX_XML_SIZE_BYTES = 20 * 1024 * 1024`
+   (20 МБ, именованная константа), `xml_size_error(size)` — понятный текст
+   с фактическим размером и лимитом. `validate_bytes` проверяет размер до
+   создания парсера; `validate_file` — по `stat` до чтения файла;
+   `parse_title` — до разбора. Граница: ровно лимит — допустимо,
+   лимит + 1 байт — отказ.
+2. **DTD/сущности в stdlib-ветке (`parser.py`).** `parse_title` вызывает
+   `defusedxml.ElementTree.fromstring(payload, forbid_dtd=True,
+   forbid_entities=True, forbid_external=True)` вместо
+   `xml.etree.ElementTree.fromstring`; `DefusedXmlException` →
+   `IncomingTitleError` с понятным русским текстом (DTD / сущности /
+   внешний ресурс). Контракт прежний: словарь или `IncomingTitleError`;
+   обычный разбор и XSD-проверка не менялись.
+3. **DTD/сущности в lxml-ветке (`validation.py`).** `validate_bytes`
+   разбирает через `etree.XMLParser(resolve_entities=False, no_network=True,
+   load_dtd=False)`; после разбора DTD (`docinfo.doctype` / `internalDTD` /
+   `externalDTD`) запрещается понятной ошибкой до XSD. libxml2 обрывает
+   «XML-бомбу» сам (`Maximum entity amplification factor exceeded`) — этот
+   `XMLSyntaxError` переводится в текст про запрет сущностей. XSD-схема
+   читается прежним путём (`etree.parse`, без изменений).
+4. **Проверки (`test_etrn_security.py`, 15 passed).** «Billion laughs»
+   (10^10 «lol» при разворачивании) — отказ обоих входов быстрее 1 с, без
+   разворачивания; DTD без сущностей и объявление внутренней сущности —
+   отказ обоих входов; XXE `file://` — отказ, маркер файла не попал в
+   ошибки/результат; XXE `http://` — отказ, локальный HTTP-сервер не
+   получил ни одного запроса, маркер не утёк; файл сверх лимита — отказ до
+   вызова парсеров (они подменены ловушкой), сообщение содержит размер и
+   лимит; точная граница лимита допустима, +1 байт — отказ; сервис
+   `load_incoming_file` отклоняет сверх лимита до `parse_title`.
+   Положительные: комплекты оператора **16, 21, 25** (все три на месте)
+   разбираются `parse_title` и проходят `validate_bytes`; эталонный Т1
+   Контура и наш сгенерированный файл проходят оба входа.
+5. **Проверки после правок.** `tests/unit/etrn` — **196 passed**
+   (181 + 15, 1,94 с); `tests/unit/services/test_etrn_incoming.py` +
+   `test_etrn_generation.py` — **33 passed** (0,72 с);
+   `tests/test_tests_layout.py` — **596 passed** (593 + 3 новых
+   параметризованных кейса на новый файл: компиляция, запрет Qt-импорта,
+   запрет `isolated_db`; 3:49); полный `tests/unit` — **3 877 passed /
+   6 skipped** (4:28, 17 warnings); golden — **5 passed** (3,36 с);
+   `tests/unit/contracts` — **874 passed** (2:41); e2e
+   `test_generate_docx_renders_all_templates` — **3 passed**; ruff — **0**.
+   До правок: `tests/unit/etrn` — 181 passed, сервисы — 33 passed, ruff 0;
+   метрики до/после: M1 `ui/etrn_dialog.py` **1 566**, `generator.py`
+   **1 036**, M2 **30 / 110**, M3 **7 + 19**, M5 **0**, M6 **67,3 %** — без
+   изменений. Тест-файлов **273** (unit **130**), тест-функций **5 651**
+   (+12), parametrize **345** (+2).
+6. **Стоп-правило не сработало:** комплекты оператора 16, 21, 25
+   разбираются; обычные эталонные и сгенерированные файлы проходят;
+   защита ради прохождения тестов не ослаблялась. Этап 3 не закрыт:
+   впереди S3.2–S3.4 и живая приёмка оператором входящих файлов после
+   S3.4; живые приёмки этапов 1 и 2 по-прежнему не проводились.
+7. **Замечания.** (а) `services/etrn/incoming.py` изменён точечно (см.
+   выше) — вне перечня файлов плана, по допуску промпта S3.1.
+   (б) Комментарий в `requirements.txt` «До S3.1 код его не импортирует»
+   теперь устарел; файл в S3.1 не менялся. (в) Новый файл даёт +3
+   параметризованных теста в `test_tests_layout.py` (596 вместо 593) — это
+   не подгонка и не регрессия.
 
 **S3.2. SQL-идентификаторы.**
 Файлы: `db/fts.py`, `db/migrations.py`, `db/schema.py`, `db/crud/*.py`.

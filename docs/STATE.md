@@ -4,13 +4,77 @@
 > История шагов 27.09–18.10.2026 — в STATE_ARCHIVE.md.
 
 **Обновлено:** 2026-12-18
-**HEAD:** f9cd6e1 «PLAN-A.STEP-2.3: _build_replacements_map по таблицам fields.py (22 строки, cx 0; golden 5 passed; contracts 874; M6 67,3 %) + STATE.md» — предыдущий коммит; актуальный HEAD показывает git rev-parse HEAD.
-**CI:** 18.12.2026 (PLAN-A 2.4): golden **5 passed** (3,31 с), `tests/unit/contracts` — **874 passed** (2:36), `tests/unit/contracts/test_perevozka_fields.py` — **198 passed**, полный `tests/unit` — **3 862 passed / 6 skipped** (3:40, `OPENBLAS_NUM_THREADS=1`); раскладка — **593 passed** (1:38); ruff — 0; метрики (до и после правок идентичны): M1 generator.py **1 036**, `_build_replacements_map` **22** строки / cx **0**, `ui/etrn_dialog.py` 1 566; M2 **30 / 110**; M3 7 + 19; M5 0; M6 67,3 %; тест-файлов 272 (unit 129), тест-функций 5 639, parametrize 343; golden-файлы не менялись (SHA256 8/8 совпали с S2.1). S2.4 — отчётно-проверочный шаг: код, тесты, golden, шаблоны, БД, core/etrn, services/etrn и приватная часть не менялись; этап 2 закрыт. Прежний S2.3: golden 5 passed, contracts 874 passed, unit 3 862 / 6 skipped; 51/51 карт и логов. Прежний S1.6: UI 171 passed, приватная 4 439 / 1 skipped / 7 известных failed; mypy baseline — 73 ошибки в 18 файлах.
-**Тесты:** 18.12.2026 (PLAN-A 2.4): golden `tests/unit/contracts/test_contract_generator_golden.py` — **5 passed** (3,31 с; все 5 полей отпечатка 4 сценариев совпали); `tests/unit/contracts` — **874 passed** (2:36); `tests/unit/contracts/test_perevozka_fields.py` — **198 passed** (0,71 с); полный `tests/unit` — **3 862 passed / 6 skipped** (3:40, 17 warnings, с `OPENBLAS_NUM_THREADS=1`, `OMP_NUM_THREADS=1`, `MKL_NUM_THREADS=1`); раскладка `tests/test_tests_layout.py` — **593 passed** (1:38); ruff — 0. До правок: golden 5 passed (4,37 с), contracts 874 passed (2:40), fields 198 passed (0,89 с), раскладка 593 passed (1:38), ruff 0; метрики до и после правок идентичны. Метрики: M1 `core/contracts/perevozka/generator.py` **1 036**, `_build_replacements_map` **22 / cx 0**, `ui/etrn_dialog.py` 1 566; M2 **30 / 110**; M3 7 + 19; M5 0; M6 **67,3 %**; тест-файлов 272 (unit 129, ui 98, integration 44, root 1), тест-функций **5 639**, parametrize 343. **S2.4 — отчёт и метрика:** этап 2 закрыт (S2.1–S2.3 сделаны; цель 691 → ≤ 150 и cx 78 → ≤ 20 достигнута — 22 / 0); живая приёмка оператором после этапов 1 и 2 ещё не проводилась. Прежний S2.3: golden 5 passed, contracts 874 passed, unit 3 862 / 6 skipped. S1.6: `ui/etrn_dialog.py` 1 566 строк, `EtrnDialog` 1 412 / 92 метода, презентер 1 667 строк (66 функций + 4 dataclass), этап 1 закрыт; живая приёмка ЭТрН оператором ещё не проводилась.
+**HEAD:** 655e6f4 «PLAN-A.STEP-2.4: отчёт и метрика (этап 2 закрыт; 691 → 22 строки, cx 78 → 0; golden 5 passed; contracts 874; unit 3 862; M6 67,3 %) + STATE.md» — предыдущий коммит; актуальный HEAD показывает git rev-parse HEAD.
+**CI:** 18.12.2026 (PLAN-A 3.1): `tests/unit/etrn` — **196 passed** (181 + 15 новых), `tests/unit/services/test_etrn_incoming.py` + `test_etrn_generation.py` — **33 passed**, `tests/test_tests_layout.py` — **596 passed** (593 + 3 новых параметризованных кейса на новый файл), полный `tests/unit` — **3 877 passed / 6 skipped** (4:28, `OPENBLAS_NUM_THREADS=1`, `OMP_NUM_THREADS=1`, `MKL_NUM_THREADS=1`); golden — **5 passed** (3,36 с), `tests/unit/contracts` — **874 passed** (2:41), e2e на 3 бланка — 3 passed; ruff — **0**; метрики (до и после правок идентичны): M1 `ui/etrn_dialog.py` **1 566**, `generator.py` **1 036** (`_build_replacements_map` 22 / cx 0), M2 **30 / 110**, M3 7 + 19, M5 0, M6 **67,3 %**; тест-файлов **273** (unit 130), тест-функций **5 651**, parametrize **345**. S3.1 закрыт: лимит XML 20 МБ до разбора, defusedxml + безопасный lxml XMLParser, DTD/сущности/XXE отклоняются; комплекты оператора 16, 21, 25 проходят; этап 3 не закрыт (впереди S3.2–S3.4 и приёмка). Прежний S2.4: golden 5 passed, contracts 874, unit 3 862 / 6 skipped, этап 2 закрыт; прежний S1.6: UI 171 passed, приватная 4 439 / 1 skipped / 7 известных failed; mypy baseline — 73 ошибки в 18 файлах.
+**Тесты:** 18.12.2026 (PLAN-A 3.1): новый `tests/unit/etrn/test_etrn_security.py` — **15 passed** (1,00 с); `tests/unit/etrn` — **196 passed** (1,94 с; было 181); `tests/unit/services/test_etrn_incoming.py` + `test_etrn_generation.py` — **33 passed** (0,72 с); `tests/test_tests_layout.py` — **596 passed** (3:49; 593 + 3 параметризованных кейса на новый файл); полный `tests/unit` — **3 877 passed / 6 skipped** (4:28, 17 warnings, с `OPENBLAS_NUM_THREADS=1`, `OMP_NUM_THREADS=1`, `MKL_NUM_THREADS=1`); golden `tests/unit/contracts/test_contract_generator_golden.py` — **5 passed** (3,36 с); `tests/unit/contracts` — **874 passed** (2:41); e2e `test_generate_docx_renders_all_templates` — **3 passed**; ruff — **0**. До правок: `tests/unit/etrn` — 181 passed (1,05 с), сервисы — 33 passed (0,52 с), ruff 0; метрики до и после правок идентичны. Метрики: M1 `core/contracts/perevozka/generator.py` **1 036**, `_build_replacements_map` **22 / cx 0**, `ui/etrn_dialog.py` 1 566; M2 **30 / 110**; M3 7 + 19; M5 0; M6 **67,3 %**; тест-файлов 273 (unit 130, ui 98, integration 44, root 1), тест-функций **5 651**, parametrize **345**. **S3.1 — XML:** закрыты векторы «billion laughs»/DTD/сущности, XXE (файл/URL) и гигантский файл (>20 МБ) в обоих входах; лимит `MAX_XML_SIZE_BYTES` проверяется до разбора (в сервисе — до чтения); комплекты оператора 16, 21, 25 проходят; стоп-правило не сработало. Точки приёмки этапов 1 и 2 не пройдены; этап 3 не закрыт (S3.1 первый из S3.1–S3.4). Прежний S2.4: golden 5 passed (3,31 с), contracts 874 passed, fields 198 passed, полный unit 3 862 / 6 skipped.
 **Upstream:** `## main...origin/main`.
 **Сборка:** **13.12.2026 из HEAD `c06a922`** (по команде оператора, после всех улучшений): exe `dist\LogisticsContractor\LogisticsContractor.exe` — 16 073 445 байт, SHA256 `4FEC4BE4…FBEB93`; `--selftest` (запуск с диска C:) — «ИТОГ: всё в порядке», 13 проверок OK, 6 типов договоров, база 41 таблица. Установщик `installer\LogisticsContractor_Setup_v1.5.0.exe` — 133 347 549 байт, SHA256 `C926AFC7…2D9B435`, ProductVersion 1.5.0, Inno Setup 7.1.0, **внутри снимок рабочей базы** (1 449 984 байт, SHA256 `19CE8A59…332007`: 14 договоров, 85 водителей, 130 машин, 51 перевозчик, 12 заказчиков, 628 адресов). Установленная копия обновлена заменой exe и `_internal` (данные не тронуты), `--selftest` — «всё в порядке». Запуск Setup на этой машине не проверялся — K7 Total Security и Kaspersky (как и для сборки 05.12.2026): проверять на машине коллеги. Прежняя сборка 05.12.2026: exe 15 558 618 байт, SHA256 `BAD78529…8B6AC4`; установщик 132 648 519 байт, SHA256 `F6E1EC54…0A077E`, ProductVersion 1.5.0.
 
 ## Что сделано (последний шаг — 18.12.2026)
+
+**PLAN-A 3.1: XML — защита входящих (18.12.2026).**
+Повод — шаг S3.1 этапа 3: закрыть «billion laughs»/DTD/сущности, XXE и
+гигантский файл для входящих ЭТрН. Вход — HEAD `655e6f4` (S2.4;
+`git status -sb` — `## main...origin/main`, прежние untracked `_artifacts/`,
+`config/table_import_layouts.json`, `docs/video_materials/` не трогались;
+запущенных `pythonw.exe ... main.py` нет). Сергей дал отдельную команду на
+S3.1; живые приёмки этапов 1 и 2 по-прежнему не проводились. Файлы:
+`core/etrn/parser.py`, `core/etrn/validation.py`, новый
+`tests/unit/etrn/test_etrn_security.py`, `tests/test_tests_layout.py`
+(unit 129 → 130), `docs/PLAN_A.md`, `docs/STATE.md`; **отступление от
+перечня файлов плана:** `services/etrn/incoming.py` — проверка размера до
+чтения файла (см. п. 2). Golden-файлы, шаблоны, БД, `core/contracts/*`,
+остальные модули `core/etrn/*` и приватная часть не менялись; новых
+зависимостей нет; `make_*.py` не запускались.
+1. **Лимит (`validation.py`):** `MAX_XML_SIZE_BYTES = 20 * 1024 * 1024`;
+   `xml_size_error(size)` — понятный текст с фактическим размером и
+   лимитом. `parse_title` и `validate_bytes` проверяют размер до разбора,
+   `validate_file` — по `stat` до чтения. Ровно лимит допустим, лимит + 1
+   байт — отказ.
+2. **Сервис (`services/etrn/incoming.py`):** `load_incoming_file` проверяет
+   `os.fstat(...).st_size` до `handle.read()`; сверх лимита —
+   `IncomingFileError(kind="parse")` с тем же текстом (размер и лимит).
+   Это отступление от списка файлов плана, допущенное промптом S3.1.
+3. **stdlib-ветка (`parser.py`):** `parse_title` использует
+   `defusedxml.ElementTree.fromstring(payload, forbid_dtd=True,
+   forbid_entities=True, forbid_external=True)` вместо
+   `xml.etree.ElementTree.fromstring`; `DefusedXmlException` →
+   `IncomingTitleError` с понятным русским текстом (DTD / сущности /
+   внешний ресурс). Контракт прежний: словарь или `IncomingTitleError`.
+4. **lxml-ветка (`validation.py`):** `validate_bytes` разбирает через
+   `etree.XMLParser(resolve_entities=False, no_network=True,
+   load_dtd=False)`; DTD (`docinfo.doctype` / `internalDTD` /
+   `externalDTD`) запрещается понятной ошибкой до XSD; `XMLSyntaxError`
+   libxml2 про превышение усиления сущностей переводится в текст про
+   запрет сущностей. Чтение XSD-схемы прежнее (`etree.parse`).
+5. **Новый `test_etrn_security.py` — 15 passed:** «billion laughs»
+   (10^10 «lol»), DTD без сущностей и объявление сущности — отказ обоих
+   входов; XXE `file://` — отказ, маркер файла не утёк; XXE `http://` —
+   отказ, локальный сервер не получил запросов; сверх лимита — отказ до
+   вызова парсеров (ловушка), граница лимита (ровно / +1 байт) — оба
+   входа; сервис — отказ до `parse_title`; положительные: комплекты
+   оператора **16, 21, 25**, эталонный Т1 и наш сгенерированный файл
+   проходят `parse_title`/`validate_bytes`.
+6. **Проверки (после):** `tests/unit/etrn` — **196 passed** (181 + 15,
+   1,94 с); сервисы — **33 passed** (0,72 с); раскладка — **596 passed**
+   (593 + 3 параметризованных кейса на новый файл: компиляция, запрет
+   Qt-импорта, запрет `isolated_db`; 3:49); полный `tests/unit` —
+   **3 877 passed / 6 skipped** (4:28, 17 warnings); golden — **5 passed**
+   (3,36 с); `tests/unit/contracts` — **874 passed** (2:41); e2e на 3
+   бланка — **3 passed**; ruff — **0**. До правок: etrn 181, сервисы 33,
+   ruff 0; метрики до/после идентичны: M1 1 566 / 1 036
+   (`_build_replacements_map` 22 / cx 0), M2 30 / 110, M3 7 + 19, M5 0,
+   M6 67,3 %; тест-файлов **273** (unit 130), тест-функций **5 651**
+   (+12), parametrize **345** (+2).
+7. **Стоп-правило не сработало:** комплекты оператора 16, 21, 25
+   разбираются; обычные эталонные и сгенерированные файлы проходят;
+   защита не ослаблялась. Этап 3 не закрыт: впереди S3.2–S3.4 и живая
+   приёмка оператором входящих файлов после S3.4. Живые приёмки этапов 1
+   и 2 не проводились.
+8. **Замечания:** (а) `services/etrn/incoming.py` изменён точечно (допуск
+   промпта S3.1); (б) комментарий в `requirements.txt` «До S3.1 код его не
+   импортирует» теперь устарел — файл в S3.1 не менялся; (в) рост
+   раскладки 593 → 596 — параметризация по новому файлу, не подгонка.
 
 **PLAN-A 2.4: отчёт и метрика; этап 2 закрыт (18.12.2026).**
 Повод — шаг S2.4 этапа 2: зафиксировать итог этапа и метрику. Вход — HEAD
@@ -1276,7 +1340,7 @@
 - **Установщик на этой машине не запускается** — K7 блокирует создание временной папки. Обновление проверено заменой файлов сборки. Решение: чистая машина или исключение в K7. **05.11.2026:** сама СБОРКА установщика прошла (ISCC exit 0), запуск Setup.exe после этого не проверялся — программа была открыта. **07.11.2026:** установщик пересобран (93 095 428 байт), запуск Setup.exe по-прежнему не проверялся.
 
 **🟡 Важное:**
-- **PLAN-A (рефакторинг): закрыты 0.1, 0.2, 0.3, 1.1–1.6, 2.1–2.4 (18.12.2026); этапы 1 и 2 закрыты** — замер «до» в `docs/PLAN_A_BASELINE.md`, план — `docs/PLAN_A.md`, страж слоёв — `tests/unit/core/test_layer_contract.py`, карта окна ЭТрН — `docs/PLAN_A_ETRN_MAP.md`; зависимости `mypy 2.4.1`, `hypothesis 6.174.1`, `defusedxml 0.7.1` установлены и в `requirements.txt`/`requirements.lock`; сервис генерации — `services/etrn/generation.py` (XML побайтово сверен); импорт входящей — `services/etrn/incoming.py`; диалоги/константы/блоки — пакет `ui/etrn/`; презентер — `ui/etrn/presenter.py`; `ui/etrn_dialog.py` — публичный фасад (окно 3 514 → 2 699 → 1 558 → 1 566 строк; ориентир ≤ 900 / ≤ 40 методов не достигнут — см. PLAN_A.md, S1.5). S1.6: фасад и реэкспорты проверены, приватная часть — 4 439 passed / 1 skipped / 7 известных failed (8:35), новых падений нет; поведение не менялось. S2.1 (17.12.2026): golden-эталон зафиксирован — **5 passed** до правок, `tests/unit/contracts` — **676 passed**, отпечаток 4 сценариев — в `docs/PLAN_A.md` (S2.1); `make_golden.py` не запускался, golden и тесты не менялись. S2.2 (17.12.2026): таблицы групп полей — новый `core/contracts/perevozka/fields.py` (7 групп, 1 815 строк), 190 passed, `tests/unit/contracts` 866 passed, полный `tests/unit` 3 854 passed / 6 skipped; старый метод не тронут. S2.3 (17.12.2026): `_build_replacements_map` переведён на таблицы `fields.py` (22 строки, cx 0), логи и мутация дат сохранены, старые хелперы удалены; golden 5 passed, `tests/unit/contracts` 874 passed, `test_perevozka_fields.py` 198 passed, полный `tests/unit` 3 862 passed / 6 skipped; 51/51 карт и логов совпали с эталоном до правок. S2.4 (18.12.2026): отчёт и метрика — этап 2 закрыт; golden 5 passed, `tests/unit/contracts` 874 passed, полный `tests/unit` 3 862 passed / 6 skipped, раскладка 593 passed, ruff 0; `_build_replacements_map` 691 → 22 строки, cx 78 → 0; M1 generator.py 1 036 (цель ≤ 800 не достигнута), M2 30 / 110, M3 7 + 19, M5 0, M6 67,3 %, тест-файлов 272 (unit 129), тест-функций 5 639; изменены только `docs/PLAN_A.md` и `docs/STATE.md`. **Осталось: живая приёмка оператором договоров перевозки после этапа 2 (точка приёмки этапа 2, ещё не проводилась) и живая приёмка ЭТрН оператором (точка приёмки этапа 1, ещё не проводилась), затем этап 3 — безопасность (S3.1 «XML», не начинать без отдельной команды Сергея; defusedxml уже стоит), этап 4 — тесты и CI, этап 5 — типизация (mypy baseline: 73 ошибки в `core` + `main.py`), этап 6 — слои (цель: белый список 7 → 1 и 19 → 6), этап 7 — Qt6 (go/no-go).** Точки приёмки: после 1, 2, 4 — живая проверка договоров/ЭТрН; после 3 — входящие файлы; после 7 — пересборка.
+- **PLAN-A (рефакторинг): закрыты 0.1, 0.2, 0.3, 1.1–1.6, 2.1–2.4, 3.1 (18.12.2026); этапы 1 и 2 закрыты; S3.1 «XML» закрыт (этап 3 не закрыт — впереди S3.2–S3.4)** — замер «до» в `docs/PLAN_A_BASELINE.md`, план — `docs/PLAN_A.md`, страж слоёв — `tests/unit/core/test_layer_contract.py`, карта окна ЭТрН — `docs/PLAN_A_ETRN_MAP.md`; зависимости `mypy 2.4.1`, `hypothesis 6.174.1`, `defusedxml 0.7.1` установлены и в `requirements.txt`/`requirements.lock`; сервис генерации — `services/etrn/generation.py` (XML побайтово сверен); импорт входящей — `services/etrn/incoming.py`; диалоги/константы/блоки — пакет `ui/etrn/`; презентер — `ui/etrn/presenter.py`; `ui/etrn_dialog.py` — публичный фасад (окно 3 514 → 2 699 → 1 558 → 1 566 строк; ориентир ≤ 900 / ≤ 40 методов не достигнут — см. PLAN_A.md, S1.5). S1.6: фасад и реэкспорты проверены, приватная часть — 4 439 passed / 1 skipped / 7 известных failed (8:35), новых падений нет; поведение не менялось. S2.1 (17.12.2026): golden-эталон зафиксирован — **5 passed** до правок, `tests/unit/contracts` — **676 passed**, отпечаток 4 сценариев — в `docs/PLAN_A.md` (S2.1); `make_golden.py` не запускался, golden и тесты не менялись. S2.2 (17.12.2026): таблицы групп полей — новый `core/contracts/perevozka/fields.py` (7 групп, 1 815 строк), 190 passed, `tests/unit/contracts` 866 passed, полный `tests/unit` 3 854 passed / 6 skipped; старый метод не тронут. S2.3 (17.12.2026): `_build_replacements_map` переведён на таблицы `fields.py` (22 строки, cx 0), логи и мутация дат сохранены, старые хелперы удалены; golden 5 passed, `tests/unit/contracts` 874 passed, `test_perevozka_fields.py` 198 passed, полный `tests/unit` 3 862 passed / 6 skipped; 51/51 карт и логов совпали с эталоном до правок. S2.4 (18.12.2026): отчёт и метрика — этап 2 закрыт; golden 5 passed, `tests/unit/contracts` 874 passed, полный `tests/unit` 3 862 passed / 6 skipped, раскладка 593 passed, ruff 0; `_build_replacements_map` 691 → 22 строки, cx 78 → 0; M1 generator.py 1 036 (цель ≤ 800 не достигнута), M2 30 / 110, M3 7 + 19, M5 0, M6 67,3 %, тест-файлов 272 (unit 129), тест-функций 5 639; изменены только `docs/PLAN_A.md` и `docs/STATE.md`. S3.1 (18.12.2026): XML-безопасность — лимит 20 МБ, defusedxml/безопасный lxml, DTD/сущности/XXE отклоняются, комплекты 16, 21, 25 проходят; `tests/unit/etrn` 196 passed, полный `tests/unit` 3 877 passed / 6 skipped, golden 5 passed, contracts 874 passed, раскладка 596 passed, ruff 0; тест-файлов 273 (unit 130), тест-функций 5 651. **Осталось: живая приёмка оператором договоров перевозки после этапа 2 (точка приёмки этапа 2, ещё не проводилась) и живая приёмка ЭТрН оператором (точка приёмки этапа 1, ещё не проводилась), далее этап 3 — безопасность (S3.1 «XML» закрыт; дальше S3.2 «SQL-идентификаторы», S3.3, S3.4 и приёмка входящих файлов после S3.4), этап 4 — тесты и CI, этап 5 — типизация (mypy baseline: 73 ошибки в `core` + `main.py`), этап 6 — слои (цель: белый список 7 → 1 и 19 → 6), этап 7 — Qt6 (go/no-go).** Точки приёмки: после 1, 2, 4 — живая проверка договоров/ЭТрН; после 3 — входящие файлы; после 7 — пересборка.
 - **UI-LAYOUT: что сознательно не входило в шаг (11.12.2026).** (а) «Свои кнопки» оператора — макросы из уже объявленных команд: реестр `ui/commands.py` к этому готов, нужен экран выбора действий; (б) перетаскивание кнопок прямо по окну (сейчас порядок задаётся в диалоге «Интерфейс»); (в) включение кнопки «Интерфейс» в окне «Разовая аренда» — она есть в реестре как необязательная команда, но по умолчанию не создаётся (включается в диалоге из Экспедиторства); (г) раскладка других окон типов настраивается тем же механизмом, но своих профилей у них пока нет. Пересборка exe/установщика — по правилу «сборка одна».
 - **Должность подписанта в Формике и Логистиксе приходит не из данных (29.11.2026).** У Формики в блоке подписей стоит константа «Генеральный директор: ___ А.В. Калашников» / «… Т.А. Ахмедов», у Логистикса должность в подписи не печатается вовсе (только ФИО). Это осознанно не менялось: стороны этих бланков фиксированы (наименования напечатаны в самом бланке), данных о должности в ContractData этих типов нет, а параметризация без источника данных просто перенесла бы константу в код — плюс пересборка бланка и смена SHA256. Если понадобится «должность из справочника» и здесь — отдельный шаг: поля должности в окнах Формики/Логистикса, плейсхолдеры в бланках, пересборка `tools/make_*_template.py` и обновление `TEMPLATE_SHA256` в приватных тестах.
 - **Правка справочника — данные, а не код.** 29.11.2026 у ООО «ТЕХНОЛОГИСТИКА» в `customers` исправлено «Директор» → «Генеральный директор». Это НЕ миграция: на другой машине запись останется прежней, пока её не поправят в окне «Справочник» (или тем же разовым скриптом). Открытые экземпляры программы держат СТАРЫЕ значения в форме — если оператор нажмёт «Сохранить» в справочнике, «Директор» вернётся; после правки данных приложение надо перезапустить.
@@ -1307,7 +1371,8 @@
 
 ## Незакрытые хвосты
 
-- **PLAN-A, этап 2: цель M1 ≤ 800 для `generator.py` не достигнута (1 036); живая приёмка оператора после этапа 2 не проводилась (18.12.2026).** Ключевая метрика этапа 2 выполнена: `_build_replacements_map` 691 → 22 строки (≤ 150), cx 78 → 0 (≤ 20); `core/contracts/perevozka/generator.py` 1 955 → 1 036, `PerevozkaGenerator` 976 / 34 метода; M2 30 / 110, M3 7 + 19, M5 0, M6 67,3 %. Точки приёмки этапов 1 и 2 (живая проверка ЭТрН и договоров перевозки оператором) не пройдены; этап 3 / S3.1 «XML» — только после них и по отдельной команде Сергея.
+- **PLAN-A, этап 2: цель M1 ≤ 800 для `generator.py` не достигнута (1 036); живая приёмка оператора после этапа 2 не проводилась (18.12.2026).** Ключевая метрика этапа 2 выполнена: `_build_replacements_map` 691 → 22 строки (≤ 150), cx 78 → 0 (≤ 20); `core/contracts/perevozka/generator.py` 1 955 → 1 036, `PerevozkaGenerator` 976 / 34 метода; M2 30 / 110, M3 7 + 19, M5 0, M6 67,3 %. Точки приёмки этапов 1 и 2 (живая проверка ЭТрН и договоров перевозки оператором) не пройдены. S3.1 «XML» закрыт 18.12.2026 (defusedxml + безопасный lxml, лимит 20 МБ; комплекты 16, 21, 25 проходят), этап 3 не закрыт: впереди S3.2–S3.4 и живая приёмка оператором входящих файлов после S3.4.
+- **PLAN-A 3.1: комментарий в requirements.txt устарел (18.12.2026).** Строка про `defusedxml` «До S3.1 код его не импортирует» больше не соответствует факту: с S3.1 defusedxml импортируется в `core/etrn/parser.py`. Сам `requirements.txt` в S3.1 не менялся (вне списка файлов шага) — поправить комментарий отдельным шагом.
 - **PLAN-A: ориентир этапа 1 ≤ 900 строк / ≤ 40 методов окна не достигнут (S1.5, 16.12.2026; S1.6 — без переноса).** `ui/etrn_dialog.py` — 1 566 строк (S1.6: +8 строк фасада), `EtrnDialog` — 1 412 / 92 метода; логика — в `ui/etrn/presenter.py` (1 667 строк). В окне остались UI-обработчики салонов (~140 строк), `_generate_one` (102), применение подсказок (59) и слоты-адаптеры (имена держат 144 UI-теста + 27 characterizing + блоки). S1.6 класс не переносил (фасад сохранён); перенос — только отдельным решением Сергея («добор S1.5») с view-колбэками/правкой тестов. Этап 1 закрыт 17.12.2026.
 - **CI-UI не запускает 19 файлов / 395 тест-функций (найдено 15.12.2026, PLAN-A 0.1):** части в `.github/workflows/tests.yml` покрывают 78 из 97 UI-файлов (1 600 из 1 995 тест-функций). Не идут, в частности, `test_ui_etrn_dialog.py` (138 тестов окна ЭТрН), `test_ui_layout_apply/dialog/wiring.py` (56), `test_contract_pair_*` (55), `test_vehicle_recognition_vin_first.py` (23), `test_ui_table_import_*` (43). Локально 15.12.2026 все 97 файлов зелёные (2 437 passed). Закрыть в S4.2 (этап 4 плана А) отдельным шагом; пока ориентир — локальный полный прогон.
 - **Страж раскладки тестов `tests/test_tests_layout.py` не входит в CI и был красным (15.12.2026):** файл лежит в корне `tests/`, CI запускает только `tests/unit`, `tests/integration`, `tests/ui` — поэтому 4 падения (устаревшая карта файлов 109/42/92 против 124/44/97) не были видны. В S0.3 карта приведена к факту (unit 125, integration 44, ui 97), вместе с новым стражем слоёв — 594 passed. Остаётся решить в S4.2, запускать ли корневой страж в CI.
@@ -1334,10 +1399,24 @@
 - db/ — database.py (фасад) + connection.py (права на запись) + write_access.py + startup_checks.py (ежедневная копия и integrity_check) + crud/ (по модулю на таблицу)
 - data/ — knowledge/legal/ (rules.json, templates/) knowledge/tutorial/ (10 .md)
 - templates/ — shablon_ooo.docx, shablon_ip_*.docx, приватные
-- tests/ — unit/ (129) integration/ (44) ui/ (98) test_tests_layout.py
+- tests/ — unit/ (130) integration/ (44) ui/ (98) test_tests_layout.py
 
 ## Грабли (актуальные)
 
+- **PLAN-A 3.1: XML-безопасность входящих (18.12.2026).** `parse_title`
+  разбирает только через `defusedxml.ElementTree.fromstring(...,
+  forbid_dtd=True, forbid_entities=True, forbid_external=True)`,
+  `validate_bytes` — только через `etree.XMLParser(resolve_entities=False,
+  no_network=True, load_dtd=False)` и затем отклоняет любой DTD по
+  `docinfo.doctype/internalDTD/externalDTD`. Не возвращать
+  `xml.etree.ElementTree.fromstring` и `etree.fromstring(payload)` без
+  парсера. Лимит `validation.MAX_XML_SIZE_BYTES` = 20 МБ проверяется до
+  разбора (и до чтения в `validate_file`/`load_incoming_file`); monkeypatch
+  этой константы действует на оба входа и сервис. libxml2 на «billion
+  laughs» бросает `XMLSyntaxError: Maximum entity amplification factor
+  exceeded` — это переводится в `XML_ENTITIES_ERROR`, а не в «XML не
+  разобран». `services/etrn/incoming.py` тронут точечно (fstat до read) —
+  это отступление S3.1.
 - **PLAN-A 2.3: `_build_replacements_map` — сборщик по `fields.py` (17.12.2026).** Тело — 22 строки, cx 0 (было 691 / 78); значения — только из `fields.FIELD_GROUPS` (`build_context` → `collect_replacements`). Всё логирование и `_log_split_payment` — в генераторе (`_log_replacements`): INFO о типе/суммах, WARNING о нечисловом итоге и о предоплате больше стоимости, DEBUG блоков и числа плейсхолдеров; тексты/уровни/порядок сверены со снимком до S2.3 (`_artifacts/s23_old_maps.json`, 51/51). `_normalize_contract_dates` вызывается ДО `build_context` — мутация `contract` на месте для ContractData сохранена. `fields._build_price_facts` при предоплате больше стоимости НЕ вызывает ветку `split_payment` с WARNING (иначе fields логировал бы), WARNING печатает генератор в прежнем месте. Оставшиеся делегаты в `fields.py`: `_table_vehicles`, `_resolve_route_points`, `_point_title`, `_digits_only`, `_get_point_label`, `_contract_year`, `_carrier_type_from_party`, `_normalize_contract_dates`; `_gender_from_name` — без вызовов (не из карты). Порядок ключей у 8 ИП-наборов отличается от старого (dict-равенство и golden совпадают); это не контракт. 47 эталонных SHA-256 — в `test_perevozka_fields.py`; тесты — 198 passed.
 - **PLAN-A 2.1: полный `tests/unit` одним процессом может упасть `MemoryError` (17.12.2026).** Первый прогон без ограничения потоков дал 1 failed — `test_logs_have_no_personal_data` (`zipfile` → `MemoryError: Unable to allocate output buffer`) при 3 663 passed / 6 skipped; точечный перепрогон — 1 passed, полный с `OPENBLAS_NUM_THREADS=1`, `OMP_NUM_THREADS=1`, `MKL_NUM_THREADS=1` — **3 664 passed / 6 skipped** (3:51). Это не регресс кода: перед полным прогоном задавать эти переменные.
 - **`ui/etrn_dialog.py` — публичный фасад ЭТрН (17.12.2026).** `EtrnDialog` и реэкспорты (`OrganizationProfileDialog`, `IncomingTitleDialog`, `long_path`, `_clean_point_address`, `_short_city`, `CARGO_COLUMNS`, `CARGO_FIELD_COLUMNS`, `ADD_ORGANIZATION`, `ROLE_VALUES`) должны оставаться доступны с этого пути: 144 UI-теста + 27 characterizing патчат имена `ui.etrn_dialog.*` и 5 instance-методов. `IncomingTitleDialog` добавлен в `__all__`. Перенос класса — только вместе с правкой адресов monkeypatch (~171 тест).
@@ -1410,6 +1489,24 @@
 Пользователь — Сергей, не программист. Любит краткость и прямоту, не любит оговорок. Ночные автономные промпты. GigaChat-3 — 361,5M токенов до 23.09.2027.
 
 ## Следующее действие
+
+0с. **PLAN-A 3.1 «XML» закрыт 18.12.2026** (см. «Что сделано»):
+`core/etrn/parser.py` — `defusedxml` (`forbid_dtd/forbid_entities/
+forbid_external=True`), `core/etrn/validation.py` — `MAX_XML_SIZE_BYTES =
+20 МБ` до разбора + `etree.XMLParser(resolve_entities=False,
+no_network=True, load_dtd=False)`, DTD/сущности/XXE — отказ; точечно
+`services/etrn/incoming.py` — размер до чтения; новый
+`tests/unit/etrn/test_etrn_security.py` — **15 passed**; комплекты
+оператора 16, 21, 25 проходят (стоп-правило не сработало);
+`tests/unit/etrn` 196 passed, сервисы 33 passed, раскладка 596 passed
+(593 + 3 параметризованных кейса), полный `tests/unit` 3 877 passed /
+6 skipped, golden 5 passed, contracts 874 passed, e2e 3 passed, ruff 0;
+метрики без изменений: M1 1 566 / 1 036, M2 30 / 110, M3 7 + 19, M5 0,
+M6 67,3 %; тест-файлов 273 (unit 130), тест-функций 5 651, parametrize
+345. **Следующий — S3.2 «SQL-идентификаторы» (этап 3) — в этой сессии не
+начинать.** Живые приёмки этапов 1 и 2 по-прежнему не проводились; этап 3
+не закрыт (S3.1 — первый шаг; впереди S3.2–S3.4 и приёмка входящих файлов
+после S3.4).
 
 0р. **PLAN-A 2.4 закрыт 18.12.2026; этап 2 закрыт** (см. «Что сделано»): отчёт и метрика этапа 2 — `_build_replacements_map` 691 → 22 строки (цель ≤ 150), cx 78 → 0 (цель ≤ 20); generator.py 1 955 → 1 036, `PerevozkaGenerator` 976 / 34 метода; M2 30 / 110, M3 7 + 19, M5 0, M6 67,3 %; golden 5 passed; 51/51 карт и логов совпали с эталоном до S2.3; `tests/unit/contracts` 874 passed, `test_perevozka_fields.py` 198 passed, полный `tests/unit` 3 862 passed / 6 skipped, раскладка 593 passed, ruff 0; тест-файлов 272 (unit 129), тест-функций 5 639, parametrize 343. Проверки до и после правок совпали; изменены только `docs/PLAN_A.md` и `docs/STATE.md`. **Цель M1 ≤ 800 для generator.py не достигнута (1 036); живая приёмка оператора после этапа 2 (проверка договоров перевозки) не проводилась — точка приёмки этапа 2** (живая приёмка ЭТрН после этапа 1 тоже ещё не проводилась). **Следующий — S3.1 «XML» (этап 3) — не начинать в этой сессии** (только после живой приёмки оператором этапа 2 и по отдельной команде Сергея).
 

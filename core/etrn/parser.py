@@ -24,11 +24,26 @@
 (это делает `core.etrn.t1.validate`) и не требует Schematron.
 """
 
-import xml.etree.ElementTree as ET
+from xml.etree.ElementTree import Element, ParseError
 from typing import Any, Dict, List, Optional
 
+from defusedxml import (
+    DefusedXmlException,
+    DTDForbidden,
+    EntitiesForbidden,
+    ExternalReferenceForbidden,
+)
+from defusedxml.ElementTree import fromstring as defused_fromstring
+
 from core.etrn.format import format_date, text
-from core.etrn.validation import validate_bytes
+from core.etrn.validation import (
+    XML_DTD_ERROR,
+    XML_ENTITIES_ERROR,
+    XML_EXTERNAL_ERROR,
+    XML_UNSAFE_ERROR,
+    validate_bytes,
+    xml_size_error,
+)
 
 #: Префикс файла обмена титула грузоотправителя.
 TITLE_PREFIX = "ON_TRNACLGROT"
@@ -38,19 +53,19 @@ class IncomingTitleError(Exception):
     """Файл не является корректной входящей ЭТрН."""
 
 
-def _child(node: Optional[ET.Element], name: str) -> Optional[ET.Element]:
+def _child(node: Optional[Element], name: str) -> Optional[Element]:
     if node is None:
         return None
     return node.find(name)
 
 
-def _value(node: Optional[ET.Element], attribute: str) -> str:
+def _value(node: Optional[Element], attribute: str) -> str:
     if node is None:
         return ""
     return text(node.get(attribute))
 
 
-def _org(node: Optional[ET.Element]) -> Dict[str, str]:
+def _org(node: Optional[Element]) -> Dict[str, str]:
     """
     Организация из блока ``РекИдент…``: юрлицо, ИП, физлицо или иностранец.
 
@@ -103,7 +118,7 @@ def _org(node: Optional[ET.Element]) -> Dict[str, str]:
     return result
 
 
-def _address_text(address: ET.Element) -> str:
+def _address_text(address: Element) -> str:
     """Адрес одной строкой: структурированный ``АдрРФ`` или готовый текст."""
     # В Т1 адрес — `АдресРФ`; `АдрРФ` встречается в других формах ЭПД.
     russian = _child(address, "АдресРФ")
@@ -126,7 +141,7 @@ def _address_text(address: ET.Element) -> str:
     return ""
 
 
-def _driver(node: Optional[ET.Element]) -> Dict[str, str]:
+def _driver(node: Optional[Element]) -> Dict[str, str]:
     """Водитель: ФИО, телефон, ИНН, реквизиты ВУ."""
     result = {
         "fio": "", "phone": "", "inn": "", "license_series": "",
@@ -147,7 +162,7 @@ def _driver(node: Optional[ET.Element]) -> Dict[str, str]:
     return result
 
 
-def _vehicle(node: Optional[ET.Element]) -> Dict[str, str]:
+def _vehicle(node: Optional[Element]) -> Dict[str, str]:
     """Тягач или прицеп: номер, тип, марка, грузоподъёмность, вместимость, владение."""
     result = {
         "plate": "", "type": "", "brand": "", "capacity": "", "volume": "",
@@ -189,7 +204,7 @@ def _vehicle(node: Optional[ET.Element]) -> Dict[str, str]:
     return result
 
 
-def _cargo(node: Optional[ET.Element]) -> List[Dict[str, str]]:
+def _cargo(node: Optional[Element]) -> List[Dict[str, str]]:
     """Позиции груза: наименование, масса, места, габариты."""
     items: List[Dict[str, str]] = []
     if node is None:
@@ -220,7 +235,7 @@ def _cargo(node: Optional[ET.Element]) -> List[Dict[str, str]]:
     return items
 
 
-def _loading(node: Optional[ET.Element]) -> Dict[str, Any]:
+def _loading(node: Optional[Element]) -> Dict[str, Any]:
     """Место погрузки: адрес, дата и время подачи, время прибытия."""
     if node is None:
         return {"address": "", "datetime": "", "arrive": ""}
@@ -239,9 +254,27 @@ def parse_title(payload: bytes) -> Dict[str, Any]:
 
     :raises IncomingTitleError: файл не XML, не титул 1 или не проходит XSD
     """
+    size_error = xml_size_error(len(payload))
+    if size_error:
+        raise IncomingTitleError(size_error)
     try:
-        root = ET.fromstring(payload)
-    except ET.ParseError as exc:
+        root = defused_fromstring(
+            payload,
+            forbid_dtd=True,
+            forbid_entities=True,
+            forbid_external=True,
+        )
+    except DefusedXmlException as exc:
+        if isinstance(exc, DTDForbidden):
+            message = XML_DTD_ERROR
+        elif isinstance(exc, EntitiesForbidden):
+            message = XML_ENTITIES_ERROR
+        elif isinstance(exc, ExternalReferenceForbidden):
+            message = XML_EXTERNAL_ERROR
+        else:
+            message = XML_UNSAFE_ERROR
+        raise IncomingTitleError(message) from exc
+    except ParseError as exc:
         raise IncomingTitleError(f"файл не является XML: {exc}") from exc
     id_file = text(root.get("ИдФайл"))
     if not id_file.upper().startswith(TITLE_PREFIX):

@@ -228,7 +228,9 @@ REQUIRED_GROUPS = {
 #: unit 127 → 128.
 #: 17.12.2026, PLAN-A S2.2: добавлен `tests/unit/contracts/test_perevozka_fields.py`
 #: (таблицы групп полей перевозки, 7 групп) — unit 128 → 129.
-EXPECTED_FILES = {"unit": 129, "integration": 44, "ui": 98}
+#: 18.12.2026, PLAN-A S3.1: добавлен `tests/unit/etrn/test_etrn_security.py`
+#: (защита XML: DTD/сущности, XXE, лимит размера) — unit 129 → 130.
+EXPECTED_FILES = {"unit": 130, "integration": 44, "ui": 98}
 
 #: Файлы, которым положено остаться в корне tests/.
 ROOT_KEEP = {"conftest.py", "test_tests_layout.py"}

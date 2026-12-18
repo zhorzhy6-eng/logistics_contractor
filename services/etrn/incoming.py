@@ -30,6 +30,7 @@ from typing import Any, Dict, List, Tuple
 
 from core.etrn.naming import file_name_matches, id_file_problems, sha256_of
 from core.etrn.parser import IncomingTitleError, parse_title
+from core.etrn.validation import xml_size_error
 from db.crud.etrn_incoming import find_incoming, save_incoming
 
 logger = logging.getLogger("services.etrn.incoming")
@@ -111,10 +112,15 @@ def load_incoming_file(path: str) -> IncomingFile:
     с чужим именем или повторно (исправленную накладную загружать нужно).
 
     :raises IncomingFileError: файл не прочитан (``kind="read"``) или это не
-        титул грузоотправителя (``kind="parse"``).
+        титул грузоотправителя / слишком большой XML (``kind="parse"``).
     """
     try:
         with open(path, "rb") as handle:
+            # Лимит проверяется по размеру файла до чтения: гигантский файл
+            # не должен попасть в память целиком (S3.1).
+            size_error = xml_size_error(os.fstat(handle.fileno()).st_size)
+            if size_error:
+                raise IncomingFileError(size_error, kind="parse")
             payload = handle.read()
     except OSError as exc:
         raise IncomingFileError(f"Файл не прочитан: {exc}", kind="read") from exc
