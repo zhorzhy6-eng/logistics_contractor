@@ -459,10 +459,54 @@ integration 44, root 1), тест-функций 5 537. Код приложен�
    (в) цель M1 ≤ 800 для `generator.py` не достигнута — 1 036 (вне S2.3);
    (г) S2.4 не начинался.
 
-**S2.4. Отчёт и метрика.**
-Проверка: 691 → ≤ 150 строк, cx 78 → ≤ 20; `tests/unit/contracts` зелёные.
-Стоп: ≤ 150 не достигается без потери читаемости — фиксируем ≤ 250 и
-объясняем.
+**S2.4. Отчёт и метрика — ЗАКРЫТ 18.12.2026. Этап 2 закрыт.**
+Вход — HEAD `f9cd6e1` (S2.3: `_build_replacements_map` 22 строки / cx 0,
+golden 5 passed, `tests/unit/contracts` 874 passed, полный `tests/unit`
+3 862 passed / 6 skipped, раскладка 593 passed, ruff 0;
+`git status -sb` — `## main...origin/main`; прежние untracked `_artifacts/`,
+`config/table_import_layouts.json`, `docs/video_materials/` не трогались;
+запущенных `pythonw.exe ... main.py` нет). Шаг отчётно-проверочный:
+изменены только `docs/PLAN_A.md` и `docs/STATE.md`; код приложения, тесты,
+golden-файлы, `tools/make_golden.py`, шаблоны, БД, `core/etrn`,
+`services/etrn` и приватная часть не менялись; `make_*.py` не запускались,
+новых тестов нет (шаг отчётный).
+
+1. **Входной замер (до правок) совпал с ожидаемым:** golden **5 passed**
+   (4,37 с), `tests/unit/contracts` — **874 passed** (2:40),
+   `test_perevozka_fields.py` — **198 passed**, `tests/test_tests_layout.py`
+   — **593 passed** (1:38), ruff — 0; M1 `generator.py` **1 036**,
+   `_build_replacements_map` **22** строки / cx **0**, `ui/etrn_dialog.py`
+   1 566; M2 **30 / 110**, M3 7 + 19, M5 0, M6 **67,3 %**; тест-файлов
+   272 (unit 129), тест-функций 5 639, parametrize 343.
+2. **Проверка после правок:** golden **5 passed**, `tests/unit/contracts` —
+   **874 passed**, `test_perevozka_fields.py` — **198 passed**, раскладка —
+   **593 passed**, полный `tests/unit` — **3 862 passed / 6 skipped**,
+   ruff — 0; метрики те же. Golden-файлы только читались: SHA256 всех
+   8 файлов совпали с S2.1; e2e на 3 бланка — OK (в составе contracts).
+3. **Итог этапа 2.** S2.1 — зафиксирован golden-эталон: 4 сценария (`ooo`,
+   `ip_with_vat`, `ip_without_vat`, `gap`), 5 сравниваемых полей отпечатка,
+   golden **5 passed**; `make_golden.py` не запускался. S2.2 — новый
+   `core/contracts/perevozka/fields.py`: 7 групп `(ключ, функция)`,
+   152 статических ключа + `car_1_* … car_N_*`; **190 passed**, покрытие
+   строк 100 %. S2.3 — `_build_replacements_map` переведён на таблицы
+   `fields.py`: **22 строки, cx 0** (было 691 / 78), логи/уровни/порядок
+   и мутация дат сохранены, **51/51 карт и логов** совпали с эталоном
+   до S2.3.
+4. **Метрика этапа:** `_build_replacements_map` — **691 → 22** строки
+   (цель ≤ 150 выполнена), cx **78 → 0** (цель ≤ 20 выполнена);
+   `core/contracts/perevozka/generator.py` — **1 955 → 1 036** строк,
+   `PerevozkaGenerator` — 976 строк / 34 метода; M2 — **30 / 110**
+   (было 31 / 111), M3 — 7 + 19, M5 — 0, M6 — **67,3 %**; golden
+   **5 passed**; 51/51 карт и логов; `tests/unit/contracts` — **874 passed**;
+   полный `tests/unit` — **3 862 passed / 6 skipped**; тест-файлов 272
+   (unit 129), тест-функций 5 639, parametrize 343.
+5. **Замечания.** (а) Цель M1 ≤ 800 для `generator.py` не достигнута —
+   **1 036** строк (сокращение на 919 строк; до 800 не хватило), но
+   ключевая метрика этапа 2 (691 → ≤ 150 строк, cx 78 → ≤ 20) достигнута:
+   **22 / 0**. (б) **Точка приёмки этапа 2:** живая приёмка оператора после
+   этапа 2 (проверка договоров перевозки) ещё не проводилась; живая приёмка
+   ЭТрН после этапа 1 тоже ещё не проводилась. (в) S3.1 «XML» (этап 3)
+   в этой сессии не начинался.
 
 ### Этап 3. Безопасность и надёжность (2–3 сессии)
 
