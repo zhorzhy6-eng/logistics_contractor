@@ -183,6 +183,153 @@ def test_idempotent(address, name, clean):
     assert split_salon_name(clean, name) == (clean, name)
     assert split_salon_name(address, name) == (clean, name)
 
+
+# ─────────────────────────────────────────────────────────────
+# S4.1-FIX: идемпотентность и точный хвост без запятой
+# ─────────────────────────────────────────────────────────────
+
+def test_repeated_org_tail_is_cut_to_stable_address():
+    """Задвоенный org-хвост срезается за один вызов; повтор ничего не меняет."""
+    address = "г. Москва, ООО «Ромашка», ООО «Ромашка»"
+    first = split_salon_name(address, "")
+    assert first == ("г. Москва", "ООО «Ромашка»")
+    assert split_salon_name(*first) == first
+
+
+def test_repeated_column_name_is_cut_to_stable_address():
+    """Задвоенное имя из колонки срезается до стабилизации за один вызов."""
+    address = "г. Москва, Ромашка, Ромашка"
+    first = split_salon_name(address, "Ромашка")
+    assert first == ("г. Москва", "Ромашка")
+    assert split_salon_name(*first) == first
+
+
+@pytest.mark.parametrize(
+    "address, name, clean",
+    [
+        ("г. Москва ООО «Ромашка»", "ООО «Ромашка»", "г. Москва"),
+        (
+            "г. Москва, ул. Ленина, д. 5 Ромашка",
+            "Ромашка",
+            "г. Москва, ул. Ленина, д. 5",
+        ),
+    ],
+)
+def test_exact_column_tail_without_comma_is_cut(address, name, clean):
+    """Правило 1: хвост без запятой, равный значению колонки, отрезается."""
+    first = split_salon_name(address, name)
+    assert first == (clean, name)
+    assert split_salon_name(*first) == first
+
+
+@pytest.mark.parametrize(
+    "address, name",
+    [
+        ("г. Москва, ул. Ленина, д. 5, АВТОМАГОВО", "ГОВО"),
+        ("г. Москва, ул. Ленина, д. 5 АВТОМАГОВО", "ГОВО"),
+    ],
+)
+def test_partial_word_is_not_cut_by_suffix_fallback(address, name):
+    """Суффиксный fallback не режет середину слова — в том числе без запятой."""
+    assert split_salon_name(address, name) == (address, name)
+
+
+def test_suffix_fallback_does_not_leave_dangling_org_form():
+    """«ООО «Ромашка»» + имя «Ромашка»: режет _cut_org_tail, а не fallback."""
+    assert split_salon_name("г. Москва, ООО «Ромашка»", "Ромашка") == (
+        "г. Москва",
+        "Ромашка",
+    )
+
+
+@pytest.mark.parametrize(
+    "address, name",
+    [
+        ("г. Москва, ул. Ромашка", "Ромашка"),
+        ("ХМАО, г. Сургут", "Сургут"),
+        ("г. Москва, ул. Ленина, д. 5, офис Ромашка", "Ромашка"),
+        ("г. Москва, ТЦ «Ромашка»", "Ромашка"),
+        ("г. Москва, БЦ Ромашка", "Ромашка"),
+        ("г. Москва, ЖК Ромашка", "Ромашка"),
+        ("г. Москва, ТРЦ Ромашка", "Ромашка"),
+        ("Московская область, г.о. Ромашка", "Ромашка"),
+        ("г. Москва, м. Ромашка", "Ромашка"),
+        ("г. Москва, ст. Ромашка", "Ромашка"),
+        ("г. Москва, аэропорт Ромашка", "Ромашка"),
+        ("г. Москва, гостиница Ромашка", "Ромашка"),
+        ("г. Москва, ул. 8 Марта", "Марта"),
+        ("г. Москва, ул. 1 Мая", "Мая"),
+        ("г. Москва, ул. 1-я Тверская-Ямская", "Тверская-Ямская"),
+        ("г. Москва, 8 Марта", "Марта"),
+        ("г. Москва, 1 Мая", "Мая"),
+        ("г. Москва, 1-я Тверская-Ямская", "Тверская-Ямская"),
+    ],
+)
+def test_column_name_matching_address_word_is_not_cut(address, name):
+    """Совпадение имени с адресным словом не должно срезать часть адреса."""
+    assert split_salon_name(address, name) == (address, name)
+
+
+def test_column_name_does_not_cut_street_after_org_tail_removed():
+    """После снятия org-хвоста улица «Ромашка» остаётся в адресе."""
+    assert split_salon_name("г. Москва, ул. Ромашка, ООО «Ромашка»", "Ромашка") == (
+        "г. Москва, ул. Ромашка",
+        "Ромашка",
+    )
+
+
+@pytest.mark.parametrize(
+    "address, clean",
+    [
+        ("г. Москва, ул. 8 Марта, ООО «Ромашка»", "г. Москва, ул. 8 Марта"),
+        ("г. Москва, 8 Марта, ООО «Ромашка»", "г. Москва, 8 Марта"),
+    ],
+)
+def test_column_name_does_not_cut_street_number_after_org_tail_removed(address, clean):
+    """Число в названии улицы («8 Марта») не считается номером дома и после org-хвоста."""
+    assert split_salon_name(address, "Марта") == (clean, "Марта")
+
+
+@pytest.mark.parametrize(
+    "address, clean",
+    [
+        ("ТЛЦ ООО «Ромашка»", "ТЛЦ"),
+        ("склад ООО «Ромашка»", "склад"),
+    ],
+)
+def test_org_form_name_is_cut_after_place_word(address, clean):
+    """Имя с орг-формой — не адресное слово: отрезаем и после «ТЛЦ»/«склад»."""
+    assert split_salon_name(address, "ООО «Ромашка»") == (clean, "ООО «Ромашка»")
+
+
+#: Адреса, на которых проверяется общий инвариант идемпотентности (правило 4).
+IDEMPOTENCY_ADDRESSES = (
+    [case[0] for case in EXACT_TAIL_CASES]
+    + [case[0] for case in EXTRACT_CASES]
+    + [
+        "г. Москва, ООО «Ромашка», ООО «Ромашка»",
+        "г. Москва, Ромашка, Ромашка",
+        "г. Москва ООО «Ромашка»",
+        "г. Москва, ул. Ленина, д. 5 Ромашка",
+        "г. Москва, ООО «Ромашка»",
+        "ООО «Ромашка»",
+        "г. Москва, ул. Ленина, д. 5",
+    ]
+)
+
+
+@pytest.mark.parametrize("name", ["", "Ромашка", "ООО «Ромашка»", "Другой салон"])
+@pytest.mark.parametrize("address", IDEMPOTENCY_ADDRESSES)
+def test_split_salon_name_is_idempotent_for_any_input(address, name):
+    """Повторный вызов не меняет результат; имя из колонки не теряется."""
+    first = split_salon_name(address, name)
+    assert split_salon_name(*first) == first
+    # Пустой адрес не возвращается, если он был непустым.
+    assert first[0] or not address.strip()
+    if name.strip():
+        assert first[1] == name.strip()
+
+
 # ─────────────────────────────────────────────────────────────
 # Населённый пункт по маркеру и короткая подпись точки
 # ─────────────────────────────────────────────────────────────

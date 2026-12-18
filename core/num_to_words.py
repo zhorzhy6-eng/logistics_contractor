@@ -12,6 +12,7 @@
 """
 
 import logging
+import math
 
 logger = logging.getLogger("core.num_to_words")
 
@@ -50,6 +51,19 @@ THOUSANDS_FORMS = {
     "one": "тысяча",
     "few": "тысячи",
     "many": "тысяч",
+}
+
+# Миллиарды и триллионы (мужской род, как миллионы)
+BILLIONS_FORMS = {
+    "one": "миллиард",
+    "few": "миллиарда",
+    "many": "миллиардов",
+}
+
+TRILLIONS_FORMS = {
+    "one": "триллион",
+    "few": "триллиона",
+    "many": "триллионов",
 }
 
 # Рубли
@@ -125,14 +139,35 @@ def _integer_to_words(n: int) -> str:
     """
     Преобразует целое число (рубли) в пропись.
     Например: 1234567 → "Один миллион двести тридцать четыре тысячи пятьсот шестьдесят семь"
+
+    Поддерживаются суммы до 999 триллионов включительно.
     """
     if n == 0:
         return "Ноль"
 
+    # Выше 999 триллионов разрядов в словаре нет — сообщаем явно,
+    # а не падаем с IndexError в _triple_to_words.
+    if n > 999_999_999_999_999:
+        raise ValueError("Сумма превышает поддерживаемый предел: 999 триллионов рублей")
+
     parts = []
 
+    # Триллионы
+    trillions = n // 1_000_000_000_000
+    if trillions > 0:
+        trillions_words = _triple_to_words(trillions, female=False)
+        trillions_form = _plural_form(trillions, TRILLIONS_FORMS)
+        parts.append(f"{trillions_words} {trillions_form}")
+
+    # Миллиарды
+    billions = (n // 1_000_000_000) % 1_000
+    if billions > 0:
+        billions_words = _triple_to_words(billions, female=False)
+        billions_form = _plural_form(billions, BILLIONS_FORMS)
+        parts.append(f"{billions_words} {billions_form}")
+
     # Миллионы
-    millions = n // 1_000_000
+    millions = (n // 1_000_000) % 1_000
     if millions > 0:
         millions_words = _triple_to_words(millions, female=False)
         millions_form = _plural_form(millions, {
@@ -177,6 +212,11 @@ def amount_to_words(amount: float, currency: str = "rub") -> str:
     try:
         amount = float(amount)
     except (ValueError, TypeError):
+        return ""
+
+    # NaN и ±inf не являются суммой — возвращаем пустую строку,
+    # иначе round/int ниже падают с ValueError/OverflowError.
+    if not math.isfinite(amount):
         return ""
 
     # Округляем до копеек

@@ -20,7 +20,7 @@ from core.data.price_block import (
     resolve_rate,
     to_float,
 )
-from core.data.vat import DEFAULT_VAT_RATE, VAT_FREE
+from core.data.vat import DEFAULT_VAT_RATE, VAT_FREE, vat_rate_number
 
 
 # ── числа и ставки ─────────────────────────────────────────────────────
@@ -32,8 +32,11 @@ from core.data.vat import DEFAULT_VAT_RATE, VAT_FREE
     ("22%", 22.0),
     ("1.234.567", 1234567.0),
     ("", None),
+    ("   ", None),
     (None, None),
     ("мусор", None),
+    (True, None),
+    (False, None),
 ])
 def test_to_float(value, expected):
     assert to_float(value) == expected
@@ -42,6 +45,20 @@ def test_to_float(value, expected):
 def test_to_float_default_only_for_unparsed():
     assert to_float("мусор", default=0.0) == 0.0
     assert to_float("0", default=7.0) == 0.0
+
+
+#: Нефинитные значения: строки и уже готовые float — всё это не число.
+NON_FINITE_VALUES = [
+    "nan", "NaN", "inf", "-inf", "Infinity", "1e309",
+    float("nan"), float("inf"), float("-inf"),
+]
+
+
+@pytest.mark.parametrize("value", NON_FINITE_VALUES)
+def test_to_float_non_finite_is_default(value):
+    """«nan»/«inf» — мусор: to_float отдаёт default, а не NaN/бесконечность."""
+    assert to_float(value) is None
+    assert to_float(value, default=0.0) == 0.0
 
 
 @pytest.mark.parametrize(("value", "expected"), [
@@ -56,6 +73,12 @@ def test_to_float_default_only_for_unparsed():
 ])
 def test_rate_number(value, expected):
     assert rate_number(value) == expected
+
+
+@pytest.mark.parametrize("value", NON_FINITE_VALUES)
+def test_rate_number_non_finite_is_none(value):
+    """Нефинитное значение — не ставка: None, а не nan/бесконечность."""
+    assert rate_number(value) is None
 
 
 @pytest.mark.parametrize(("number", "expected"), [
@@ -80,6 +103,22 @@ def test_resolve_rate(rate, number, expected):
     assert resolve_rate(rate, number) == expected
 
 
+@pytest.mark.parametrize(("rate", "number", "expected"), [
+    ("5%", 22, ("5%", 5.0)),
+    ("22%", 5, ("22%", 22.0)),
+    ("10%", 22, ("10%", 10.0)),
+    ("0%", 22, ("0%", 0.0)),
+    ("Без НДС", 1, (VAT_FREE, 0.0)),
+    ("5%", None, ("5%", 5.0)),
+    ("Без НДС", None, (VAT_FREE, 0.0)),
+])
+def test_resolve_rate_valid_string_beats_conflicting_number(rate, number, expected):
+    """Валидная строка vat_rate важнее числа vat_rate_num (S4.1, дефект D1)."""
+    result = resolve_rate(rate, number)
+    assert result == expected
+    assert result[1] == vat_rate_number(result[0])
+
+
 # ── срок оплаты ────────────────────────────────────────────────────────
 
 @pytest.mark.parametrize(("value", "expected"), [
@@ -93,6 +132,12 @@ def test_resolve_rate(rate, number, expected):
 ])
 def test_payment_days(value, expected):
     assert payment_days(value) == expected
+
+
+@pytest.mark.parametrize("value", NON_FINITE_VALUES)
+def test_payment_days_non_finite_is_none(value):
+    """«nan»/«inf» — мусор, а не срок: None без ValueError/OverflowError."""
+    assert payment_days(value) is None
 
 
 # ── блок contract ──────────────────────────────────────────────────────
@@ -118,6 +163,61 @@ def test_block_restores_total_from_old_base():
 
     assert contract["price_with_vat"] == 219966.0
     assert contract["price_without_vat"] == 180300.0
+
+
+def test_block_valid_rate_string_wins_over_conflicting_number():
+    """Подпись и расчёт — по строке «5%», а не по числу 22 (S4.1, дефект D1)."""
+    contract = build_price_block(total=100000, vat_rate="5%", vat_rate_num=22)
+
+    assert contract["vat_rate"] == "5%"
+    assert contract["vat_rate_num"] == 5.0
+    assert contract["price_with_vat"] == 100000.0
+    assert contract["price_without_vat"] == 95238.10
+    assert contract["vat_amount"] == 4761.90
+    assert contract["sum_wo_vat"] == 95238.10
+    assert contract["sum_vat"] == 4761.90
+
+
+def test_block_vat_free_string_wins_over_conflicting_number():
+    """«Без НДС» важнее числа 1: ставка 0 %, налог 0 и база равна итогу."""
+    contract = build_price_block(total=100000, vat_rate="Без НДС", vat_rate_num=1)
+
+    assert contract["vat_rate"] == VAT_FREE
+    assert contract["vat_rate_num"] == 0.0
+    assert contract["price_without_vat"] == 100000.0
+    assert contract["vat_amount"] == 0.0
+
+
+def test_block_invalid_rate_string_still_falls_back_to_number():
+    """Невалидная строка («20%») число не перекрывает — оно запасной источник."""
+    contract = build_price_block(total=100000, vat_rate="20%", vat_rate_num=5)
+
+    assert contract["vat_rate"] == "5%"
+    assert contract["vat_rate_num"] == 5.0
+    assert contract["price_without_vat"] == 95238.10
+    assert contract["vat_amount"] == 4761.90
+
+
+def test_block_ignores_non_finite_values():
+    """Нефинитные ставка и срок — как отсутствие данных, без nan/исключений."""
+    contract = build_price_block(
+        total=100000.0, vat_rate="nan", vat_rate_num="inf", days="nan",
+    )
+
+    assert contract["vat_rate"] == DEFAULT_VAT_RATE
+    assert contract["vat_rate_num"] == 22.0
+    assert contract["price_without_vat"] == 81967.21
+    assert contract["vat_amount"] == 18032.79
+    assert "payment_days" not in contract
+
+
+def test_block_non_finite_total_has_no_amounts():
+    """Нефинитный итог — «нет данных»: суммы не выдумываются."""
+    contract = build_price_block(total=float("nan"), vat_rate="22%")
+
+    assert "price_with_vat" not in contract
+    assert "vat_amount" not in contract
+    assert contract["vat_rate"] == "22%"
 
 
 def test_block_single_sum_has_no_vat_keys():

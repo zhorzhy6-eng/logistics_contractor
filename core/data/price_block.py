@@ -23,6 +23,7 @@
 на (1 + ставка/100), как считалось до перехода на «НДС в том числе».
 """
 
+import math
 import re
 from typing import Any, Dict, Optional, Tuple
 
@@ -51,16 +52,16 @@ __all__ = [
 MAX_VAT_RATE = 100.0
 
 
-def to_float(value: Any, default: Optional[float] = None) -> Optional[float]:
+def _parse_float(value: Any) -> Optional[float]:
     """
-    Число из значения любого вида: «221 099,18», «1 500», 300.0.
+    Разобрать значение в float, НЕ отбрасывая «nan»/«inf».
 
-    Пробелы (в том числе неразрывные) и знак процента убираются; запятая —
-    десятичный разделитель; точки как разделители тысяч («1.234.567»)
-    склеиваются обратно. Не разобралось — `default`.
+    Внутренний шаг `to_float`: нужен там, где важно отличить нефинитное
+    число от неразобранной строки (например, в `payment_days`, чтобы
+    регулярка не вытащила «1» из «1e309»).
     """
     if value is None or value == "":
-        return default
+        return None
     if isinstance(value, (int, float)) and not isinstance(value, bool):
         return float(value)
 
@@ -72,7 +73,7 @@ def to_float(value: Any, default: Optional[float] = None) -> Optional[float]:
         .replace(" ", "")
     )
     if not text:
-        return default
+        return None
 
     text = text.replace(",", ".")
     if text.count(".") > 1:
@@ -88,7 +89,22 @@ def to_float(value: Any, default: Optional[float] = None) -> Optional[float]:
     try:
         return float(text)
     except ValueError:
+        return None
+
+
+def to_float(value: Any, default: Optional[float] = None) -> Optional[float]:
+    """
+    Число из значения любого вида: «221 099,18», «1 500», 300.0.
+
+    Пробелы (в том числе неразрывные) и знак процента убираются; запятая —
+    десятичный разделитель; точки как разделители тысяч («1.234.567»)
+    склеиваются обратно. Не разобралось — `default`; «nan»/«inf» — не
+    число, а мусор, поэтому тоже `default`.
+    """
+    number = _parse_float(value)
+    if number is None or not math.isfinite(number):
         return default
+    return number
 
 
 def rate_number(value: Any) -> Optional[float]:
@@ -120,22 +136,22 @@ def resolve_rate(
     """
     Ставка НДС: (подпись для бланка, число для расчёта).
 
-    Порядок источников — как у распознавания и формы: строка `vat_rate`
-    («22%», «Без НДС») важнее числа, число — запасной источник (в старых
-    записях строки могло не быть), пусто — ставка по умолчанию. Значение
-    вне списка ставок (`normalize_vat_rate` вернул «») не подставляется
-    наугад: берётся число, если оно есть, иначе ставка по умолчанию.
+    Порядок источников — как у распознавания и формы: валидная строка
+    `vat_rate` («22%», «Без НДС») важнее числа — число для расчёта берётся
+    из неё же (`vat_rate_number`), даже если `vat_rate_num` противоречит.
+    Число — запасной источник, когда строки нет или она вне списка ставок
+    (`normalize_vat_rate` вернул «»); пусто — ставка по умолчанию.
     """
     label = normalize_vat_rate(vat_rate)
+    if label:
+        # Подпись и число для расчёта — из одной строки: иначе НДС и суммы
+        # считались бы по чужой ставке, а в бланке печаталась бы эта.
+        return label, vat_rate_number(label)
+
     number = rate_number(vat_rate_num)
-
     if number is None:
-        if label:
-            number = vat_rate_number(label)
-        else:
-            number = vat_rate_number(default)
-
-    return label or format_rate(number), number
+        number = vat_rate_number(default)
+    return format_rate(number), number
 
 
 def payment_days(value: Any) -> Optional[int]:
@@ -148,6 +164,11 @@ def payment_days(value: Any) -> Optional[int]:
     """
     number = to_float(value)
     if number is None:
+        # «nan», «inf», «1e309» — нефинитное число, а не «45 дн.»: to_float
+        # его уже отбросил, и регулярка не должна вытаскивать оттуда цифры.
+        raw = _parse_float(value)
+        if raw is not None and not math.isfinite(raw):
+            return None
         # «45 дн.», «45 дней», «оплата 45» — берём первое число из строки:
         # единицы измерения в поле срока не мешают.
         match = re.search(r"\d+(?:[.,]\d+)?", str(value or ""))

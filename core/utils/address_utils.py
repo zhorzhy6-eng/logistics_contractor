@@ -120,12 +120,50 @@ def _clean_salon_name(text: str) -> str:
     return value.strip(" ,;.-–—")
 
 
+def _ends_with_org_form(text: str) -> bool:
+    """Остаток заканчивается орг-формой без названия (например, «…, ООО»)."""
+    return bool(re.search(
+        r"(?<![А-Яа-яЁёA-Za-z])(?:" + _ORG_FORM_PATTERN + r")[\W_]*$",
+        str(text or ""),
+        re.IGNORECASE,
+    ))
+
+
+_HOUSE_NUMBER_MARKERS = frozenset({
+    "д", "дом", "влд", "влад", "владение", "уч", "участок", "км", "№",
+    "офис", "оф", "пом", "помещение", "кв", "квартира", "комн", "комната",
+    "корп", "корпус", "стр", "строение", "соор", "сооружение", "этаж",
+    "литер", "литера",
+})
+
+def _ends_with_house_number(text: str) -> bool:
+    """
+    Остаток заканчивается номером после маркера дома/помещения.
+
+    «…, д. 5», «…, дом № 23», «…, офис 3», «…, строение 11» — да.
+    «…, ул. 8» (улица «8 Марта») — нет: число в названии улицы не дом.
+    """
+    value = str(text or "").strip()
+    match = re.search(r"\d[\w/-]*\s*$", value)
+    if not match:
+        return False
+    before = value[:match.start()].rstrip()
+    token = re.search(r"([А-Яа-яЁёA-Za-z№][А-Яа-яЁёA-Za-z0-9.\-]*)\s*$", before)
+    if token is None:
+        return False
+    word = token.group(1).lower().strip(".")
+    return word in _HOUSE_NUMBER_MARKERS
+
+
 def _cut_known_name(address: str, salon_name: str) -> Optional[str]:
     """
     Отрезает от адреса хвост, ТОЧНО совпадающий с колонкой «Наименование».
 
     Сравнение идёт по нормализованным строкам (без кавычек и регистра), а
     режется исходный текст — поэтому в адресе не остаётся запятой-сироты.
+
+    Сначала хвост ищется по сегментам через запятую, затем — по суффиксу
+    без запятой («г. Москва ООО «Ромашка»»), но только на границе слова.
     """
     norm_name = normalize_salon_text(salon_name)
     if not norm_name or not normalize_salon_text(address).endswith(norm_name):
@@ -144,6 +182,31 @@ def _cut_known_name(address: str, salon_name: str) -> Optional[str]:
     # короткое имя («Ромашка»), а в адресе — «ООО «Ромашка»», такая обрезка
     # оставила бы в адресе «ООО «». Такие случаи разбирает _cut_org_tail —
     # он отрезает наименование целиком.
+    #
+    # Fallback для правила 1: хвост приклеен к адресу без запятой —
+    # «г. Москва ООО «Ромашка»» или «… д. 5 Ромашка». Начало хвоста ищем
+    # только на границе слова (пробел, перенос, «,» или «;»), чтобы не
+    # резать середину слова («АВТОМАГОВО» / «ГОВО»).
+    for match in re.finditer(r"(?<=[\s,;])\S", address):
+        start = match.start()
+        if normalize_salon_text(address[start:]) != norm_name:
+            continue
+        rest = _clean_address(address[:start])
+        if not _is_usable_address(rest):
+            continue
+        # Висячая орг-форма («…, ООО «Ромашка»» → «…, ООО») — не наш
+        # случай: такой хвост целиком разбирает _cut_org_tail.
+        if _ends_with_org_form(rest):
+            continue
+        # Имя без орг-формы («Ромашка») отрезаем по суффиксу только после
+        # номера дома/помещения («… д. 5 Ромашка»): иначе совпадение с
+        # адресным словом («ул. Ромашка», «ТЦ «Ромашка»», «г.о. Ромашка»,
+        # «г. Сургут», «аэропорт Ромашка») срезало бы часть адреса.
+        # Имя с орг-формой («ООО «Ромашка»») отрезаем и после «ТЛЦ»/«склад».
+        if not _ORG_FORM_RE.search(salon_name) and not _ends_with_house_number(rest):
+            continue
+        return rest
+
     return None
 
 
@@ -249,16 +312,29 @@ def split_salon_name(address: str, salon_name: str = "") -> Tuple[str, str]:
     if not address_text:
         return "", name_text
 
-    cut = _cut_known_name(address_text, name_text)
-    if cut is not None:
-        return cut, name_text
+    clean_address = address_text
+    result_name = name_text
 
-    tail = _cut_org_tail(address_text)
-    if tail is not None:
-        clean_address, extracted_name = tail
-        return clean_address, name_text or extracted_name
+    # Повторяем обрезку до стабилизации: за один проход снимается только
+    # один хвост. Иначе на задвоенном наименовании
+    # («…, ООО «Ромашка», ООО «Ромашка»») второй вызов менял бы результат,
+    # а правило 4 требует, чтобы повторный вызов ничего не менял.
+    while True:
+        cut = _cut_known_name(clean_address, result_name)
+        if cut is not None:
+            clean_address = cut
+            continue
 
-    return address_text, name_text
+        tail = _cut_org_tail(clean_address)
+        if tail is not None:
+            clean_address, extracted_name = tail
+            if not result_name:
+                result_name = extracted_name
+            continue
+
+        break
+
+    return clean_address, result_name
 
 
 def extract_city(address: str) -> str:
