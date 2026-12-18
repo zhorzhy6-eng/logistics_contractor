@@ -1048,7 +1048,7 @@ def export_qss(style, path):
         lines.append("/* Орнамент стиля в QSS не выражается — рисуется кодом:")
         lines.append("   см. draw_%s() в design/render_style_mockups.py. */"
                      % style["kind"])
-    with open(path, "w", encoding="utf-8") as handle:
+    with open(path, "w", encoding="utf-8", errors="strict") as handle:
         handle.write("\n".join(lines) + "\n")
 
 
@@ -1081,7 +1081,7 @@ QSS-приближение лежит в папке qss/.</p>
 __FIGURES__
 </body></html>
 """
-    with open(path, "w", encoding="utf-8") as handle:
+    with open(path, "w", encoding="utf-8", errors="strict") as handle:
         handle.write(page.replace("__FIGURES__", "\n".join(figures)))
 
 
@@ -1130,9 +1130,11 @@ def main():
                 | {"image": "cards/%s_%s.png" % (style["code"], style["slug"]),
                    "qss_note": QSS_NOTES.get(style["kind"], "")}
                 for style in STYLES]
-    with open(os.path.join(OUT, "styles.json"), "w", encoding="utf-8") as handle:
+    with open(os.path.join(OUT, "styles.json"), "w", encoding="utf-8",
+              errors="strict") as handle:
         json.dump(manifest, handle, ensure_ascii=False, indent=2)
-    with open(os.path.join(OUT, "report.txt"), "w", encoding="utf-8") as handle:
+    with open(os.path.join(OUT, "report.txt"), "w", encoding="utf-8",
+              errors="strict") as handle:
         handle.write("\n".join(report) + "\n")
 
 

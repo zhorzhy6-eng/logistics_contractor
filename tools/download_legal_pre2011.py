@@ -186,7 +186,8 @@ def fetch_document(parser: LegalParser, item: Dict,
                 "status": "ошибка", "text_chars": len(text),
                 "detail": f"текст слишком короткий ({len(text)} символов)"}
 
-    with open(original_path, "w", encoding="utf-8", newline="\n") as handle:
+    with open(original_path, "w", encoding="utf-8", errors="strict",
+              newline="\n") as handle:
         handle.write(page)
     text_chars = save_text(text, text_path)
 

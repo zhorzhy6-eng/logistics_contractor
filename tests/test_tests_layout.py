@@ -232,7 +232,10 @@ REQUIRED_GROUPS = {
 #: (защита XML: DTD/сущности, XXE, лимит размера) — unit 129 → 130.
 #: 18.12.2026, PLAN-A S3.2: добавлен `tests/unit/utils/test_sql_identifiers.py`
 #: (quote_ident: белый список, отказ для неизвестных имён и инъекций) — unit 130 → 131.
-EXPECTED_FILES = {"unit": 131, "integration": 44, "ui": 98}
+#: 18.12.2026, PLAN-A S3.3: добавлен `tests/unit/utils/test_file_encoding.py`
+#: (UTF-8/errors, запрет кодировки на бинарных режимах, внешний cp1251) —
+#: unit 131 → 132.
+EXPECTED_FILES = {"unit": 132, "integration": 44, "ui": 98}
 
 #: Файлы, которым положено остаться в корне tests/.
 ROOT_KEEP = {"conftest.py", "test_tests_layout.py"}

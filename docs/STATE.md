@@ -4,13 +4,94 @@
 > История шагов 27.09–18.10.2026 — в STATE_ARCHIVE.md.
 
 **Обновлено:** 2026-12-18
-**HEAD:** 104fc2d «PLAN-A.STEP-3.1: XML — лимит 20 МБ, defusedxml, безопасный lxml (15 новых тестов; unit 3 877; golden 5; contracts 874; M6 67,3 %) + STATE.md» — предыдущий коммит; актуальный HEAD показывает git rev-parse HEAD.
-**CI:** 18.12.2026 (PLAN-A 3.2): `tests/integration/db` — **359 passed** (8:21; до правок 359 passed, 8:51), новый `tests/unit/utils/test_sql_identifiers.py` — **55 passed** (0,50 с), `tests/test_tests_layout.py` — **599 passed** (3:00; 596 + 3 новых параметризованных кейса на новый файл), полный `tests/unit` — **3 932 passed / 6 skipped** (4:39, 17 warnings), golden — **5 passed** (3,70 с), `tests/unit/contracts` — **874 passed** (3:06), e2e на 3 бланка — **3 passed** (3,56 с); ruff — **0**; дополнительно `tests/integration/services/test_agent_analytics_tools.py` — 71 passed (1:30), `tests/integration/services/test_rag.py` + `test_legal_indexer.py` — 92 passed (32,35 с). Метрики: M1 `ui/etrn_dialog.py` **1 566**, `core/contracts/perevozka/generator.py` **1 036**, M2 **30 / 110**, M3 **7 + 19**, M5 **0**, M6 **67,3 %** (4 813 / 7 151 аннотированных аргументов; +8 аннотаций, процент тот же); тест-файлов **274** (unit 131), тест-функций **5 660**, parametrize **352**. S3.2 закрыт: `quote_ident` с явным белым списком (29 таблиц, 177 колонок, 35 индексов, 7 псевдонимов) применён к динамическим идентификаторам; значения — `?`-параметрами; текст `sqlite_master.sql` и смысл миграций не изменились. Этап 3 не закрыт: впереди S3.3–S3.4 и приёмка входящих файлов; живые приёмки этапов 1 и 2 не проводились. Прежний S3.1: unit 3 877 / 6 skipped, golden 5, contracts 874, раскладка 596, M6 67,3 %; S3.1 закрыт — XML 20 МБ, defusedxml + безопасный lxml.
-**Тесты:** 18.12.2026 (PLAN-A 3.2): новый `tests/unit/utils/test_sql_identifiers.py` — **55 passed** (0,50 с; 9 тест-функций, 7 параметризаций); `tests/integration/db` — **359 passed** (8:21; до правок 359 passed за 8:51; те же 25 файлов); `tests/test_tests_layout.py` — **599 passed** (3:00; 596 + 3 новых параметризованных кейса на новый файл: компиляция, запрет Qt-импорта, запрет `isolated_db`); полный `tests/unit` — **3 932 passed / 6 skipped** (4:39, 17 warnings, с `OPENBLAS_NUM_THREADS=1`, `OMP_NUM_THREADS=1`, `MKL_NUM_THREADS=1`; было 3 877 / 6 skipped); golden `tests/unit/contracts/test_contract_generator_golden.py` — **5 passed** (3,70 с); `tests/unit/contracts` — **874 passed** (3:06); e2e `test_generate_docx_renders_all_templates` — **3 passed** (3,56 с); ruff — **0**; дополнительно `tests/integration/services/test_agent_analytics_tools.py` — 71 passed (1:30), `tests/integration/services/test_rag.py` + `test_legal_indexer.py` — 92 passed (32,35 с). До правок: ruff 0; `tests/integration/db` 359 passed (8:51); метрики до и после — M1 `ui/etrn_dialog.py` **1 566**, `core/contracts/perevozka/generator.py` **1 036**, M2 **30 / 110**, M3 **7 + 19**, M5 **0**, M6 **67,3 %**; тест-файлов 274 (unit 131), тест-функций **5 660** (+9), parametrize **352** (+7); строк `db` 11 905 → 12 185. **S3.2 — SQL-идентификаторы:** `quote_ident` в `db/schema.py` (белый список 29 таблиц / 177 колонок / 35 индексов / 7 псевдонимов) применён к FTS, миграциям, schema и CRUD; значения — `?`-параметрами; `sqlite_master.sql` и смысл миграций не изменились (снимок схемы зелёный); стоп-правило не сработало. Живые приёмки этапов 1 и 2 не проводились; этап 3 не закрыт (впереди S3.3–S3.4 и приёмка входящих файлов).
+**HEAD:** 4f3bb0ac4dddb0d0cec82553ccdac2acfef2ac85 «PLAN-A.STEP-3.2: SQL-идентификаторы — quote_ident с белым списком (29 таблиц, 177 колонок, 35 индексов, 7 псевдонимов; +55 unit; integration/db 359; unit 3 932; golden 5; contracts 874; e2e 3; M6 67,3 %) + STATE.md» — предыдущий коммит; актуальный HEAD показывает git rev-parse HEAD.
+**CI:** 18.12.2026 (PLAN-A 3.3): полный `tests/unit` — **3 940 passed / 6 skipped** (5:00, 17 warnings; до правок 3 932 / 6 skipped, 4:17), новый `tests/unit/utils/test_file_encoding.py` — **8 passed** (11,40 с), `tests/test_tests_layout.py` — **602 passed** (1:41; 599 + 3 параметризованных кейса нового файла), golden — **5 passed** (3,58 с), `tests/unit/contracts` — **874 passed** (2:36), e2e на 3 бланка — **3 passed** (2,72 с); ruff — **0**. Дополнительно: `tests/integration/tools/test_legal_docs_pre2011.py` + `tests/integration/services/test_legal_indexer.py` + `test_rag.py` — 114 passed (57,19 с); точечно UI изменённых диалогов — 33 passed (26,84 с, 84 deselected). S3.3 закрыт: 69 текстовых файловых `open()` в 34 файлах — с явными `encoding` и `errors` (62 вызовам добавлен `errors="strict"`, 7 уже имели явную политику); 19 бинарных файловых и 11 чужих API без `encoding` не тронуты; внешние cp1251 TXT/CSV/HTML читаются по BOM/эвристике. Этап 3 не закрыт: впереди S3.4 «HTTP-клиент» и живая приёмка оператором входящих файлов после S3.4; живые приёмки этапов 1 и 2 не проводились.
+**Тесты:** 18.12.2026 (PLAN-A 3.3): новый `tests/unit/utils/test_file_encoding.py` — **8 passed** (11,40 с): страж всех текстовых `open()` (encoding+errors) и бинарных (без encoding/errors), русский текст/UTF-8, отказ на cp1251 во внутреннем JSON, внешние TXT cp1251/UTF-8 BOM/неизвестная кодировка; в `tests/ui/test_ui_model_specs_dialog.py` добавлен `test_import_csv_cp1251` — файл **13 passed**; UI изменённых диалогов точечно — 33 passed (26,84 с); integration затронутых подсистем — 114 passed (57,19 с); `tests/test_tests_layout.py` — **602 passed** (1:41; было 599); полный `tests/unit` — **3 940 passed / 6 skipped** (5:00, 17 warnings; было 3 932 / 6 skipped); golden — **5 passed** (3,58 с); `tests/unit/contracts` — **874 passed** (2:36); e2e — **3 passed** (2,72 с); ruff — **0**. До правок: ruff 0; unit 3 932 / 6 skipped (4:17), раскладка 599 (2:56), golden 5 (3,62 с), contracts 874 (2:57), e2e 3 (2,69 с); метрики M1 `ui/etrn_dialog.py` **1 566**, `core/contracts/perevozka/generator.py` **1 036**, M2 **30 / 110**, M3 **7 + 19**, M5 **0**, M6 **67,3 %** (4 813 / 7 151). После: M1–M3, M5–M6 без изменений; строки кода не изменились (`services` 27 665, итого 114 174, `db` 12 185); тест-файлов 274 → **275** (unit 131 → **132**), тест-функций 5 660 → **5 669** (+9: 8 unit + 1 UI), parametrize **352**. S3.3: все 69 текстовых файловых `open()` в 34 отслеживаемых `*.py` имеют явные `encoding` и `errors`; из 30 вызовов без `encoding` все 19 файловых — бинарные (`rb`/`wb`, `Path.open` — 2), 11 — чужие API (PIL/zip/os.open/urllib); текстовых `open()` без `encoding` 0; стоп-правило не сработало. Живые приёмки этапов 1 и 2 не проводились; этап 3 не закрыт (впереди S3.4 и приёмка входящих файлов).
 **Upstream:** `## main...origin/main`.
 **Сборка:** **13.12.2026 из HEAD `c06a922`** (по команде оператора, после всех улучшений): exe `dist\LogisticsContractor\LogisticsContractor.exe` — 16 073 445 байт, SHA256 `4FEC4BE4…FBEB93`; `--selftest` (запуск с диска C:) — «ИТОГ: всё в порядке», 13 проверок OK, 6 типов договоров, база 41 таблица. Установщик `installer\LogisticsContractor_Setup_v1.5.0.exe` — 133 347 549 байт, SHA256 `C926AFC7…2D9B435`, ProductVersion 1.5.0, Inno Setup 7.1.0, **внутри снимок рабочей базы** (1 449 984 байт, SHA256 `19CE8A59…332007`: 14 договоров, 85 водителей, 130 машин, 51 перевозчик, 12 заказчиков, 628 адресов). Установленная копия обновлена заменой exe и `_internal` (данные не тронуты), `--selftest` — «всё в порядке». Запуск Setup на этой машине не проверялся — K7 Total Security и Kaspersky (как и для сборки 05.12.2026): проверять на машине коллеги. Прежняя сборка 05.12.2026: exe 15 558 618 байт, SHA256 `BAD78529…8B6AC4`; установщик 132 648 519 байт, SHA256 `F6E1EC54…0A077E`, ProductVersion 1.5.0.
 
 ## Что сделано (последний шаг — 18.12.2026)
+
+**PLAN-A 3.3: Кодировки (18.12.2026).**
+Повод — шаг S3.3 этапа 3: явная кодировка и явная политика ошибок для
+текстовых файлов, без кодировки на бинарных режимах, внешние cp1251-файлы
+оператора не сломать. Вход — HEAD `4f3bb0ac4dddb0d0cec82553ccdac2acfef2ac85`
+(S3.2; `git status -sb` — `## main...origin/main`; прежние untracked
+`_artifacts/`, `config/table_import_layouts.json`, `docs/video_materials/` не
+трогались; запущенных `pythonw.exe ... main.py` нет). Этап 3 не закрыт.
+Файлы изменены (35): `core/diagnostics.py`, `core/draft_store.py`,
+`core/legal_indexer.py`, `core/legal_parser.py`, `core/qt_crash_handler.py`,
+`core/settings_service.py`, `design/render_button_mockups.py`,
+`design/render_style_mockups.py`, `design/render_theme_mockups.py`,
+`design/validate_themes.py`, `services/agent/core/prompt.py`,
+`services/agent/tools/tutorial.py`, `services/etrn/model_specs.py`,
+`services/etrn/profile.py`, `tests/integration/tools/test_legal_docs_pre2011.py`,
+`tests/test_tests_layout.py`, `tests/ui/agent_widget/test_agent_dialogs.py`,
+`tests/ui/agent_widget/test_ui_agent_settings_scroll.py`,
+`tests/ui/test_ui_model_specs_dialog.py`, `tests/unit/agent/test_agent_settings.py`,
+`tests/unit/services/test_etrn_model_specs.py`, `tools/agent_exit_check/exit_min.py`,
+`tools/agent_exit_check/exit_with_agent.py`, `tools/download_legal_pre2011.py`,
+`tools/etrn_audit.py`, `tools/etrn_conformance.py`, `tools/etrn_fields_map.py`,
+`tools/night_run.py`, `tools/night_stress_test.py`,
+`tools/steps20_check/live_check_steps.py`,
+`tools/steps20_check/probe_limit_answer.py`, `tools/stress_test_agent.py`,
+`ui/layout_dialog.py`, `ui/legal_base_dialog.py`, `ui/model_specs_dialog.py`;
+создан `tests/unit/utils/test_file_encoding.py` (**8 passed**); документы —
+`docs/PLAN_A.md`, этот файл. Приватная часть, БД/схема, шаблоны, golden,
+`core/contracts/*`, `tools/make_*.py`, `requirements.txt`, `AGENTS.md` не
+менялись; новых зависимостей нет.
+1. **Замер до/после.** В 624 отслеживаемых `*.py` — 99 вызовов семейства
+   `open`: 69 текстовых файловых (`open`/`Path.open`/`os.fdopen`) уже с
+   явным `encoding`, у 62 из них не было явного `errors` (22 вызова в 13
+   файлах продукта; 40 — в 21 файле `tools`/`design`/`tests`). Без
+   `encoding` — 30 вызовов: 19 файловых бинарных (`rb`/`wb`: 17 `open` +
+   2 `Path.open`) и 11 чужих API (`Image.open` — 7, `archive.open` — 2,
+   `os.open` — 1, `urllib` `opener.open` — 1); текстовых `open()` без
+   `encoding` — 0 (оценка плана ~50 не подтвердилась, список — по факту).
+   После: всем 62 текстовым вызовам в 34 файлах добавлен
+   `errors="strict"`; все 69 текстовых вызовов имеют `encoding` и `errors`;
+   существующие явные `replace`/`strict` (4 в продукте, 3 в тесте) не
+   менялись. 19 бинарных и 11 чужих API оставлены без `encoding`/`errors`.
+2. **Инвентаризация** «источник/файл → где → текст или бинарник → что
+   делаем» — в `docs/PLAN_A.md` (S3.3, п. 3): отдельно runtime-текст,
+   инструменты/тесты/дизайн, внешние TXT/CSV/HTML правовой базы, бинарные
+   `rb`/`wb` и не-файловые API. Внешние эвристики не переписывались:
+   `services/requisites/text_source._read_plain_text` — `utf-8-sig` (BOM),
+   `utf-8`, `cp1251` строгим decode; `ui/model_specs_dialog._read_csv` —
+   `utf-8-sig`→`cp1251` (добавлен `errors="strict"`); `core/legal_parser`
+   HTML/TXT — UTF-8→cp1251, RTF — прежний выбор кодировки (добавлены явные
+   `errors`). Поведение не менялось: `strict` — прежнее значение по умолчанию.
+3. **Тесты.** Новый `tests/unit/utils/test_file_encoding.py` — **8 passed**:
+   AST-страж всех текстовых `open()` проекта (encoding+errors) и бинарных
+   (без encoding/errors), самопроверка стража, русский текст `SettingsService`
+   UTF-8 round-trip, `UnicodeDecodeError` на cp1251 во внутреннем JSON,
+   внешние TXT: cp1251, UTF-8 с BOM без BOM-символа, неизвестные байты →
+   `RequisitesFileError`. В `tests/ui/test_ui_model_specs_dialog.py` добавлен
+   `test_import_csv_cp1251` — файл **13 passed**. Раскладка: unit 131 → **132**,
+   `tests/test_tests_layout.py` — **602 passed** (599 + 3 параметризованных
+   кейса нового файла).
+4. **Проверки до/после.** До: ruff 0; `tests/unit` — **3 932 passed /
+   6 skipped** (4:17), раскладка — 599 (2:56), golden — 5 (3,62 с),
+   `tests/unit/contracts` — **874 passed** (2:57), e2e — 3 (2,69 с). После:
+   `tests/unit` — **3 940 passed / 6 skipped** (5:00, 17 warnings), раскладка
+   — **602 passed** (1:41), golden — **5 passed** (3,58 с), contracts —
+   **874 passed** (2:36), e2e — **3 passed** (2,72 с), ruff — **0**.
+   Дополнительно: `tests/integration/tools/test_legal_docs_pre2011.py` +
+   `tests/integration/services/test_legal_indexer.py` + `test_rag.py` —
+   **114 passed** (57,19 с); точечно UI изменённых диалогов — **33 passed**
+   (26,84 с, 84 deselected).
+5. **Метрики после.** M1 `ui/etrn_dialog.py` **1 566**,
+   `core/contracts/perevozka/generator.py` **1 036**, M2 **30 / 110**, M3
+   **7 + 19**, M5 **0**, M6 **67,3 %** (4 813 / 7 151) — без изменений;
+   тест-файлов **275** (unit **132**), тест-функций **5 669** (+9: 8 unit +
+   1 UI), `parametrize` **352**; строки кода не изменились (`services` 27 665, итого 114 174, `db` 12 185).
+6. **Стоп-правило не сработало:** golden 5, contracts 874, e2e 3,
+   cp1251-сценарии (TXT реквизитов, CSV моделей, HTML правовой базы)
+   зелёные. **Замечания:** (а) фактических текстовых `open()` без `encoding`
+   нет — шаг закрыл отсутствие явной политики ошибок и поставил страж;
+   (б) внешние эвристики разные по форматам и не унифицировались; (в) этап 3
+   не закрыт: впереди S3.4 «HTTP-клиент» и живая приёмка оператором входящих
+   файлов после S3.4; живые приёмки этапов 1 и 2 не проводились.
 
 **PLAN-A 3.2: SQL-идентификаторы (18.12.2026).**
 Повод — шаг S3.2 этапа 3: закрыть подстановку SQL-идентификаторов f-строками —
@@ -1425,7 +1506,7 @@ S3.1; живые приёмки этапов 1 и 2 по-прежнему не �
 - **Установщик на этой машине не запускается** — K7 блокирует создание временной папки. Обновление проверено заменой файлов сборки. Решение: чистая машина или исключение в K7. **05.11.2026:** сама СБОРКА установщика прошла (ISCC exit 0), запуск Setup.exe после этого не проверялся — программа была открыта. **07.11.2026:** установщик пересобран (93 095 428 байт), запуск Setup.exe по-прежнему не проверялся.
 
 **🟡 Важное:**
-- **PLAN-A (рефакторинг): закрыты 0.1, 0.2, 0.3, 1.1–1.6, 2.1–2.4, 3.1–3.2 (18.12.2026); этапы 1 и 2 закрыты; S3.1 «XML» и S3.2 «SQL-идентификаторы» закрыты (этап 3 не закрыт — впереди S3.3–S3.4)** — замер «до» в `docs/PLAN_A_BASELINE.md`, план — `docs/PLAN_A.md`, страж слоёв — `tests/unit/core/test_layer_contract.py`, карта окна ЭТрН — `docs/PLAN_A_ETRN_MAP.md`; зависимости `mypy 2.4.1`, `hypothesis 6.174.1`, `defusedxml 0.7.1` установлены и в `requirements.txt`/`requirements.lock`; сервис генерации — `services/etrn/generation.py` (XML побайтово сверен); импорт входящей — `services/etrn/incoming.py`; диалоги/константы/блоки — пакет `ui/etrn/`; презентер — `ui/etrn/presenter.py`; `ui/etrn_dialog.py` — публичный фасад (окно 3 514 → 2 699 → 1 558 → 1 566 строк; ориентир ≤ 900 / ≤ 40 методов не достигнут — см. PLAN_A.md, S1.5). S1.6: фасад и реэкспорты проверены, приватная часть — 4 439 passed / 1 skipped / 7 известных failed (8:35), новых падений нет; поведение не менялось. S2.1 (17.12.2026): golden-эталон зафиксирован — **5 passed** до правок, `tests/unit/contracts` — **676 passed**, отпечаток 4 сценариев — в `docs/PLAN_A.md` (S2.1); `make_golden.py` не запускался, golden и тесты не менялись. S2.2 (17.12.2026): таблицы групп полей — новый `core/contracts/perevozka/fields.py` (7 групп, 1 815 строк), 190 passed, `tests/unit/contracts` 866 passed, полный `tests/unit` 3 854 passed / 6 skipped; старый метод не тронут. S2.3 (17.12.2026): `_build_replacements_map` переведён на таблицы `fields.py` (22 строки, cx 0), логи и мутация дат сохранены, старые хелперы удалены; golden 5 passed, `tests/unit/contracts` 874 passed, `test_perevozka_fields.py` 198 passed, полный `tests/unit` 3 862 passed / 6 skipped; 51/51 карт и логов совпали с эталоном до правок. S2.4 (18.12.2026): отчёт и метрика — этап 2 закрыт; golden 5 passed, `tests/unit/contracts` 874 passed, полный `tests/unit` 3 862 passed / 6 skipped, раскладка 593 passed, ruff 0; `_build_replacements_map` 691 → 22 строки, cx 78 → 0; M1 generator.py 1 036 (цель ≤ 800 не достигнута), M2 30 / 110, M3 7 + 19, M5 0, M6 67,3 %, тест-файлов 272 (unit 129), тест-функций 5 639; изменены только `docs/PLAN_A.md` и `docs/STATE.md`. S3.1 (18.12.2026): XML-безопасность — лимит 20 МБ, defusedxml/безопасный lxml, DTD/сущности/XXE отклоняются, комплекты 16, 21, 25 проходят; `tests/unit/etrn` 196 passed, полный `tests/unit` 3 877 passed / 6 skipped, golden 5 passed, contracts 874 passed, раскладка 596 passed, ruff 0; тест-файлов 273 (unit 130), тест-функций 5 651. S3.2 (18.12.2026): SQL-идентификаторы — `quote_ident()` с белым списком (29 таблиц / 177 колонок / 35 индексов / 7 псевдонимов) применён к FTS, миграциям, schema и CRUD, значения — `?`-параметрами, снимок `sqlite_master` не изменился, миграции применяются; новый `tests/unit/utils/test_sql_identifiers.py` — 55 passed, `tests/integration/db` 359 passed (до и после), полный `tests/unit` 3 932 passed / 6 skipped, golden 5 passed, contracts 874 passed, e2e 3 passed, раскладка 599 passed, ruff 0; тест-файлов 274 (unit 131), тест-функций 5 660. **Осталось: живая приёмка оператором договоров перевозки после этапа 2 (точка приёмки этапа 2, ещё не проводилась) и живая приёмка ЭТрН оператором (точка приёмки этапа 1, ещё не проводилась), далее этап 3 — безопасность (S3.1 «XML» и S3.2 «SQL-идентификаторы» закрыты; дальше S3.3 «Кодировки», S3.4 «HTTP-клиент» и приёмка входящих файлов после S3.4), этап 4 — тесты и CI, этап 5 — типизация (mypy baseline: 73 ошибки в `core` + `main.py`), этап 6 — слои (цель: белый список 7 → 1 и 19 → 6), этап 7 — Qt6 (go/no-go).** Точки приёмки: после 1, 2, 4 — живая проверка договоров/ЭТрН; после 3 — входящие файлы; после 7 — пересборка.
+- **PLAN-A (рефакторинг): закрыты 0.1, 0.2, 0.3, 1.1–1.6, 2.1–2.4, 3.1–3.3 (18.12.2026); этапы 1 и 2 закрыты; S3.1 «XML», S3.2 «SQL-идентификаторы» и S3.3 «Кодировки» закрыты (этап 3 не закрыт — впереди S3.4)** — замер «до» в `docs/PLAN_A_BASELINE.md`, план — `docs/PLAN_A.md`, страж слоёв — `tests/unit/core/test_layer_contract.py`, карта окна ЭТрН — `docs/PLAN_A_ETRN_MAP.md`; зависимости `mypy 2.4.1`, `hypothesis 6.174.1`, `defusedxml 0.7.1` установлены и в `requirements.txt`/`requirements.lock`; сервис генерации — `services/etrn/generation.py` (XML побайтово сверен); импорт входящей — `services/etrn/incoming.py`; диалоги/константы/блоки — пакет `ui/etrn/`; презентер — `ui/etrn/presenter.py`; `ui/etrn_dialog.py` — публичный фасад (окно 3 514 → 2 699 → 1 558 → 1 566 строк; ориентир ≤ 900 / ≤ 40 методов не достигнут — см. PLAN_A.md, S1.5). S1.6: фасад и реэкспорты проверены, приватная часть — 4 439 passed / 1 skipped / 7 известных failed (8:35), новых падений нет; поведение не менялось. S2.1 (17.12.2026): golden-эталон зафиксирован — **5 passed** до правок, `tests/unit/contracts` — **676 passed**, отпечаток 4 сценариев — в `docs/PLAN_A.md` (S2.1); `make_golden.py` не запускался, golden и тесты не менялись. S2.2 (17.12.2026): таблицы групп полей — новый `core/contracts/perevozka/fields.py` (7 групп, 1 815 строк), 190 passed, `tests/unit/contracts` 866 passed, полный `tests/unit` 3 854 passed / 6 skipped; старый метод не тронут. S2.3 (17.12.2026): `_build_replacements_map` переведён на таблицы `fields.py` (22 строки, cx 0), логи и мутация дат сохранены, старые хелперы удалены; golden 5 passed, `tests/unit/contracts` 874 passed, `test_perevozka_fields.py` 198 passed, полный `tests/unit` 3 862 passed / 6 skipped; 51/51 карт и логов совпали с эталоном до правок. S2.4 (18.12.2026): отчёт и метрика — этап 2 закрыт; golden 5 passed, `tests/unit/contracts` 874 passed, полный `tests/unit` 3 862 passed / 6 skipped, раскладка 593 passed, ruff 0; `_build_replacements_map` 691 → 22 строки, cx 78 → 0; M1 generator.py 1 036 (цель ≤ 800 не достигнута), M2 30 / 110, M3 7 + 19, M5 0, M6 67,3 %, тест-файлов 272 (unit 129), тест-функций 5 639; изменены только `docs/PLAN_A.md` и `docs/STATE.md`. S3.1 (18.12.2026): XML-безопасность — лимит 20 МБ, defusedxml/безопасный lxml, DTD/сущности/XXE отклоняются, комплекты 16, 21, 25 проходят; `tests/unit/etrn` 196 passed, полный `tests/unit` 3 877 passed / 6 skipped, golden 5 passed, contracts 874 passed, раскладка 596 passed, ruff 0; тест-файлов 273 (unit 130), тест-функций 5 651. S3.2 (18.12.2026): SQL-идентификаторы — `quote_ident()` с белым списком (29 таблиц / 177 колонок / 35 индексов / 7 псевдонимов) применён к FTS, миграциям, schema и CRUD, значения — `?`-параметрами, снимок `sqlite_master` не изменился, миграции применяются; новый `tests/unit/utils/test_sql_identifiers.py` — 55 passed, `tests/integration/db` 359 passed (до и после), полный `tests/unit` 3 932 passed / 6 skipped, golden 5 passed, contracts 874 passed, e2e 3 passed, раскладка 599 passed, ruff 0; тест-файлов 274 (unit 131), тест-функций 5 660. S3.3 (18.12.2026): кодировки — все 69 текстовых файловых open() в 34 файлах имеют явные encoding и errors (62 вызовам добавлен errors="strict"; 7 уже имели явную политику), 19 бинарных файловых и 11 чужих API без encoding не тронуты, внешние cp1251 TXT/CSV/HTML читаются по BOM/эвристике; новый tests/unit/utils/test_file_encoding.py — 8 passed, UI-тест CSV cp1251 — 13 passed в файле; полный tests/unit 3 940 passed / 6 skipped, раскладка 602 passed, golden 5 passed, contracts 874 passed, e2e 3 passed, ruff 0; тест-файлов 275 (unit 132), тест-функций 5 669; стоп-правило не сработало. **Осталось: живая приёмка оператором договоров перевозки после этапа 2 (точка приёмки этапа 2, ещё не проводилась) и живая приёмка ЭТрН оператором (точка приёмки этапа 1, ещё не проводилась), далее этап 3 — безопасность (S3.1 «XML», S3.2 «SQL-идентификаторы» и S3.3 «Кодировки» закрыты; дальше S3.4 «HTTP-клиент» и приёмка входящих файлов после S3.4), этап 4 — тесты и CI, этап 5 — типизация (mypy baseline: 73 ошибки в `core` + `main.py`), этап 6 — слои (цель: белый список 7 → 1 и 19 → 6), этап 7 — Qt6 (go/no-go).** Точки приёмки: после 1, 2, 4 — живая проверка договоров/ЭТрН; после 3 — входящие файлы; после 7 — пересборка.
 - **UI-LAYOUT: что сознательно не входило в шаг (11.12.2026).** (а) «Свои кнопки» оператора — макросы из уже объявленных команд: реестр `ui/commands.py` к этому готов, нужен экран выбора действий; (б) перетаскивание кнопок прямо по окну (сейчас порядок задаётся в диалоге «Интерфейс»); (в) включение кнопки «Интерфейс» в окне «Разовая аренда» — она есть в реестре как необязательная команда, но по умолчанию не создаётся (включается в диалоге из Экспедиторства); (г) раскладка других окон типов настраивается тем же механизмом, но своих профилей у них пока нет. Пересборка exe/установщика — по правилу «сборка одна».
 - **Должность подписанта в Формике и Логистиксе приходит не из данных (29.11.2026).** У Формики в блоке подписей стоит константа «Генеральный директор: ___ А.В. Калашников» / «… Т.А. Ахмедов», у Логистикса должность в подписи не печатается вовсе (только ФИО). Это осознанно не менялось: стороны этих бланков фиксированы (наименования напечатаны в самом бланке), данных о должности в ContractData этих типов нет, а параметризация без источника данных просто перенесла бы константу в код — плюс пересборка бланка и смена SHA256. Если понадобится «должность из справочника» и здесь — отдельный шаг: поля должности в окнах Формики/Логистикса, плейсхолдеры в бланках, пересборка `tools/make_*_template.py` и обновление `TEMPLATE_SHA256` в приватных тестах.
 - **Правка справочника — данные, а не код.** 29.11.2026 у ООО «ТЕХНОЛОГИСТИКА» в `customers` исправлено «Директор» → «Генеральный директор». Это НЕ миграция: на другой машине запись останется прежней, пока её не поправят в окне «Справочник» (или тем же разовым скриптом). Открытые экземпляры программы держат СТАРЫЕ значения в форме — если оператор нажмёт «Сохранить» в справочнике, «Директор» вернётся; после правки данных приложение надо перезапустить.
@@ -1456,7 +1537,7 @@ S3.1; живые приёмки этапов 1 и 2 по-прежнему не �
 
 ## Незакрытые хвосты
 
-- **PLAN-A, этап 2: цель M1 ≤ 800 для `generator.py` не достигнута (1 036); живая приёмка оператора после этапа 2 не проводилась (18.12.2026).** Ключевая метрика этапа 2 выполнена: `_build_replacements_map` 691 → 22 строки (≤ 150), cx 78 → 0 (≤ 20); `core/contracts/perevozka/generator.py` 1 955 → 1 036, `PerevozkaGenerator` 976 / 34 метода; M2 30 / 110, M3 7 + 19, M5 0, M6 67,3 %. Точки приёмки этапов 1 и 2 (живая проверка ЭТрН и договоров перевозки оператором) не пройдены. S3.1 «XML» закрыт 18.12.2026 (defusedxml + безопасный lxml, лимит 20 МБ; комплекты 16, 21, 25 проходят), S3.2 «SQL-идентификаторы» закрыт 18.12.2026 (`quote_ident`, 29 таблиц / 177 колонок / 35 индексов / 7 псевдонимов; `tests/integration/db` 359 passed; снимок схемы не изменился), этап 3 не закрыт: впереди S3.3–S3.4 и живая приёмка оператором входящих файлов после S3.4.
+- **PLAN-A, этап 2: цель M1 ≤ 800 для `generator.py` не достигнута (1 036); живая приёмка оператора после этапа 2 не проводилась (18.12.2026).** Ключевая метрика этапа 2 выполнена: `_build_replacements_map` 691 → 22 строки (≤ 150), cx 78 → 0 (≤ 20); `core/contracts/perevozka/generator.py` 1 955 → 1 036, `PerevozkaGenerator` 976 / 34 метода; M2 30 / 110, M3 7 + 19, M5 0, M6 67,3 %. Точки приёмки этапов 1 и 2 (живая проверка ЭТрН и договоров перевозки оператором) не пройдены. S3.1 «XML» закрыт 18.12.2026 (defusedxml + безопасный lxml, лимит 20 МБ; комплекты 16, 21, 25 проходят), S3.2 «SQL-идентификаторы» закрыт 18.12.2026 (`quote_ident`, 29 таблиц / 177 колонок / 35 индексов / 7 псевдонимов; `tests/integration/db` 359 passed; снимок схемы не изменился), S3.3 «Кодировки» закрыт 18.12.2026 (69 текстовых open() — явные encoding и errors, 62 вызовам добавлен strict; 0 текстовых open() без encoding; бинарные и внешние cp1251 не сломаны; unit 3 940 / 6 skipped, раскладка 602), этап 3 не закрыт: впереди S3.4 «HTTP-клиент» и живая приёмка оператором входящих файлов после S3.4.
 - **PLAN-A 3.1: комментарий в requirements.txt устарел (18.12.2026).** Строка про `defusedxml` «До S3.1 код его не импортирует» больше не соответствует факту: с S3.1 defusedxml импортируется в `core/etrn/parser.py`. Сам `requirements.txt` в S3.1 не менялся (вне списка файлов шага) — поправить комментарий отдельным шагом.
 - **PLAN-A: ориентир этапа 1 ≤ 900 строк / ≤ 40 методов окна не достигнут (S1.5, 16.12.2026; S1.6 — без переноса).** `ui/etrn_dialog.py` — 1 566 строк (S1.6: +8 строк фасада), `EtrnDialog` — 1 412 / 92 метода; логика — в `ui/etrn/presenter.py` (1 667 строк). В окне остались UI-обработчики салонов (~140 строк), `_generate_one` (102), применение подсказок (59) и слоты-адаптеры (имена держат 144 UI-теста + 27 characterizing + блоки). S1.6 класс не переносил (фасад сохранён); перенос — только отдельным решением Сергея («добор S1.5») с view-колбэками/правкой тестов. Этап 1 закрыт 17.12.2026.
 - **CI-UI не запускает 19 файлов / 395 тест-функций (найдено 15.12.2026, PLAN-A 0.1):** части в `.github/workflows/tests.yml` покрывают 78 из 97 UI-файлов (1 600 из 1 995 тест-функций). Не идут, в частности, `test_ui_etrn_dialog.py` (138 тестов окна ЭТрН), `test_ui_layout_apply/dialog/wiring.py` (56), `test_contract_pair_*` (55), `test_vehicle_recognition_vin_first.py` (23), `test_ui_table_import_*` (43). Локально 15.12.2026 все 97 файлов зелёные (2 437 passed). Закрыть в S4.2 (этап 4 плана А) отдельным шагом; пока ориентир — локальный полный прогон.
@@ -1484,10 +1565,24 @@ S3.1; живые приёмки этапов 1 и 2 по-прежнему не �
 - db/ — database.py (фасад) + connection.py (права на запись) + write_access.py + startup_checks.py (ежедневная копия и integrity_check) + crud/ (по модулю на таблицу)
 - data/ — knowledge/legal/ (rules.json, templates/) knowledge/tutorial/ (10 .md)
 - templates/ — shablon_ooo.docx, shablon_ip_*.docx, приватные
-- tests/ — unit/ (131) integration/ (44) ui/ (98) test_tests_layout.py
+- tests/ — unit/ (132) integration/ (44) ui/ (98) test_tests_layout.py
 
 ## Грабли (актуальные)
 
+- **PLAN-A 3.3: кодировки и явная политика ошибок (18.12.2026).** Все 69
+  текстовых файловых `open()` в отслеживаемом коде имеют явные `encoding` и
+  `errors="strict"` (или уже осознанные `replace` в прежних местах чтения
+  журналов/правовых текстов); бинарные `rb`/`wb` оставлены без
+  `encoding`/`errors`. Не добавлять `encoding` бинарным `open`/`Path.open`/
+  `os.fdopen`. AST-страж — `tests/unit/utils/test_file_encoding.py`: он
+  проверяет весь проект (без `tests/_tmp`) и ловит текст без
+  `encoding`/`errors`, бинарник с ними и динамический режим. Внешние cp1251
+  не ломать: TXT реквизитов — `services/requisites/text_source._read_plain_text`
+  (`utf-8-sig`→`utf-8`→`cp1251` строгим decode), CSV моделей —
+  `ui/model_specs_dialog._read_csv` (`utf-8-sig`→`cp1251`), HTML/TXT правовой
+  базы — `core/legal_parser.extract_text` (UTF-8→cp1251, RTF — своя эвристика
+  с `replace`). `errors="strict"` — прежнее поведение по умолчанию; не
+  заменять на `ignore`/`replace` в новом коде.
 - **PLAN-A 3.2: `quote_ident` и неизменный снимок схемы (18.12.2026).** `quote_ident` живёт в `db/schema.py`; белые списки `SQL_TABLES`/`SQL_COLUMNS`/`SQL_INDEXES`/`SQL_ALIASES` — явные, регистр имени важен; новые таблицы/колонки/индексы добавлять туда.
   Квалифицированные имена (`d.full_name`) допустимы только как `alias.column` (обе части из списка). Значения — всегда `?`; идентификаторы из параметров/конфигурации — только через `quote_ident`. Для DDL, который попадает в `sqlite_master.sql`, НЕЛЬЗЯ подставлять результат `quote_ident` в кавычках: SHA-256 снимка схемы изменится (`test_db_facade.py`). Там `_legacy_ddl_ident`/`_create_index_ddl` проверяют белым списком и возвращают прежнее имя без кавычек; `CREATE INDEX` в `agent_history.py`/`agent_memory.py` — статические литералы. Не ослаблять это без намеренного обновления снимка схемы. `db/write_access.py` вне S3.2 (свой `PROBE_TABLE` не менялся).
 - **PLAN-A 3.1: XML-безопасность входящих (18.12.2026).** `parse_title`
@@ -1576,6 +1671,21 @@ S3.1; живые приёмки этапов 1 и 2 по-прежнему не �
 Пользователь — Сергей, не программист. Любит краткость и прямоту, не любит оговорок. Ночные автономные промпты. GigaChat-3 — 361,5M токенов до 23.09.2027.
 
 ## Следующее действие
+
+0у. **PLAN-A 3.3 «Кодировки» закрыт 18.12.2026** (см. «Что сделано»):
+все 69 текстовых файловых `open()` в 34 файлах — с явными `encoding` и
+`errors` (62 вызовам добавлен `errors="strict"`); 30 без `encoding` — 19
+бинарных файловых и 11 чужих API, не трогались; текстовых `open()` без
+`encoding` 0. Внешние cp1251 (TXT реквизитов, CSV моделей, HTML правовой
+базы) читаются по BOM/эвристике; новый `tests/unit/utils/test_file_encoding.py`
+— **8 passed**, UI-тест cp1251 CSV — **13 passed** в файле; полный
+`tests/unit` — **3 940 passed / 6 skipped**, раскладка **602**, golden 5,
+contracts 874, e2e 3, ruff 0; M1 1 566 / 1 036, M2 30 / 110, M3 7 + 19, M5 0,
+M6 67,3 %; тест-файлов 275 (unit 132), тест-функций 5 669, parametrize 352.
+Стоп-правило не сработало.
+**Следующий — S3.4 «HTTP-клиент» (этап 3) — в этой сессии не начинать.**
+Этап 3 не закрыт: впереди S3.4 и живая приёмка оператором входящих файлов
+после S3.4; живые приёмки этапов 1 и 2 не проводились.
 
 0т. **PLAN-A 3.2 «SQL-идентификаторы» закрыт 18.12.2026** (см. «Что сделано»):
 `quote_ident()` в `db/schema.py` с явным белым списком (29 таблиц, 177 колонок,

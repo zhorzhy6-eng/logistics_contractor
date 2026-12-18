@@ -87,7 +87,7 @@ def test_import_csv(window, dialogs, monkeypatch, tmp_path):
     from ui import model_specs_dialog as module
 
     path = tmp_path / "specs.csv"
-    with open(path, "w", encoding="utf-8-sig", newline="") as handle:
+    with open(path, "w", encoding="utf-8-sig", errors="strict", newline="") as handle:
         writer = csv.writer(handle)
         writer.writerow(["kind", "model", "mass_kg", "length_m", "volume_m3"])
         writer.writerow(["cargo", "GS8", "1680", "4.73", ""])
@@ -106,6 +106,28 @@ def test_import_csv(window, dialogs, monkeypatch, tmp_path):
     assert window.table.rowCount() == 2
 
 
+def test_import_csv_cp1251(window, dialogs, monkeypatch, tmp_path):
+    """Внешний CSV из Excel в cp1251 читается без замены кириллицы."""
+    from ui import model_specs_dialog as module
+
+    path = tmp_path / "specs-cp1251.csv"
+    path.write_bytes(
+        "kind,model,mass_kg,length_m,volume_m3\r\n"
+        "cargo,ГАЗель Next,3500,5.5,\r\n".encode("cp1251")
+    )
+    monkeypatch.setattr(
+        module.QFileDialog, "getOpenFileName",
+        staticmethod(lambda *args, **kwargs: (str(path), "CSV (*.csv)")),
+    )
+
+    window._on_import()
+
+    from services.etrn.model_specs import get_spec
+
+    assert get_spec("cargo", "ГАЗель Next")["mass_kg"] == "3500"
+    assert window.table.rowCount() == 1
+
+
 def test_export_csv(window, dialogs, monkeypatch, tmp_path):
     from ui import model_specs_dialog as module
     from services.etrn.model_specs import save_spec
@@ -122,7 +144,7 @@ def test_export_csv(window, dialogs, monkeypatch, tmp_path):
     window._on_export()
 
     assert path.exists()
-    with open(path, "r", encoding="utf-8-sig", newline="") as handle:
+    with open(path, "r", encoding="utf-8-sig", errors="strict", newline="") as handle:
         rows = list(csv.DictReader(handle))
     assert rows and rows[0]["model"] == "GS8"
     assert rows[0]["mass_kg"] == "1680"

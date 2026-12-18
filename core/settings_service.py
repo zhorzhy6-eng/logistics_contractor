@@ -277,7 +277,7 @@ class SettingsService:
         """
         data: Dict[str, Any] = {}
         try:
-            with open(self._path, "r", encoding="utf-8") as f:
+            with open(self._path, "r", encoding="utf-8", errors="strict") as f:
                 data = json.load(f)
             if not isinstance(data, dict):
                 logger.error(
@@ -437,7 +437,7 @@ class SettingsService:
         try:
             if directory:
                 os.makedirs(directory, exist_ok=True)
-            with open(self._path, "w", encoding="utf-8") as f:
+            with open(self._path, "w", encoding="utf-8", errors="strict") as f:
                 json.dump(self._data, f, ensure_ascii=False, indent=2)
                 f.write("\n")
             logger.info(f"Настройки сохранены: {self._path}")

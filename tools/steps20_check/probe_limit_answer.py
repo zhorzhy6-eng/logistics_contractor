@@ -51,7 +51,7 @@ def log(message: str) -> None:
     """Строка журнала пробы."""
     line = f"{datetime.now().strftime('%H:%M:%S')} {message}"
     print(line, flush=True)
-    with open(OUT_DIR / "probe.log", "a", encoding="utf-8") as file:
+    with open(OUT_DIR / "probe.log", "a", encoding="utf-8", errors="strict") as file:
         file.write(line + "\n")
 
 

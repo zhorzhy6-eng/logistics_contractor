@@ -1125,7 +1125,7 @@ def save_index_report(summary: Dict[str, Any], path: str) -> str:
         os.makedirs(directory, exist_ok=True)
     payload = dict(summary)
     payload["saved_at"] = datetime.now().strftime("%Y-%m-%d %H:%M:%S")
-    with open(path, "w", encoding="utf-8") as handle:
+    with open(path, "w", encoding="utf-8", errors="strict") as handle:
         json.dump(payload, handle, ensure_ascii=False, indent=2, default=str)
     return path
 

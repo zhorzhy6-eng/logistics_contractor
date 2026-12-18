@@ -131,7 +131,7 @@ def install_faulthandler(logs_dir=None):
 
     try:
         path.parent.mkdir(parents=True, exist_ok=True)
-        stream = open(path, "a", encoding="utf-8")
+        stream = open(path, "a", encoding="utf-8", errors="strict")
     except OSError as e:
         logger.warning("faulthandler не включён (не открыть %s): %s", path, e)
         return None

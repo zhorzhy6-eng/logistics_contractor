@@ -330,7 +330,7 @@ def load_builtin_specs(
         return 0
     changed = 0
     try:
-        with open(path, "r", encoding="utf-8-sig", newline="") as handle:
+        with open(path, "r", encoding="utf-8-sig", errors="strict", newline="") as handle:
             for row in csv.DictReader(handle):
                 kind = str(row.get("kind") or "").strip().lower()
                 model = str(row.get("model") or "").strip()

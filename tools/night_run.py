@@ -653,7 +653,7 @@ def run(contracts_count: int, etrn_count: int, report_path: str,
     rng = random.Random(seed)
     os.makedirs(OUTPUT_ROOT, exist_ok=True)
     pool = build_pool(os.path.join(PROJECT_ROOT, "ЭТРН", "Тестирование"))
-    with open(POOL_PATH, "w", encoding="utf-8") as handle:
+    with open(POOL_PATH, "w", encoding="utf-8", errors="strict") as handle:
         json.dump(pool, handle, ensure_ascii=False, indent=1)
     database = load_database()
 
@@ -735,10 +735,10 @@ def run(contracts_count: int, etrn_count: int, report_path: str,
         )
 
     text = "\n".join(lines)
-    with open(report_path, "w", encoding="utf-8") as handle:
+    with open(report_path, "w", encoding="utf-8", errors="strict") as handle:
         handle.write(text + "\n")
     with open(report_path.replace(".txt", ".csv"), "w", encoding="utf-8",
-              newline="") as handle:
+              errors="strict", newline="") as handle:
         writer = csv.DictWriter(handle, fieldnames=list(rows[0].keys()))
         writer.writeheader()
         writer.writerows(rows)
@@ -764,7 +764,7 @@ def main() -> int:
     os.makedirs(OUTPUT_ROOT, exist_ok=True)
     if args.data:
         pool = build_pool(os.path.join(PROJECT_ROOT, "ЭТРН", "Тестирование"))
-        with open(POOL_PATH, "w", encoding="utf-8") as handle:
+        with open(POOL_PATH, "w", encoding="utf-8", errors="strict") as handle:
             json.dump(pool, handle, ensure_ascii=False, indent=1)
         print(f"пул: машин {len(pool['vehicles'])}, погрузок {len(pool['loadings'])}, "
               f"выгрузок {len(pool['unloadings'])}")

@@ -164,7 +164,9 @@ class StressLog:
     def __init__(self, path: Path):
         self.path = Path(path)
         self.path.parent.mkdir(parents=True, exist_ok=True)
-        self._handle = open(self.path, "a", encoding="utf-8", buffering=1)
+        self._handle = open(
+            self.path, "a", encoding="utf-8", errors="strict", buffering=1
+        )
         self._errors = 0
         self._warnings = 0
 

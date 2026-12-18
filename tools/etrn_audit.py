@@ -331,7 +331,7 @@ def main() -> int:
 
     text = "\n".join(lines)
     if args.report:
-        with open(args.report, "w", encoding="utf-8") as handle:
+        with open(args.report, "w", encoding="utf-8", errors="strict") as handle:
             handle.write(text + "\n")
         print(f"отчёт записан: {args.report}")
     else:

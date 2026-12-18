@@ -214,7 +214,7 @@ def run(sample: int, report_path: str) -> int:
         lines.append("нет")
 
     text = "\n".join(lines)
-    with open(report_path, "w", encoding="utf-8") as handle:
+    with open(report_path, "w", encoding="utf-8", errors="strict") as handle:
         handle.write(text + "\n")
     print(text)
     return 0

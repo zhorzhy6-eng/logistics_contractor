@@ -25,7 +25,7 @@ import sys
 os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 
 DIAG = os.path.join(os.path.dirname(os.path.abspath(__file__)), "faulthandler_min.log")
-_stream = open(DIAG, "w", encoding="utf-8")
+_stream = open(DIAG, "w", encoding="utf-8", errors="strict")
 faulthandler.enable(file=_stream, all_threads=True)
 
 from PyQt5.QtCore import QTimer  # noqa: E402

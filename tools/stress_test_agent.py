@@ -513,7 +513,7 @@ def log_line(line: str = "") -> None:
     except UnicodeEncodeError:
         print(line.encode("cp1251", "replace").decode("cp1251"), flush=True)
     try:
-        with LOG_PATH.open("a", encoding="utf-8") as handle:
+        with LOG_PATH.open("a", encoding="utf-8", errors="strict") as handle:
             handle.write(line + "\n")
     except OSError:
         pass
@@ -523,7 +523,7 @@ def write_text_atomic(path: Path, text: str) -> None:
     """Пишет текстовый файл атомарно (временный файл + ``os.replace``)."""
     path.parent.mkdir(parents=True, exist_ok=True)
     temporary = path.with_suffix(path.suffix + ".tmp")
-    with temporary.open("w", encoding="utf-8") as handle:
+    with temporary.open("w", encoding="utf-8", errors="strict") as handle:
         handle.write(text)
         handle.flush()
         os.fsync(handle.fileno())

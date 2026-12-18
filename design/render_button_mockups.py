@@ -1200,7 +1200,7 @@ def export_qss(spec, path):
         lines.append("   в HaloButton из render_mockups.py. */")
     lines.append("")
     text = "\n".join(line for line in lines if line is not None)
-    with open(path, "w", encoding="utf-8") as handle:
+    with open(path, "w", encoding="utf-8", errors="strict") as handle:
         handle.write(text + "\n")
 
 
@@ -1291,7 +1291,7 @@ __ROWS__
 </body></html>
 """
     page = page.replace("__ROWS__", "\n".join(rows))
-    with open(path, "w", encoding="utf-8") as handle:
+    with open(path, "w", encoding="utf-8", errors="strict") as handle:
         handle.write(page)
 
 
@@ -1340,10 +1340,12 @@ def main():
     manifest = [{k: spec[k] for k in ("num", "slug", "name", "idea", "use",
                                       "emphasis", "image", "size")}
                 for spec in variants]
-    with open(os.path.join(HERE, "variants.json"), "w", encoding="utf-8") as handle:
+    with open(os.path.join(HERE, "variants.json"), "w", encoding="utf-8",
+              errors="strict") as handle:
         json.dump(manifest, handle, ensure_ascii=False, indent=2)
 
-    with open(os.path.join(HERE, "report.txt"), "w", encoding="utf-8") as handle:
+    with open(os.path.join(HERE, "report.txt"), "w", encoding="utf-8",
+              errors="strict") as handle:
         handle.write("\n".join(report) + "\n")
 
 

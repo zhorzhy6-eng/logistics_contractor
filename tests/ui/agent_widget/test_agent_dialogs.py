@@ -248,7 +248,7 @@ def test_settings_saved_to_file(settings_path, settings):
     assert settings.update_agent(dialog.get_settings()) is True
     dialog.close()
 
-    with open(settings_path, "r", encoding="utf-8") as file:
+    with open(settings_path, "r", encoding="utf-8", errors="strict") as file:
         raw = json.load(file)
     assert raw["agent"]["avatar"] == "neutral"
     assert raw["agent"]["enabled"] is False

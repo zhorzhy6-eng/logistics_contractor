@@ -308,7 +308,7 @@ def load_sources(path: Optional[str] = None) -> Dict[str, Any]:
     :raises FileNotFoundError: если файла нет.
     """
     target = path or os.path.join(_project_root, SOURCES_RELATIVE_PATH)
-    with open(target, "r", encoding="utf-8") as handle:
+    with open(target, "r", encoding="utf-8", errors="strict") as handle:
         return json.load(handle)
 
 
@@ -559,7 +559,7 @@ def extract_text(path: str, *, allow_ocr: bool = True, dpi: int = 300, lang: str
         if ext in (".html", ".htm"):
             for encoding in ("utf-8", "cp1251"):
                 try:
-                    with open(path, "r", encoding=encoding) as handle:
+                    with open(path, "r", encoding=encoding, errors="strict") as handle:
                         return TextResult(text=html_to_text(handle.read()))
                 except UnicodeDecodeError:
                     continue
@@ -588,7 +588,7 @@ def extract_text(path: str, *, allow_ocr: bool = True, dpi: int = 300, lang: str
         if ext == ".txt":
             for encoding in ("utf-8", "cp1251"):
                 try:
-                    with open(path, "r", encoding=encoding) as handle:
+                    with open(path, "r", encoding=encoding, errors="strict") as handle:
                         return TextResult(text=handle.read())
                 except UnicodeDecodeError:
                     continue
@@ -648,7 +648,7 @@ def save_text(text: str, path: str) -> int:
     directory = os.path.dirname(os.path.abspath(path))
     if directory and not os.path.isdir(directory):
         os.makedirs(directory, exist_ok=True)
-    with open(path, "w", encoding="utf-8", newline="\n") as handle:
+    with open(path, "w", encoding="utf-8", errors="strict", newline="\n") as handle:
         handle.write(text or "")
     return len(text or "")
 
@@ -1431,7 +1431,7 @@ class LegalParser:
             self._store_result(document, result)
             return result
 
-        with open(dest, "w", encoding="utf-8", newline="\n") as handle:
+        with open(dest, "w", encoding="utf-8", errors="strict", newline="\n") as handle:
             handle.write(html)
         text_result = extract_text(dest)
         text = text_result.text

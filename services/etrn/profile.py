@@ -175,7 +175,7 @@ def _read_file(path: Optional[str] = None) -> Dict[str, Any]:
     if not target.is_file():
         return {}
     try:
-        with open(target, "r", encoding="utf-8") as handle:
+        with open(target, "r", encoding="utf-8", errors="strict") as handle:
             data = json.load(handle)
     except (OSError, ValueError) as exc:
         logger.warning("Профиль ЭТрН не прочитан (%s: %s)",
@@ -247,7 +247,7 @@ def save_profile(
     tmp = target.with_suffix(".tmp")
     try:
         target.parent.mkdir(parents=True, exist_ok=True)
-        with open(tmp, "w", encoding="utf-8") as handle:
+        with open(tmp, "w", encoding="utf-8", errors="strict") as handle:
             json.dump(payload, handle, ensure_ascii=False, indent=2)
         os.replace(tmp, target)
         logger.info("Профиль ЭТрН сохранён: организация %s", inn[:4] + "…")

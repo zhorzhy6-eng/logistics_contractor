@@ -79,7 +79,7 @@ def test_builtin_csv_contains_popular_models():
     from pathlib import Path
 
     path = Path(__file__).resolve().parents[3] / "data" / "etrn" / "model_specs.csv"
-    rows = list(csv.DictReader(path.open(encoding="utf-8-sig")))
+    rows = list(csv.DictReader(path.open(encoding="utf-8-sig", errors="strict")))
     models = {row["model"].strip().lower() for row in rows}
 
     assert "s7 sx premium" in models
@@ -113,7 +113,7 @@ def test_builtin_csv_has_soueast_s07():
     from services.etrn.model_specs import KIND_CARGO, normalize_model
 
     path = Path(__file__).resolve().parents[3] / "data" / "etrn" / "model_specs.csv"
-    rows = list(csv.DictReader(path.open(encoding="utf-8-sig")))
+    rows = list(csv.DictReader(path.open(encoding="utf-8-sig", errors="strict")))
     record = next(
         (row for row in rows
          if row["kind"] == KIND_CARGO

@@ -885,7 +885,7 @@ def export_palette_file(theme, palette, path):
     lines.append("}")
     lines.append("")
     lines.append('__all__ = ["%s"]' % name)
-    with open(path, "w", encoding="utf-8") as handle:
+    with open(path, "w", encoding="utf-8", errors="strict") as handle:
         handle.write("\n".join(lines) + "\n")
 
 
@@ -928,7 +928,7 @@ def export_qss_file(theme, roles, path):
                  ("сетки" if theme.get("grid") else "градиента"))
     lines.append("QFrame#window { background: %s; border: 1px solid %s; }"
                  % (pal["window"], pal["border"]))
-    with open(path, "w", encoding="utf-8") as handle:
+    with open(path, "w", encoding="utf-8", errors="strict") as handle:
         handle.write("\n".join(lines) + "\n")
 
 
@@ -997,7 +997,7 @@ def export_html(themes, path):
 __FIGURES__
 </body></html>
 """
-    with open(path, "w", encoding="utf-8") as handle:
+    with open(path, "w", encoding="utf-8", errors="strict") as handle:
         handle.write(page.replace("__FIGURES__", "\n".join(figures)))
 
 
@@ -1071,9 +1071,11 @@ def main():
                  "font": theme["family"],
                  "image": "cards/%s_%s.png" % (theme["code"], theme["slug"])}
                 for theme in THEMES]
-    with open(os.path.join(OUT, "themes.json"), "w", encoding="utf-8") as handle:
+    with open(os.path.join(OUT, "themes.json"), "w", encoding="utf-8",
+              errors="strict") as handle:
         json.dump(manifest, handle, ensure_ascii=False, indent=2)
-    with open(os.path.join(OUT, "report.txt"), "w", encoding="utf-8") as handle:
+    with open(os.path.join(OUT, "report.txt"), "w", encoding="utf-8",
+              errors="strict") as handle:
         handle.write("\n".join(report) + "\n")
 
 

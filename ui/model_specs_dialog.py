@@ -303,7 +303,7 @@ class ModelSpecsDialog(QDialog):
         if not path:
             return
         try:
-            with open(path, "w", encoding="utf-8-sig", newline="") as handle:
+            with open(path, "w", encoding="utf-8-sig", errors="strict", newline="") as handle:
                 writer = csv.DictWriter(handle, fieldnames=CSV_COLUMNS)
                 writer.writeheader()
                 for row in self.rows():
@@ -330,7 +330,7 @@ class ModelSpecsDialog(QDialog):
         """Читает CSV в utf-8 (с BOM) или cp1251 — Excel сохраняет по-разному."""
         for encoding in ("utf-8-sig", "cp1251"):
             try:
-                with open(path, "r", encoding=encoding, newline="") as handle:
+                with open(path, "r", encoding=encoding, errors="strict", newline="") as handle:
                     return list(csv.DictReader(handle))
             except UnicodeDecodeError:
                 continue

@@ -128,7 +128,7 @@ def save_draft(
         prefix=".draft_", suffix=".tmp", dir=str(target.parent)
     )
     try:
-        with os.fdopen(handle, "w", encoding="utf-8") as stream:
+        with os.fdopen(handle, "w", encoding="utf-8", errors="strict") as stream:
             json.dump(document, stream, ensure_ascii=False, indent=1)
         os.replace(temporary, target)
     except Exception:
@@ -156,7 +156,7 @@ def load_draft(name: str = DEFAULT_DRAFT_NAME) -> Optional[Dict[str, Any]]:
         return None
 
     try:
-        with open(path, encoding="utf-8") as stream:
+        with open(path, encoding="utf-8", errors="strict") as stream:
             document = json.load(stream)
     except (OSError, ValueError) as error:
         logger.warning(f"Черновик формы не прочитан: {type(error).__name__}")

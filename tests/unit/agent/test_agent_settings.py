@@ -86,7 +86,7 @@ def test_settings_file_contains_agent_section(settings_path):
     service = SettingsService(str(settings_path))
     service.update({"agent": {"avatar": "cat_logist"}})
 
-    with open(settings_path, "r", encoding="utf-8") as file:
+    with open(settings_path, "r", encoding="utf-8", errors="strict") as file:
         raw = json.load(file)
     assert raw["agent"]["avatar"] == "cat_logist"
     assert raw["agent"]["mode"] == "hybrid"
@@ -193,7 +193,7 @@ def test_update_agent_ignores_secret_like_keys(settings_path, service):
     """В разделе agent не может появиться секрет по недосмотру."""
     service.update_agent({"gigachat_api_key": "12345", "mode": "icon"})
 
-    with open(settings_path, "r", encoding="utf-8") as file:
+    with open(settings_path, "r", encoding="utf-8", errors="strict") as file:
         raw = json.load(file)
     assert "gigachat_api_key" not in raw["agent"]
     assert raw["agent"]["mode"] == "icon"

@@ -696,14 +696,118 @@ golden 5 passed, contracts 874 passed, полный `tests/unit` 3 877 passed /
    и живая приёмка оператором входящих файлов; живые приёмки этапов 1 и 2
    не проводились. (г) S3.3 в этой сессии не начинался.
 
-**S3.3. Кодировки.**
-Файлы: `open()` без `encoding` (список — по факту замера, ~50 мест, из них
-текстовые — меньшинство).
-Что: `encoding="utf-8"` для текста; чтение — с явной ошибкой, без тихого
-cp1251.
-Проверка: тест на русском тексте; поиск `open(` без encoding.
-Стоп: внешние файлы в cp1251, которые приносит оператор, — определять по
-BOM/эвристике, не ломать.
+**S3.3. Кодировки — ЗАКРЫТ 18.12.2026.**
+Вход — HEAD `4f3bb0ac4dddb0d0cec82553ccdac2acfef2ac85` (S3.2: SQL-идентификаторы;
+unit 3 932 / 6 skipped, golden 5, contracts 874, e2e 3). `git status -sb` до
+правок — `## main...origin/main`; прежние untracked `_artifacts/`,
+`config/table_import_layouts.json`, `docs/video_materials/` не трогались;
+запущенных `pythonw.exe ... main.py` нет. Сергей дал отдельную команду на S3.3;
+этап 3 не закрыт.
+
+Файлы изменены (35): `core/diagnostics.py`, `core/draft_store.py`,
+`core/legal_indexer.py`, `core/legal_parser.py`, `core/qt_crash_handler.py`,
+`core/settings_service.py`, `design/render_button_mockups.py`,
+`design/render_style_mockups.py`, `design/render_theme_mockups.py`,
+`design/validate_themes.py`, `services/agent/core/prompt.py`,
+`services/agent/tools/tutorial.py`, `services/etrn/model_specs.py`,
+`services/etrn/profile.py`, `tests/integration/tools/test_legal_docs_pre2011.py`,
+`tests/test_tests_layout.py`, `tests/ui/agent_widget/test_agent_dialogs.py`,
+`tests/ui/agent_widget/test_ui_agent_settings_scroll.py`,
+`tests/ui/test_ui_model_specs_dialog.py`, `tests/unit/agent/test_agent_settings.py`,
+`tests/unit/services/test_etrn_model_specs.py`, `tools/agent_exit_check/exit_min.py`,
+`tools/agent_exit_check/exit_with_agent.py`, `tools/download_legal_pre2011.py`,
+`tools/etrn_audit.py`, `tools/etrn_conformance.py`, `tools/etrn_fields_map.py`,
+`tools/night_run.py`, `tools/night_stress_test.py`,
+`tools/steps20_check/live_check_steps.py`,
+`tools/steps20_check/probe_limit_answer.py`, `tools/stress_test_agent.py`,
+`ui/layout_dialog.py`, `ui/legal_base_dialog.py`, `ui/model_specs_dialog.py`.
+Файлы созданы: `tests/unit/utils/test_file_encoding.py` (8 тестов). Документы:
+`docs/PLAN_A.md`, `docs/STATE.md`. Приватная часть, БД/схема, шаблоны, golden,
+`core/contracts/*`, `tools/make_*.py`, `requirements.txt`, `AGENTS.md` не
+менялись; новых зависимостей нет.
+
+1. **Замер до правок.** В 624 отслеживаемых `*.py` — 99 вызовов семейства
+   `open`: 69 текстовых файловых (`open`, `Path.open`, `os.fdopen`) уже с
+   явным `encoding` (62 из них — без явного `errors`, в 34 файлах; из них 22
+   вызова в 13 файлах рабочего кода) и 30 без `encoding`. Все 30 без
+   `encoding` — не текст: 19 файловых бинарных (`open(..., "rb"/"wb")` — 17
+   встроенных + 2 `Path.open`) и 11 чужих API (`Image.open` — 7,
+   `archive.open` — 2, `os.open` — 1, `urllib` `opener.open` — 1). Текстовых
+   `open()` без `encoding` по факту замера **0**, а не ~50 из ранней оценки
+   плана; план требует список по замеру, поэтому он и зафиксирован фактом.
+2. **Что изменено.** Всем 62 текстовым вызовам без явной политики добавлен
+   `errors="strict"` (в 13 файлах продукта — 22 вызова, в 21 файле
+   `tools`/`design`/`tests` — 40). Итого все 69 текстовых файловых вызовов в
+   34 файлах имеют и `encoding`, и `errors`; существующие явные
+   `errors="replace"`/`"strict"` не менялись. Режимы и кодировки не менялись:
+   UTF-8 (где нужен BOM — `utf-8-sig`), внешние — по прежней эвристике. Ни один
+   бинарный вызов не получил `encoding`/`errors`; 19 бинарных и 11 чужих API
+   оставлены без `encoding`.
+3. **Инвентаризация (источник/файл → где → текст или бинарник → что делаем):**
+
+   | Источник / файл (строки) | Где читается/пишется | Режим | Что делаем |
+   |---|---|---|---|
+   | `core/diagnostics.py:456`, `core/draft_store.py:131,159`, `core/legal_indexer.py:756,1128`, `core/legal_parser.py:311,562,571,575,591,595,651,1434`, `core/qt_crash_handler.py:134`, `core/settings_service.py:280,440` | настройки, черновик, отчёт/индекс, правовые тексты, faulthandler | текст, UTF-8 | 12 без явного `errors` — добавлен `strict`; 4 уже с явным `strict`/`replace` оставлены |
+   | `services/agent/core/prompt.py:72`, `services/agent/tools/tutorial.py:166`, `services/etrn/model_specs.py:333`, `services/etrn/profile.py:178,250` | промпт, обучение, встроенный CSV, профиль ЭТрН | текст, `utf-8`/`utf-8-sig` | добавлен `errors="strict"` (5 вызовов) |
+   | `ui/layout_dialog.py:416,433`, `ui/legal_base_dialog.py:409`, `ui/model_specs_dialog.py:306,333` | раскладка, просмотр правового текста, экспорт/импорт CSV моделей | текст, `utf-8`/`utf-8-sig`; CSV — `utf-8-sig`→`cp1251` | добавлен `errors="strict"` (5 вызовов); внешний cp1251 CSV не тронут |
+   | `design/render_button_mockups.py:1203,1294,1343,1347`, `design/render_style_mockups.py:1051,1084,1133,1136`, `design/render_theme_mockups.py:888,931,1000,1074,1077`, `design/validate_themes.py:260` | QSS/HTML/JSON/отчёты макетов | текст, UTF-8 | добавлен `errors="strict"` (14 вызовов) |
+   | `tools/agent_exit_check/exit_min.py:28`, `exit_with_agent.py:55`, `tools/download_legal_pre2011.py:189`, `tools/etrn_audit.py:334`, `tools/etrn_conformance.py:217`, `tools/etrn_fields_map.py:370`, `tools/night_run.py:656,738,740,767`, `tools/night_stress_test.py:167`, `tools/steps20_check/live_check_steps.py:97`, `probe_limit_answer.py:54`, `tools/stress_test_agent.py:516,526` | журналы/отчёты/выгрузки служебных прогонов | текст, UTF-8 | добавлен `errors="strict"` (15 вызовов) |
+   | `tests/integration/tools/test_legal_docs_pre2011.py:94,252,270,287`, `tests/ui/agent_widget/test_agent_dialogs.py:251`, `test_ui_agent_settings_scroll.py:201,224,234`, `tests/ui/test_ui_model_specs_dialog.py:90,147`, `tests/unit/agent/test_agent_settings.py:89,196`, `tests/unit/services/test_etrn_model_specs.py:82,116` | чтение тестовых/рабочих JSON, CSV в тестах | текст, UTF-8/UTF-8-sig | добавлен `errors="strict"` (11 вызовов) |
+   | `services/requisites/text_source.py:175-187` (вне счёта `open`: `read_bytes`+`decode`) | внешний TXT реквизитов оператора | текст; UTF-8-sig/UTF-8/cp1251 | не меняли: BOM снимает `utf-8-sig`, затем строгий UTF-8, затем cp1251; тесты на cp1251/BOM/неизвестную кодировку |
+   | `core/legal_parser.py:562,591,575,595` | внешние HTML/TXT/RTF правовой базы | текст; UTF-8→cp1251, для RTF — объявленная/резервная | эвристика прежняя; добавлен явный `errors`, где его не было; существующий cp1251-тест зелёный |
+   | `core/diagnostics.py:535`, `core/legal_parser.py:262,629,885`, `services/etrn/generation.py:239`, `services/etrn/incoming.py:118`, `services/recognition/reader.py:376`, `tests/ui/test_ui_etrn_dialog.py:601,1473,1792,3144,3155`, `tests/unit/services/test_etrn_generation.py:231`, `tools/doc_structure.py:76`, `tools/etrn_conformance.py:54`, `tools/etrn_fields_map.py:320`, `tools/export_seed_db.py:123`, `tools/night_run.py:488`, `tools/steps20_check/live_check_steps.py:114` | хвост лога, checksum, ZIP/XML/фото, запись XML | бинарный `rb`/`wb` | **не трогали**: `encoding`/`errors` не добавляли (19 вызовов) |
+   | `core/contracts/base/output_file.py:109` (`os.open`), `infrastructure/api/fns_inn.py:132` (urllib), `core/legal_parser.py:629` и `services/recognition/reader.py:376` (`archive.open`), `services/recognition/reader.py:131`, `tests/unit/tools/test_synthetic_docs_regression.py:381`, `tools/make_app_icon.py:51,59`, `tools/make_doc_templates.py:650`, `tools/run_regression.py:244`, `tools/synthetic_stress.py:640` (`Image.open`) | низкоуровневый дискриптор, HTTP, члены ZIP, изображения | не текстовый файловый `open` | не относятся к политике `encoding`; оставлены как есть (11 вызовов) |
+
+4. **Внешние файлы и cp1251.** Логика чтения внешних TXT реквизитов
+   (`services/requisites/text_source.py::_read_plain_text`) сохранена: байты
+   читаются, затем пробуются `utf-8-sig` (BOM), `utf-8`, `cp1251`; декодер
+   strict, при неизвестной кодировке — `RequisitesFileError`. CSV
+   `ui/model_specs_dialog.py::_read_csv` по-прежнему пробует `utf-8-sig`, затем
+   `cp1251` (теперь с явным `errors="strict"`). HTML/TXT правовой базы —
+   прежний порядок UTF-8→cp1251; RTF — прежний `_rtf_encoding`/резервный
+   `replace` для RTF-байтов. Стоп-сценарий не сработал: cp1251-файлы
+   оператора (реквизиты TXT, CSV моделей, HTML правовой базы) читаются;
+   новые тесты — `test_external_txt_cp1251_is_still_read`,
+   `test_external_txt_utf8_bom_is_read_without_bom`,
+   `test_external_txt_unknown_encoding_raises_explicit_error`,
+   `test_import_csv_cp1251` (UI).
+5. **Тесты.** Новый `tests/unit/utils/test_file_encoding.py` — **8 passed**:
+   страж всех текстовых `open()` рабочего кода (encoding+errors) и всего
+   проекта (encoding+errors), запрет encoding/errors на бинарных режимах,
+   проверка самого стража на синтетическом AST; русский текст
+   `SettingsService` в UTF-8 (запись/чтение); cp1251-байты во внутреннем
+   JSON дают `UnicodeDecodeError`; внешние TXT: cp1251, UTF-8 с BOM без
+   BOM-символа, неизвестная кодировка → `RequisitesFileError`. В
+   `tests/ui/test_ui_model_specs_dialog.py` добавлен `test_import_csv_cp1251`:
+   файл — **13 passed**. Раскладка: unit 131 → **132**,
+   `tests/test_tests_layout.py` — **602 passed** (599 + 3 параметризованных
+   кейса нового файла: компиляция, запрет Qt-импорта, запрет `isolated_db`).
+6. **Проверки до/после.** До: ruff 0; `tools/plan_a_metrics.py` — M1
+   `ui/etrn_dialog.py` 1 566, `core/contracts/perevozka/generator.py` 1 036,
+   M2 30 / 110, M3 7 + 19, M5 0, M6 67,3 % (4 813 / 7 151); `tests/unit` —
+   **3 932 passed / 6 skipped** (4:17), `tests/test_tests_layout.py` — **599
+   passed** (2:56), golden — **5 passed** (3,62 с), `tests/unit/contracts` —
+   **874 passed** (2:57), e2e — **3 passed** (2,69 с). После: `tests/unit` —
+   **3 940 passed / 6 skipped** (5:00, 17 warnings), раскладка — **602
+   passed** (1:41), golden — **5 passed** (3,58 с), contracts — **874 passed**
+   (2:36), e2e — **3 passed** (2,72 с), ruff — **0**. Дополнительно:
+   `tests/integration/tools/test_legal_docs_pre2011.py` +
+   `tests/integration/services/test_legal_indexer.py` + `test_rag.py` —
+   **114 passed** (57,19 с); точечно UI изменённых диалогов — **33 passed**
+   (26,84 с, 84 deselected).
+7. **Метрики после.** M1 1 566 / 1 036, M2 30 / 110, M3 7 + 19, M5 0,
+   M6 **67,3 %** (4 813 / 7 151 — без изменений); тест-файлов **275**
+   (unit **132**), тест-функций **5 669** (+9: 8 unit + 1 UI), `parametrize`
+   **352**; строки кода не изменились (`services` 27 665, итого 114 174, `db` 12 185). Остальные ключевые метрики совпали с базовыми.
+8. **Замечания / стоп-правило.** Стоп-правило не сработало: golden 5,
+   contracts 874, e2e 3, cp1251-сценарии зелёные; поведение не менялось
+   (добавленные `errors="strict"` повторяют прежнее значение по умолчанию).
+   Оценка плана «~50 мест без encoding» не подтвердилась: по AST их 30, все
+   бинарные/чужие API; фактическая работа шага — явная политика ошибок (62
+   текстовых вызова) и страж. Внешние эвристики не унифицировались и не
+   переписывались. Этап 3 не закрыт: впереди S3.4 «HTTP-клиент» и живая
+   приёмка оператором входящих файлов после S3.4; живые приёмки этапов 1 и 2
+   не проводились. S3.4 в этой сессии не начинался.
 
 **S3.4. HTTP-клиент.**
 Файлы: новый `infrastructure/api/http.py`; `infrastructure/api/gigachat.py`,

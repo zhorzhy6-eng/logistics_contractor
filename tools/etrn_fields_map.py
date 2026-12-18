@@ -367,7 +367,7 @@ def main(argv: Optional[List[str]] = None) -> int:
         text = render_report(schema_map)
         out_path = args.out
         os.makedirs(os.path.dirname(os.path.abspath(out_path)), exist_ok=True)
-        with open(out_path, "w", encoding="utf-8") as handle:
+        with open(out_path, "w", encoding="utf-8", errors="strict") as handle:
             handle.write(text)
         data = schema_map.map()
         print(f"карта: {out_path}")

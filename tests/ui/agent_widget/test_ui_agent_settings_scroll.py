@@ -198,7 +198,7 @@ def test_all_fields_are_saved_to_file(settings_path, service):
     assert service.update_agent(window.get_settings()) is True
     window.close()
 
-    with open(settings_path, "r", encoding="utf-8") as file:
+    with open(settings_path, "r", encoding="utf-8", errors="strict") as file:
         raw = json.load(file)["agent"]
     assert raw["enabled"] is True
     assert raw["avatar"] == "cat_detective"
@@ -221,7 +221,7 @@ def test_unchecked_floating_cat_is_saved_as_false(settings_path, service):
     service.update_agent(window.get_settings())
     window.close()
 
-    with open(settings_path, "r", encoding="utf-8") as file:
+    with open(settings_path, "r", encoding="utf-8", errors="strict") as file:
         assert json.load(file)["agent"]["show_floating"] is True
 
     #: Оператор снимает галочку и жмёт «Сохранить».
@@ -231,7 +231,7 @@ def test_unchecked_floating_cat_is_saved_as_false(settings_path, service):
     service.update_agent(second.get_settings())
     second.close()
 
-    with open(settings_path, "r", encoding="utf-8") as file:
+    with open(settings_path, "r", encoding="utf-8", errors="strict") as file:
         assert json.load(file)["agent"]["show_floating"] is False
 
 

@@ -413,7 +413,7 @@ class LayoutDialog(QDialog):
         :return: текст ошибки (пусто — сохранили).
         """
         try:
-            with open(path, "w", encoding="utf-8") as handle:
+            with open(path, "w", encoding="utf-8", errors="strict") as handle:
                 handle.write(lp.layout_to_json(self.result_profile()))
         except OSError as e:
             logger.warning("Раскладка: экспорт не удался (%s)", e)
@@ -430,7 +430,7 @@ class LayoutDialog(QDialog):
         :return: текст ошибки (пусто — загрузили).
         """
         try:
-            with open(path, "r", encoding="utf-8") as handle:
+            with open(path, "r", encoding="utf-8", errors="strict") as handle:
                 text = handle.read()
         except OSError as e:
             logger.warning("Раскладка: импорт не прочитан (%s)", e)

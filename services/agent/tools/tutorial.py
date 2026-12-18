@@ -163,7 +163,7 @@ def reset_tutorial_cache() -> None:
 def _read_file(path: str) -> Optional[str]:
     """Читает файл UTF-8; ошибки не роняют вызов, а логируются."""
     try:
-        with open(path, "r", encoding="utf-8") as f:
+        with open(path, "r", encoding="utf-8", errors="strict") as f:
             return f.read()
     except OSError as e:
         logger.warning("Инструкция не прочитана %s: %s", path, e)

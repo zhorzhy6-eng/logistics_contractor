@@ -52,7 +52,7 @@ os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 
 #: Дамп стека при падении ниже уровня Python — единственный след аварии.
 DIAG = os.path.join(os.path.dirname(os.path.abspath(__file__)), "faulthandler.log")
-_stream = open(DIAG, "w", encoding="utf-8")
+_stream = open(DIAG, "w", encoding="utf-8", errors="strict")
 faulthandler.enable(file=_stream, all_threads=True)
 
 PROBE_MODE = os.environ.get("PROBE_MODE", "agent")

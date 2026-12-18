@@ -406,7 +406,7 @@ class LegalBaseDialog(QDialog):
             )
             return
         try:
-            with open(path, "r", encoding="utf-8") as handle:
+            with open(path, "r", encoding="utf-8", errors="strict") as handle:
                 text = handle.read(PREVIEW_LIMIT)
         except OSError as e:
             self.preview.setPlainText(header + f"Не удалось прочитать файл: {e}")

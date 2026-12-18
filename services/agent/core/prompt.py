@@ -69,7 +69,7 @@ def load_prompt_template(path: Optional[str] = None) -> str:
     """
     target = path or prompt_path()
     try:
-        with open(target, "r", encoding="utf-8") as f:
+        with open(target, "r", encoding="utf-8", errors="strict") as f:
             text = f.read().strip()
         if text:
             return text

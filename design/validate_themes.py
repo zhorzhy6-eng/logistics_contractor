@@ -258,7 +258,7 @@ def main():
     report.append("Скриншоты реального движка темы: themes/checks/<ключ>_app.png")
     report.append("Ошибок: %d" % failures)
     with open(os.path.join(HERE, "themes", "check_report.txt"), "w",
-              encoding="utf-8") as handle:
+              encoding="utf-8", errors="strict") as handle:
         handle.write("\n".join(report) + "\n")
     print("\n".join(report))
 

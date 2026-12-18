@@ -91,7 +91,7 @@ def source_id(doc_id: str) -> str:
 
 
 def read_sources() -> dict:
-    with open(SOURCES, encoding="utf-8") as handle:
+    with open(SOURCES, encoding="utf-8", errors="strict") as handle:
         return json.load(handle)
 
 

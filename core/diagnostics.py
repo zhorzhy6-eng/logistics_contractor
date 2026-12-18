@@ -453,7 +453,7 @@ def check_settings() -> CheckResult:
 
         from core.settings_service import SettingsService
 
-        with open(path, "r", encoding="utf-8") as handle:
+        with open(path, "r", encoding="utf-8", errors="strict") as handle:
             raw = json.load(handle)
         if not isinstance(raw, dict):
             raise ValueError("ожидался объект JSON")
