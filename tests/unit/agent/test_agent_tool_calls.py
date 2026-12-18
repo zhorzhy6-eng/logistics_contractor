@@ -86,7 +86,7 @@ class FakeTransport:
         self.payloads = []
 
     def post(self, url, **kwargs):
-        """Подменяет ``requests.post`` (сигнатура вызова клиента)."""
+        """Подменяет ``HttpClient.post`` (сигнатура вызова клиента)."""
         self.payloads.append(kwargs.get("json") or {})
         message = (
             self.messages.pop(0) if self.messages
@@ -114,11 +114,10 @@ def _tool_call_message(name="search_driver", arguments=None, call_id="call-1"):
 
 
 @pytest.fixture
-def transport(monkeypatch):
+def transport():
     """Подменённый транспорт; по умолчанию — вызов функции, затем текст."""
     fake = FakeTransport([_tool_call_message(),
                           {"role": "assistant", "content": "Нашёл одного водителя."}])
-    monkeypatch.setattr(gigachat_module.requests, "post", fake.post)
     return fake
 
 
@@ -129,6 +128,7 @@ def client(monkeypatch, transport):
         auth_key="synthetic-key", ca_bundle=""
     )
     monkeypatch.setattr(real_client, "_get_token", lambda force=False: "TOKEN")
+    monkeypatch.setattr(real_client._http, "post", transport.post)
     return real_client, transport
 
 
@@ -454,12 +454,11 @@ def test_repeated_tool_steps_stop_at_limit(monkeypatch):
         _tool_call_message(name="get_help", arguments={}, call_id=f"call-{index}")
         for index in range(10)
     ])
-    monkeypatch.setattr(gigachat_module.requests, "post", fake.post)
-
     real_client = gigachat_module.GigaChatClient(
         auth_key="synthetic-key", ca_bundle=""
     )
     monkeypatch.setattr(real_client, "_get_token", lambda force=False: "TOKEN")
+    monkeypatch.setattr(real_client._http, "post", fake.post)
 
     agent = make_agent(real_client, max_tool_steps=3)
     reply = agent.send("помоги")

@@ -55,7 +55,7 @@ def client(monkeypatch):
         sent["payloads"].append(kwargs.get("json"))
         return _FakeChatResponse(sent["answer"])
 
-    monkeypatch.setattr(module.requests, "post", fake_post)
+    monkeypatch.setattr(client._http, "post", fake_post)
     return client, sent
 
 
@@ -206,7 +206,7 @@ def test_vision_answer_is_cleaned_too(monkeypatch):
                 "director_name": "Директор. Фролов Георгий Викторович",
             }}, ensure_ascii=False)}}]})
 
-    monkeypatch.setattr(module.requests, "post", fake_post)
+    monkeypatch.setattr(client._http, "post", fake_post)
     result, warning = client.recognize_image(Image.new("RGB", (30, 30)), Event())
 
     assert result["carrier"]["bank_name"] == "ПАО «Росбанк»"

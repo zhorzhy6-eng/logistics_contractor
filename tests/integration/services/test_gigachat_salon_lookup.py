@@ -250,7 +250,7 @@ def client(monkeypatch):
         sent["payloads"].append(kwargs.get("json"))
         return _FakeChatResponse(sent["answer"])
 
-    monkeypatch.setattr(module.requests, "post", fake_post)
+    monkeypatch.setattr(instance._http, "post", fake_post)
     return instance, sent
 
 

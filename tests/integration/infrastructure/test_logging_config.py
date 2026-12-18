@@ -549,10 +549,10 @@ def test_gigachat_request_logged_without_secrets_or_pii(logs_dir, monkeypatch):
 
     secret_key = "c2VjcmV0LWtleS1mb3ItdGVzdA=="  # base64, как настоящий ключ
 
-    monkeypatch.setattr(giga.requests, "post", lambda *a, **k: _FakeResponse())
     monkeypatch.setattr(giga.GigaChatClient, "_get_token", lambda self, force=False: "TOKEN-12345")
 
     client = giga.GigaChatClient(auth_key=secret_key, ca_bundle="")
+    monkeypatch.setattr(client._http, "post", lambda *a, **k: _FakeResponse())
     client.SLOW_REQUEST_SECONDS = 0.0   # любой ответ считается медленным
 
     parsed = client.recognize_text("Иванов Иван Иванович, паспорт 18 22 926830")

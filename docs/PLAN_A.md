@@ -809,14 +809,116 @@ unit 3 932 / 6 skipped, golden 5, contracts 874, e2e 3). `git status -sb` до
    приёмка оператором входящих файлов после S3.4; живые приёмки этапов 1 и 2
    не проводились. S3.4 в этой сессии не начинался.
 
-**S3.4. HTTP-клиент.**
-Файлы: новый `infrastructure/api/http.py`; `infrastructure/api/gigachat.py`,
-`infrastructure/api/dadata.py`.
-Что: `Session` + `HTTPAdapter(max_retries=Retry(...))`, единые таймауты, один
-логгер.
-Проверка: unit с замоканной сессией (429/500/таймаут), существующие тесты.
-Стоп: живой GigaChat/DaData расходятся в поведении — только отдельным шагом
-с проверкой оператора.
+**S3.4. HTTP-клиент — ЗАКРЫТ 19.12.2026.**
+Вход — HEAD `60770240d2dc5946173fd2d3a90ae2cb6ce998f1` (S3.3: кодировки;
+unit 3 940 / 6 skipped, golden 5, contracts 874, e2e 3). `git status -sb` до
+правок — `## main...origin/main`; прежние untracked `_artifacts/`,
+`config/table_import_layouts.json`, `docs/video_materials/` не трогались;
+запущенных `pythonw.exe ... main.py` нет. Сергей дал отдельную команду на
+S3.4; этап 3 не закрыт; S4.1 не начинался.
+
+Файлы изменены (18): `infrastructure/api/gigachat.py`,
+`infrastructure/api/dadata.py`, `tests/integration/infrastructure/test_dadata_failure_safety.py`,
+`tests/integration/infrastructure/test_logging_config.py`,
+`tests/integration/services/test_gigachat_salon_lookup.py`,
+`tests/ui/windows/test_document_import.py`, `tests/test_tests_layout.py`,
+`tests/unit/agent/test_agent_complete_chat.py`,
+`tests/unit/agent/test_agent_tool_calls.py`, `tests/unit/core/test_dadata_client.py`,
+`tests/unit/core/test_gigachat_answer_cleanup.py`,
+`tests/unit/core/test_gigachat_usage.py`,
+`tests/unit/core/test_import_interruptible_pause.py`,
+`tests/unit/core/test_pseudonymizer.py`,
+`tests/unit/core/test_series_number_split.py`,
+`tests/unit/infrastructure/test_gigachat_key_format.py`, `docs/PLAN_A.md`,
+`docs/STATE.md`. Файлы созданы (2): `infrastructure/api/http.py`,
+`tests/unit/infrastructure/test_http_client.py`. Приватная часть, БД/схема,
+шаблоны, golden, `core/contracts/*`, `core/*`, `services/*`, `ui/*` (кроме
+тестов), `tools/*`, `tools/make_*.py`, `requirements.txt`, `AGENTS.md` не
+менялись; новых зависимостей нет. `requests 2.34.2`, `urllib3 2.7.0`.
+
+1. **Замер и инвентаризация HTTP-вызовов.** До правок: в
+   `infrastructure/api/gigachat.py` — 4 прямых `requests.post`: токен
+   (`_get_token`, `timeout=30`), Vision-запросы (`recognize_image.request`:
+   `timeout=(15, min(self.timeout, 90))`, 3 попытки для 401/смены модели),
+   `complete_chat` и `recognize_text` (`timeout=self.timeout`; ручные повторы
+   429/500/502/503/504/Timeout/ConnectionError, обновление токена при 401);
+   в `infrastructure/api/dadata.py` — 1 прямой `requests.post` в `_post`
+   (`timeout=self.timeout`, по умолчанию 10 с). Все 5 переведены на
+   `HttpClient`; других HTTP-вызовов в этих двух клиентах нет.
+2. **Новый `infrastructure/api/http.py`.** Константы единых таймаутов:
+   `DEFAULT_CONNECT_TIMEOUT=15.0`, `AUTH_TIMEOUT=30`, `DADATA_TIMEOUT=10`,
+   `GIGACHAT_TIMEOUT=300`, `VISION_MAX_READ_TIMEOUT=90`; функция
+   `request_timeout(read, connect=15)` возвращает пару
+   `(min(connect, read), read)`. `create_session()` создаёт `requests.Session`
+   и монтирует `HTTPAdapter(max_retries=Retry(...))` на `https://` и `http://`.
+   `HttpClient` держит один Session на клиента, сам подставляет таймаут и
+   `verify`, прокидывает `Session.post` и пишет служебный DEBUG через один
+   логгер `core.http_client` (хост+путь, статус, время; без query, заголовков,
+   тел, ключей и ПДн). Прежние логгеры `core.gigachat_client` и
+   `core.dadata_client` не менялись. Политика `make_retry()` по умолчанию:
+   `total=3, connect=3, status=3, read=0, other=0`, `allowed_methods={"POST"}`,
+   `status_forcelist=(429, 500, 502, 503, 504)`, `backoff_factor=0.5`,
+   `raise_on_status=False`, `respect_retry_after_header=False`; после
+   исчерпания 429/5xx последний ответ возвращается вызывающему слою для
+   прежнего понятного текста. Таймаут чтения не повторяется: POST уже мог
+   дойти до сервера, а `Timeout` должен остаться `Timeout`.
+3. **Клиенты.** `gigachat.py`: `self._http = HttpClient(timeout=timeout,
+   verify=self._verify(), retry=make_retry(total=0))`; `timeout` по умолчанию
+   — `GIGACHAT_TIMEOUT`. Транспортный `Retry` для GigaChat явно выключен
+   (`total=0`, пустые `allowed_methods`/`status_forcelist`): иначе он удвоил
+   бы существующие попытки и сломал бы прерываемую отменой паузу 1→2→4 с,
+   обновление токена при 401 и смену Vision-модели при 422. Старый цикл
+   повторов сохранён. Таймауты вызовов: токен — `(15, 30)`, Vision —
+   `(15, min(self.timeout, 90))`, `complete_chat`/`recognize_text` —
+   `(15, self.timeout)` (по умолчанию чтение 300 с осталось; установка
+   соединения ограничена 15 с вместо прежних 300). `dadata.py`:
+   `self._http = HttpClient(timeout=timeout)`, `_post` вызывает
+   `self._http.post(..., timeout=self.timeout)`; по умолчанию `(10, 10)`
+   эквивалентно прежнему scalar 10. Публичные имена, тексты ошибок и разбор
+   ответов не менялись.
+4. **Тесты.** Новый `tests/unit/infrastructure/test_http_client.py` —
+   **9 passed**: пары таймаутов; `HTTPAdapter(max_retries=Retry(...))` на
+   обеих схемах, POST/статусы 429/500/502/503/504, `raise_on_status=False`,
+   `read=0`; нулевая политика для GigaChat; разные Session у GigaChat/DaData;
+   с замоканной Session — таймаут и verify по умолчанию/переопределение,
+   возврат 429/500 вызывающему слою, проброс `ReadTimeout` без подмены,
+   один логгер и отсутствие секрета/ПДн в его сообщениях. В 13 существующих
+   тест-файлах точки подмены транспорта перенесены с `requests.post` на
+   `HttpClient.post`/`client._http.post`; проверяемые утверждения не
+   менялись (в `test_dadata_client.py` добавлен только перевод строки в конце
+   файла), тексты комментариев обновлены. Четырнадцатый изменённый
+   тест-файл — `tests/test_tests_layout.py`: unit 132 → **133**, раскладка
+   **605 passed** (602 + 3 параметризованных кейса нового файла).
+5. **Проверки до/после.** До: ruff 0; `tests/unit` — **3 940 passed /
+   6 skipped** (5:30), раскладка — **602 passed** (2:05), golden —
+   **5 passed** (4,46 с), `tests/unit/contracts` — **874 passed** (3:14),
+   e2e — **3 passed** (3,50 с); HTTP-зависимые integration/UI
+   (`test_dadata_failure_safety.py`, `test_logging_config.py`,
+   `test_gigachat_salon_lookup.py`, `test_agent_dadata_tools.py`,
+   `test_document_import.py`, `test_gigachat_factory.py`) — **173 passed**
+   (1:21). После: `tests/unit` — **3 949 passed / 6 skipped** (5:43,
+   17 warnings), раскладка — **605 passed** (2:07), golden — **5 passed**
+   (4,44 с), contracts — **874 passed** (3:15), e2e — **3 passed** (3,16 с),
+   ruff — **0**; те же HTTP-зависимые integration/UI — **173 passed**
+   (1:17); точечный unit по затронутым файлам — **419 passed** (7,27 с).
+6. **Метрики после.** M1 `ui/etrn_dialog.py` **1 566**,
+   `core/contracts/perevozka/generator.py` **1 036**, M2 **30 / 110**, M3
+   **7 + 19**, M5 **0**, M6 **67,3 %** (4 827 / 7 169; было 4 813 / 7 151,
+   +14 аннотаций при +18 аргументах — та же доля). Строк:
+   `infrastructure` 4 110 → **4 329**, файлов слоя 8 → 9, итого
+   114 174 → **114 393** (+219, весь прирост — новый `http.py`); остальные
+   слои без изменений (`db` 12 185). Тест-файлов **276** (unit **133**),
+   тест-функций **5 678** (+9), `parametrize` **352**, `@given` 0.
+7. **Замечания / стоп-правило.** Стоп-правило не сработало: golden 5,
+   contracts 874, e2e 3, HTTP-тесты 173 зелёные. Живые запросы GigaChat и
+   DaData не выполнялись (сеть не трогалась); поведение проверено по
+   замоканному транспорту. `Retry` применяется к DaData; в GigaChat сохранён
+   собственный цикл повторов с отменой — это осознанно, чтобы не удваивать
+   попытки. Единый connect-таймаут 15 с — новое ограничение для чата/агента
+   и авторизации (раньше соединение делило общий 300/30 с); таймаут чтения
+   не уменьшался. Живая проверка поведения внешних сервисов — отдельным
+   шагом с оператором; этап 3 не закрыт: впереди живая приёмка оператором
+   входящих файлов, живые приёмки этапов 1 и 2 не проводились.
 
 ### Этап 4. Тесты (2–3 сессии)
 

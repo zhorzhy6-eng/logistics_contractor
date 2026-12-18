@@ -231,9 +231,9 @@ def test_client_refuses_wrong_key_before_network(monkeypatch):
             raise AssertionError("запрос к GigaChat не должен был уйти")
 
     import core.gigachat_client as module
-    monkeypatch.setattr(module.requests, "post", NetworkForbidden().post)
 
     client = GigaChatClient(auth_key=WRONG_SERVICE_KEY, ca_bundle="")
+    monkeypatch.setattr(client._http, "post", NetworkForbidden().post)
 
     with pytest.raises(RuntimeError) as error:
         client._get_token()
@@ -297,9 +297,8 @@ def test_client_valid_key_sends_basic_header(monkeypatch):
         sent["headers"] = headers or {}
         return Response()
 
-    monkeypatch.setattr(module.requests, "post", fake_post)
-
     client = GigaChatClient(auth_key=VALID_KEY, ca_bundle="")
+    monkeypatch.setattr(client._http, "post", fake_post)
 
     assert client._get_token() == "TOKEN-OK"
     assert sent["headers"]["Authorization"] == f"Basic {VALID_KEY}"
@@ -318,9 +317,8 @@ def test_client_400_is_explained(monkeypatch):
         def json():
             return {}
 
-    monkeypatch.setattr(module.requests, "post", lambda *a, **k: Response())
-
     client = GigaChatClient(auth_key=VALID_KEY, ca_bundle="")
+    monkeypatch.setattr(client._http, "post", lambda *a, **k: Response())
 
     with pytest.raises(RuntimeError) as error:
         client._get_token()

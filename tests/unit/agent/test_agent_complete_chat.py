@@ -25,7 +25,7 @@
 1. ``complete_chat`` у живого клиента — метод экземпляра, а не статический.
 2. Полный путь оператора («Что ты умеешь?») проходит на НАСТОЯЩЕМ
    ``GigaChatClient`` с подменённым транспортом: панель → Agent → SafeChat →
-   клиент → ответ. Сети нет, ``requests.post`` подменён.
+клиент → ответ. Сети нет, HTTP-транспорт клиента подменён.
 3. Класс вместо экземпляра отвергается сразу и с рецептом — а не падением
    «missing 1 required positional argument» в момент запроса.
 """
@@ -76,7 +76,7 @@ def live_client(monkeypatch):
     """
     НАСТОЯЩИЙ GigaChatClient с подменённым транспортом: (client, sent).
 
-    Подменяются только токен и ``requests.post`` — то есть всё, что ходит
+    Подменяются только токен и ``HttpClient.post`` — то есть всё, что ходит
     в сеть. Сам объект клиента, его методы и разбор ответа настоящие:
     именно на этом стыке и жил баг.
     """
@@ -91,7 +91,7 @@ def live_client(monkeypatch):
         sent["payloads"].append({"url": url, "json": kwargs.get("json")})
         return _FakeResponse(sent["answer"])
 
-    monkeypatch.setattr(module.requests, "post", fake_post)
+    monkeypatch.setattr(client._http, "post", fake_post)
     return client, sent
 
 

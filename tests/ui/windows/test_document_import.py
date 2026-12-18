@@ -417,7 +417,7 @@ def test_attachment_cleanup(monkeypatch, mode):
             code = 500 if mode == "error" else 200
             assert kwargs["json"]["messages"][1]["attachments"] == ["synthetic-id"]
         return SimpleNamespace(status_code=code, json=lambda: data)
-    monkeypatch.setattr(module.requests, "post", post)
+    monkeypatch.setattr(client._http, "post", post)
     if mode == "cancel":
         with pytest.raises(ImportCancelled):
             client.recognize_image(Image.new("RGB", (30, 30)), cancel)
@@ -458,7 +458,7 @@ def test_vision_plain_text_fallback_after_two_invalid_json(monkeypatch):
             content = "not json" if len(prompts) < 3 else "ИНН: 7701234567"
             data = {"choices": [{"message": {"content": content}}]}
         return SimpleNamespace(status_code=200, json=lambda: data)
-    monkeypatch.setattr(module.requests, "post", post)
+    monkeypatch.setattr(client._http, "post", post)
     result, warning = client.recognize_image(Image.new("RGB", (30, 30)), Event())
     assert result == {"_raw_text": "ИНН: 7701234567"}
     assert warning == ""
@@ -497,7 +497,7 @@ def test_vision_empty_json_uses_transcription_and_text_model(monkeypatch):
         return SimpleNamespace(status_code=200, text=content,
                                json=lambda: {"choices": [{"message": {"content": content}}]})
 
-    monkeypatch.setattr(module.requests, "post", post)
+    monkeypatch.setattr(client._http, "post", post)
     result, warning = client.recognize_image(Image.new("RGB", (30, 30)), Event())
     assert result["carrier"]["inn"] == "7701234567"
     assert calls == {"structured": 1, "transcribe": 1, "text": 1}
@@ -530,7 +530,7 @@ def test_vision_empty_result_with_unreadable_scan_enhances(monkeypatch):
         return SimpleNamespace(status_code=200, text=content,
                                json=lambda: {"choices": [{"message": {"content": content}}]})
 
-    monkeypatch.setattr(module.requests, "post", post)
+    monkeypatch.setattr(client._http, "post", post)
     result, warning = client.recognize_image(Image.new("RGB", (30, 30)), Event())
     assert result["driver"]["full_name"] == "Тестов Тест"
     assert calls == {"structured": 2, "transcribe": 1}
@@ -677,7 +677,7 @@ def test_token_expiry_milliseconds_are_normalized(monkeypatch):
                                json=lambda: {"access_token": "synthetic-token",
                                              "expires_at": future_ms},
                                text="")
-    monkeypatch.setattr(module.requests, "post", lambda *a, **k: response)
+    monkeypatch.setattr(client._http, "post", lambda *a, **k: response)
     monkeypatch.setattr(module.time, "sleep", lambda _: None)
     assert client._get_token() == "synthetic-token"
     assert client._token_expires < 10_000_000_000

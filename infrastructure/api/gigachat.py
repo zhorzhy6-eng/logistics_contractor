@@ -10,6 +10,14 @@ import requests
 from core.import_cancel import interruptible_sleep
 from core.pseudonymizer import Pseudonymizer
 from core.utils.json_text import shorten_json_text
+from infrastructure.api.http import (
+    AUTH_TIMEOUT,
+    GIGACHAT_TIMEOUT,
+    VISION_MAX_READ_TIMEOUT,
+    HttpClient,
+    make_retry,
+    request_timeout,
+)
 from infrastructure.api.tls import describe_tls, resolve_ca_bundle, ssl_error_hint
 from infrastructure.secrets.store import (
     MISSING_KEY_MESSAGE,
@@ -1038,7 +1046,7 @@ class GigaChatClient:
                  scope: str = "GIGACHAT_API_PERS",
                  model: str = DEFAULT_MODEL,
                  vision_model: str = DEFAULT_VISION_MODEL,
-                 timeout: int = 300,
+                 timeout: int = GIGACHAT_TIMEOUT,
                  verify_ssl: bool = True,
                  ca_bundle: Optional[str] = None):
         self.auth_key = normalize_gigachat_key(auth_key or "")
@@ -1082,6 +1090,15 @@ class GigaChatClient:
                 f"поэтому ключ должен быть чистым Base64. "
                 f"Проверьте ключ командой: python set_key.py --check"
             )
+
+        # Повторы и обновление токена остаются в клиенте: пауза должна
+        # прерываться отменой импорта, а 401/422 требуют своей обработки.
+        # Транспортный адаптер с total=0 не дублирует эти попытки.
+        self._http = HttpClient(
+            timeout=timeout,
+            verify=self._verify(),
+            retry=make_retry(total=0),
+        )
 
         logger.info(
             f"GigaChatClient инициализирован: model={model}, "
@@ -1198,9 +1215,15 @@ class GigaChatClient:
                 started = time.perf_counter()
                 try:
                     token = self._get_token()
-                    response = requests.post(self.BASE_URL + endpoint,
+                    response = self._http.post(
+                        self.BASE_URL + endpoint,
                         headers={"Authorization": "Bearer " + token},
-                        timeout=(15, min(self.timeout, 90)), verify=self._verify(), **kwargs)
+                        timeout=request_timeout(
+                            min(self.timeout, VISION_MAX_READ_TIMEOUT)
+                        ),
+                        verify=self._verify(),
+                        **kwargs,
+                    )
                 except (requests.exceptions.RequestException, OSError) as exc:
                     # Причина не глотается: TLS, битый CA-файл, сеть и таймаут
                     # различаются и попадают в logs/errors.log.
@@ -1523,11 +1546,11 @@ class GigaChatClient:
         started = time.perf_counter()
 
         try:
-            resp = requests.post(
+            resp = self._http.post(
                 self.AUTH_URL,
                 headers=headers,
                 data=data,
-                timeout=30,
+                timeout=request_timeout(AUTH_TIMEOUT),
                 verify=self._verify(),
             )
         except requests.exceptions.Timeout as exc:
@@ -1693,11 +1716,11 @@ class GigaChatClient:
                 "Accept": "application/json",
             }
             try:
-                resp = requests.post(
+                resp = self._http.post(
                     url,
                     headers=headers,
                     json=payload,
-                    timeout=self.timeout,
+                    timeout=request_timeout(self.timeout),
                     verify=self._verify(),
                 )
             except requests.exceptions.Timeout as exc:
@@ -1922,11 +1945,11 @@ class GigaChatClient:
             request_started = time.perf_counter()
 
             try:
-                resp = requests.post(
+                resp = self._http.post(
                     url,
                     headers=headers,
                     json=payload,
-                    timeout=self.timeout,
+                    timeout=request_timeout(self.timeout),
                     verify=self._verify(),
                 )
             except requests.exceptions.Timeout as exc:

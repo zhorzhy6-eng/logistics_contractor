@@ -383,7 +383,7 @@ def gigachat_client(monkeypatch):
         sent["payloads"].append(kwargs.get("json"))
         return _FakeChatResponse(sent["answer"])
 
-    monkeypatch.setattr(module.requests, "post", fake_post)
+    monkeypatch.setattr(client._http, "post", fake_post)
     return client, sent
 
 

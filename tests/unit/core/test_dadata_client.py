@@ -3,7 +3,7 @@
 """
 Тесты клиента DaData (core/dadata_client.py).
 
-Реальные запросы НЕ выполняются: requests.post подменяется через monkeypatch,
+Реальные запросы НЕ выполняются: HttpClient.post подменяется через monkeypatch,
 ответы синтетические. Ключ в тестах — фиктивная строка, keyring не читается.
 
 Проверяется:
@@ -111,7 +111,7 @@ def individual_payload() -> dict:
 @pytest.fixture
 def post_stub(monkeypatch):
     """
-    Подменяет requests.post в core/dadata_client.
+    Подменяет HttpClient.post в core/dadata_client.
 
     state["response"] — что вернуть, state["exception"] — что бросить,
     state["calls"] — журнал вызовов (url, headers, json, timeout).
@@ -126,7 +126,10 @@ def post_stub(monkeypatch):
             raise state["exception"]
         return state["response"]
 
-    monkeypatch.setattr(dadata_client.requests, "post", fake_post)
+    monkeypatch.setattr(
+        dadata_client.HttpClient, "post",
+        lambda self, url, **kwargs: fake_post(url, **kwargs),
+    )
     return state
 
 

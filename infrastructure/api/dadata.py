@@ -100,6 +100,7 @@ from typing import Any, Dict, List, Optional
 import requests
 
 from core.utils.text_normalize import normalize_position as _normalize_position
+from infrastructure.api.http import DADATA_TIMEOUT, HttpClient
 from infrastructure.secrets.store import (
     MISSING_DADATA_KEY_MESSAGE,
     MISSING_DADATA_SECRET_MESSAGE,
@@ -296,7 +297,7 @@ class DadataClient:
     #: Значение branch_type: только головное подразделение, без филиалов.
     BRANCH_TYPE = "MAIN"
 
-    def __init__(self, api_key: Optional[str] = None, timeout: int = 10,
+    def __init__(self, api_key: Optional[str] = None, timeout: int = DADATA_TIMEOUT,
                  secret: Optional[str] = None):
         self.api_key = (api_key or "").strip()
 
@@ -321,6 +322,7 @@ class DadataClient:
         if not self.api_key:
             raise ValueError(MISSING_DADATA_KEY_MESSAGE)
 
+        self._http = HttpClient(timeout=timeout)
         logger.debug("DadataClient инициализирован: timeout=%s с", timeout)
 
     # ---------------------------------------------------------
@@ -720,7 +722,7 @@ class DadataClient:
         endpoint = url.rsplit("/", 2)[-2:]
         endpoint = "/".join(endpoint) or url
         try:
-            return requests.post(
+            return self._http.post(
                 url,
                 headers=headers,
                 json=payload,

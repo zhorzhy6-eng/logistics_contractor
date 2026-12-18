@@ -3,14 +3,106 @@
 > Ведёт агент (AGENTS.md § 8). Архитектура — в ARCHITECTURE.md.
 > История шагов 27.09–18.10.2026 — в STATE_ARCHIVE.md.
 
-**Обновлено:** 2026-12-18
-**HEAD:** 4f3bb0ac4dddb0d0cec82553ccdac2acfef2ac85 «PLAN-A.STEP-3.2: SQL-идентификаторы — quote_ident с белым списком (29 таблиц, 177 колонок, 35 индексов, 7 псевдонимов; +55 unit; integration/db 359; unit 3 932; golden 5; contracts 874; e2e 3; M6 67,3 %) + STATE.md» — предыдущий коммит; актуальный HEAD показывает git rev-parse HEAD.
-**CI:** 18.12.2026 (PLAN-A 3.3): полный `tests/unit` — **3 940 passed / 6 skipped** (5:00, 17 warnings; до правок 3 932 / 6 skipped, 4:17), новый `tests/unit/utils/test_file_encoding.py` — **8 passed** (11,40 с), `tests/test_tests_layout.py` — **602 passed** (1:41; 599 + 3 параметризованных кейса нового файла), golden — **5 passed** (3,58 с), `tests/unit/contracts` — **874 passed** (2:36), e2e на 3 бланка — **3 passed** (2,72 с); ruff — **0**. Дополнительно: `tests/integration/tools/test_legal_docs_pre2011.py` + `tests/integration/services/test_legal_indexer.py` + `test_rag.py` — 114 passed (57,19 с); точечно UI изменённых диалогов — 33 passed (26,84 с, 84 deselected). S3.3 закрыт: 69 текстовых файловых `open()` в 34 файлах — с явными `encoding` и `errors` (62 вызовам добавлен `errors="strict"`, 7 уже имели явную политику); 19 бинарных файловых и 11 чужих API без `encoding` не тронуты; внешние cp1251 TXT/CSV/HTML читаются по BOM/эвристике. Этап 3 не закрыт: впереди S3.4 «HTTP-клиент» и живая приёмка оператором входящих файлов после S3.4; живые приёмки этапов 1 и 2 не проводились.
-**Тесты:** 18.12.2026 (PLAN-A 3.3): новый `tests/unit/utils/test_file_encoding.py` — **8 passed** (11,40 с): страж всех текстовых `open()` (encoding+errors) и бинарных (без encoding/errors), русский текст/UTF-8, отказ на cp1251 во внутреннем JSON, внешние TXT cp1251/UTF-8 BOM/неизвестная кодировка; в `tests/ui/test_ui_model_specs_dialog.py` добавлен `test_import_csv_cp1251` — файл **13 passed**; UI изменённых диалогов точечно — 33 passed (26,84 с); integration затронутых подсистем — 114 passed (57,19 с); `tests/test_tests_layout.py` — **602 passed** (1:41; было 599); полный `tests/unit` — **3 940 passed / 6 skipped** (5:00, 17 warnings; было 3 932 / 6 skipped); golden — **5 passed** (3,58 с); `tests/unit/contracts` — **874 passed** (2:36); e2e — **3 passed** (2,72 с); ruff — **0**. До правок: ruff 0; unit 3 932 / 6 skipped (4:17), раскладка 599 (2:56), golden 5 (3,62 с), contracts 874 (2:57), e2e 3 (2,69 с); метрики M1 `ui/etrn_dialog.py` **1 566**, `core/contracts/perevozka/generator.py` **1 036**, M2 **30 / 110**, M3 **7 + 19**, M5 **0**, M6 **67,3 %** (4 813 / 7 151). После: M1–M3, M5–M6 без изменений; строки кода не изменились (`services` 27 665, итого 114 174, `db` 12 185); тест-файлов 274 → **275** (unit 131 → **132**), тест-функций 5 660 → **5 669** (+9: 8 unit + 1 UI), parametrize **352**. S3.3: все 69 текстовых файловых `open()` в 34 отслеживаемых `*.py` имеют явные `encoding` и `errors`; из 30 вызовов без `encoding` все 19 файловых — бинарные (`rb`/`wb`, `Path.open` — 2), 11 — чужие API (PIL/zip/os.open/urllib); текстовых `open()` без `encoding` 0; стоп-правило не сработало. Живые приёмки этапов 1 и 2 не проводились; этап 3 не закрыт (впереди S3.4 и приёмка входящих файлов).
+**Обновлено:** 2026-12-19
+**HEAD:** 60770240d2dc5946173fd2d3a90ae2cb6ce998f1 «PLAN-A.STEP-3.3: Кодировки — явные encoding и errors="strict" для 69 текстовых open(), бинарные и внешние cp1251 не тронуты (+8 unit; unit 3 940; раскладка 602; golden 5; contracts 874; e2e 3; ruff 0; M6 67,3 %) + STATE.md» — предыдущий коммит; актуальный HEAD показывает git rev-parse HEAD.
+**CI:** 19.12.2026 (PLAN-A 3.4): полный `tests/unit` — **3 949 passed / 6 skipped** (5:43, 17 warnings; до правок 3 940 / 6 skipped, 5:30), новый `tests/unit/infrastructure/test_http_client.py` — **9 passed** (0,50 с), `tests/test_tests_layout.py` — **605 passed** (2:07; 602 + 3 параметризованных кейса нового файла), golden — **5 passed** (4,44 с), `tests/unit/contracts` — **874 passed** (3:15), e2e на 3 бланка — **3 passed** (3,16 с); ruff — **0**; HTTP-зависимые integration/UI (6 файлов) — **173 passed** (1:17; до правок 173 passed, 1:21); точечный unit — 419 passed (7,27 с). S3.4 закрыт: новый `infrastructure/api/http.py` — Session + HTTPAdapter(max_retries=Retry(...)), единые пары таймаутов, один логгер `core.http_client`; GigaChat сохраняет клиентский цикл повторов (транспортный Retry выключен), DaData получил повторы POST на 429/500/502/503/504 и соединение; 5 прямых `requests.post` переведены на `HttpClient`. Этап 3 не закрыт: впереди живая приёмка оператором входящих файлов; живые приёмки этапов 1 и 2 не проводились.
+**Тесты:** 19.12.2026 (PLAN-A 3.4): новый `tests/unit/infrastructure/test_http_client.py` — **9 passed** (0,50 с): пары таймаутов; `HTTPAdapter(max_retries=Retry(...))` на обеих схемах (POST, 429/500/502/503/504, `raise_on_status=False`, `read=0`); нулевая политика для GigaChat; разные Session у GigaChat/DaData; с замоканной Session — таймаут/verify, возврат 429/500 вызывающему слою, проброс `ReadTimeout`, один логгер без секрета/ПДн. В 13 существующих тест-файлах точки подмены перенесены с `requests.post` на `HttpClient.post`/`client._http.post` (утверждения не менялись; в `test_dadata_client.py` добавлен перевод строки в конце). `tests/test_tests_layout.py` — **605 passed** (2:07; было 602; unit 132 → **133**); полный `tests/unit` — **3 949 passed / 6 skipped** (5:43, 17 warnings; было 3 940 / 6 skipped, 5:30); golden — **5 passed** (4,44 с); `tests/unit/contracts` — **874 passed** (3:15); e2e — **3 passed** (3,16 с); ruff — **0**; HTTP-зависимые integration/UI — **173 passed** (1:17; до 1:21); точечный unit — 419 passed (7,27 с). До правок: ruff 0; unit 3 940 / 6 skipped (5:30), раскладка 602 (2:05), golden 5 (4,46 с), contracts 874 (3:14), e2e 3 (3,50 с), HTTP-зависимые integration/UI 173 (1:21); метрики M1 `ui/etrn_dialog.py` **1 566**, `core/contracts/perevozka/generator.py` **1 036**, M2 **30 / 110**, M3 **7 + 19**, M5 **0**, M6 **67,3 %** (4 813 / 7 151). После: M1–M3, M5 без изменений, M6 **67,3 %** (4 827 / 7 169; +14 аннотаций при +18 аргументах); `infrastructure` 8 → 9 файлов, 4 110 → 4 329 строк, итого 271 → 272 файла / 114 174 → 114 393 строки (+219 — весь прирост в `http.py`), `services` 27 665, `db` 12 185; тест-файлов 275 → **276** (unit 132 → **133**), тест-функций 5 669 → **5 678** (+9), parametrize **352**. S3.4: 5 прямых `requests.post` (4 + 1) переведены на `HttpClient`; сессии с `HTTPAdapter(max_retries=Retry(...))`; таймауты `(connect, read)`; стоп-правило не сработало. Живые запросы GigaChat/DaData не выполнялись; живые приёмки этапов 1 и 2 не проводились; этап 3 не закрыт (впереди живая приёмка оператором входящих файлов).
 **Upstream:** `## main...origin/main`.
 **Сборка:** **13.12.2026 из HEAD `c06a922`** (по команде оператора, после всех улучшений): exe `dist\LogisticsContractor\LogisticsContractor.exe` — 16 073 445 байт, SHA256 `4FEC4BE4…FBEB93`; `--selftest` (запуск с диска C:) — «ИТОГ: всё в порядке», 13 проверок OK, 6 типов договоров, база 41 таблица. Установщик `installer\LogisticsContractor_Setup_v1.5.0.exe` — 133 347 549 байт, SHA256 `C926AFC7…2D9B435`, ProductVersion 1.5.0, Inno Setup 7.1.0, **внутри снимок рабочей базы** (1 449 984 байт, SHA256 `19CE8A59…332007`: 14 договоров, 85 водителей, 130 машин, 51 перевозчик, 12 заказчиков, 628 адресов). Установленная копия обновлена заменой exe и `_internal` (данные не тронуты), `--selftest` — «всё в порядке». Запуск Setup на этой машине не проверялся — K7 Total Security и Kaspersky (как и для сборки 05.12.2026): проверять на машине коллеги. Прежняя сборка 05.12.2026: exe 15 558 618 байт, SHA256 `BAD78529…8B6AC4`; установщик 132 648 519 байт, SHA256 `F6E1EC54…0A077E`, ProductVersion 1.5.0.
 
-## Что сделано (последний шаг — 18.12.2026)
+## Что сделано (последний шаг — 19.12.2026)
+
+**PLAN-A 3.4: HTTP-клиент (19.12.2026).**
+Повод — шаг S3.4 этапа 3: один HTTP-транспорт для GigaChat и DaData —
+`Session` + `HTTPAdapter(max_retries=Retry(...))`, единые таймауты, один
+логгер; поведение и тексты ошибок сохранить. Вход — HEAD
+`60770240d2dc5946173fd2d3a90ae2cb6ce998f1` (S3.3; `git status -sb` —
+`## main...origin/main`; прежние untracked не трогались; `pythonw` не
+запущен). Этап 3 не закрыт; S4.1 не начинался.
+Файлы изменены (18): `infrastructure/api/gigachat.py`,
+`infrastructure/api/dadata.py`, `tests/integration/infrastructure/test_dadata_failure_safety.py`,
+`tests/integration/infrastructure/test_logging_config.py`,
+`tests/integration/services/test_gigachat_salon_lookup.py`,
+`tests/ui/windows/test_document_import.py`, `tests/test_tests_layout.py`,
+`tests/unit/agent/test_agent_complete_chat.py`,
+`tests/unit/agent/test_agent_tool_calls.py`, `tests/unit/core/test_dadata_client.py`,
+`tests/unit/core/test_gigachat_answer_cleanup.py`,
+`tests/unit/core/test_gigachat_usage.py`,
+`tests/unit/core/test_import_interruptible_pause.py`,
+`tests/unit/core/test_pseudonymizer.py`,
+`tests/unit/core/test_series_number_split.py`,
+`tests/unit/infrastructure/test_gigachat_key_format.py`, `docs/PLAN_A.md`,
+этот файл. Файлы созданы (2): `infrastructure/api/http.py`,
+`tests/unit/infrastructure/test_http_client.py`. Приватная часть, БД/схема,
+шаблоны, golden, `core/*`, `services/*`, `ui/*` (кроме тестов), `tools/*`,
+`requirements.txt`, `AGENTS.md` не менялись; новых зависимостей нет
+(`requests 2.34.2`, `urllib3 2.7.0`).
+1. **Замер.** В `gigachat.py` было 4 прямых `requests.post` (токен, Vision,
+   `complete_chat`, `recognize_text`), в `dadata.py` — 1 (`_post`); все 5
+   переведены на `self._http.post` нового `HttpClient`.
+2. **`infrastructure/api/http.py` (новый, 219 строк).** Константы
+   `DEFAULT_CONNECT_TIMEOUT=15.0`, `AUTH_TIMEOUT=30`, `DADATA_TIMEOUT=10`,
+   `GIGACHAT_TIMEOUT=300`, `VISION_MAX_READ_TIMEOUT=90`; `request_timeout()`
+   даёт единую пару `(min(connect, read), read)`; `create_session()` —
+   `requests.Session` с `HTTPAdapter(max_retries=Retry(...))` на `https://`
+   и `http://`. `HttpClient` хранит один Session на клиента, подставляет
+   таймаут и `verify`, логирует только хост+путь, статус и время через один
+   логгер `core.http_client` (без query, заголовков, тел, ключей и ПДн).
+   Прежние логгеры клиентов не менялись. `make_retry()` по умолчанию:
+   `total=3, connect=3, status=3, read=0, other=0`,
+   `allowed_methods={"POST"}`, `status_forcelist=(429,500,502,503,504)`,
+   `backoff_factor=0.5`, `raise_on_status=False`,
+   `respect_retry_after_header=False` — для DaData; после исчерпания
+   возвращается последний ответ для прежних понятных сообщений. `read=0`:
+   POST после таймаута чтения не повторяется, `Timeout` не подменяется.
+3. **GigaChat.** `self._http = HttpClient(timeout=timeout,
+   verify=self._verify(), retry=make_retry(total=0))`; `timeout` по умолчанию
+   — `GIGACHAT_TIMEOUT`. Транспортный Retry выключен явно (в т.ч. пустые
+   `allowed_methods`/`status_forcelist`: нулевого total недостаточно —
+   urllib3 всё равно кинул бы `MaxRetryError`), потому что сохранён прежний
+   клиентский цикл 1→2→4 с: `interruptible_sleep`, обновление токена при 401,
+   смена Vision-модели при 422. Таймауты: токен `(15,30)`, Vision
+   `(15,min(timeout,90))`, `complete_chat`/`recognize_text` `(15,timeout)`;
+   чтение не уменьшено (300 с), установка соединения — 15 с вместо прежних
+   300/30. Тексты ошибок и разбор ответов не менялись.
+4. **DaData.** `self._http = HttpClient(timeout=timeout)`;
+   `_post` → `self._http.post(..., timeout=self.timeout)`; по умолчанию
+   `(10,10)` (эквивалент прежнего 10 с). Повторы POST — на адаптере.
+5. **Тесты.** Новый `tests/unit/infrastructure/test_http_client.py` —
+   **9 passed** (0,50 с): пары таймаутов, `HTTPAdapter/Retry` на обеих
+   схемах, POST и статусы 429/500/502/503/504, `read=0`, нулевая политика
+   для GigaChat, разные Session, с замоканной Session — таймаут/verify,
+   возврат 429/500, проброс `ReadTimeout`, один логгер без секрета/ПДн.
+   В 13 существующих тест-файлах перенесены только точки подмены
+   `requests.post` → `HttpClient.post`/`client._http.post` (утверждения не
+   менялись; в `test_dadata_client.py` добавлен перевод строки в конце),
+   комментарии обновлены. `tests/test_tests_layout.py`: unit 132 → **133**,
+   раскладка **605 passed** (602 + 3 кейса нового файла).
+6. **Проверки до/после.** До: ruff 0; `tests/unit` — **3 940 passed /
+   6 skipped** (5:30), раскладка **602** (2:05), golden **5** (4,46 с),
+   contracts **874** (3:14), e2e **3** (3,50 с); HTTP-зависимые
+   integration/UI — **173 passed** (1:21). После: `tests/unit` — **3 949
+   passed / 6 skipped** (5:43, 17 warnings), раскладка **605 passed**
+   (2:07), golden **5** (4,44 с), contracts **874** (3:15), e2e **3**
+   (3,16 с), ruff **0**; те же HTTP-зависимые integration/UI — **173
+   passed** (1:17); точечный unit — **419 passed** (7,27 с).
+7. **Метрики после.** M1 **1 566 / 1 036**, M2 **30 / 110**, M3 **7 + 19**,
+   M5 **0**, M6 **67,3 %** (4 827 / 7 169; было 4 813 / 7 151, +14 аннотаций
+   при +18 аргументах); `infrastructure` 8 → **9** файлов, 4 110 → **4 329**
+   строк, итого 271 → **272** файла и 114 174 → **114 393** строки (+219 —
+   весь прирост в `http.py`), `services` 27 665, `db` 12 185; тест-файлов
+   275 → **276** (unit 132 → **133**), тест-функций 5 669 → **5 678** (+9),
+   parametrize **352**, `@given` 0.
+8. **Стоп-правило не сработало:** golden 5, contracts 874, e2e 3,
+   HTTP-зависимые тесты 173 зелёные. **Замечания:** живые запросы
+   GigaChat/DaData не выполнялись (сеть не трогали) — поведение проверено
+   по замоканному транспорту; Retry включён у DaData, у GigaChat остаётся
+   собственный отменяемый цикл (осознанно, без удвоения); единый
+   connect-таймаут 15 с — новое ограничение для чата/агента и авторизации
+   (раньше соединение делило 300/30 с), таймаут чтения не уменьшался; живая
+   проверка сервисов — отдельным шагом с оператором. Этап 3 не закрыт:
+   впереди живая приёмка оператором входящих файлов; живые приёмки
+   этапов 1 и 2 не проводились.
 
 **PLAN-A 3.3: Кодировки (18.12.2026).**
 Повод — шаг S3.3 этапа 3: явная кодировка и явная политика ошибок для
@@ -1506,7 +1598,7 @@ S3.1; живые приёмки этапов 1 и 2 по-прежнему не �
 - **Установщик на этой машине не запускается** — K7 блокирует создание временной папки. Обновление проверено заменой файлов сборки. Решение: чистая машина или исключение в K7. **05.11.2026:** сама СБОРКА установщика прошла (ISCC exit 0), запуск Setup.exe после этого не проверялся — программа была открыта. **07.11.2026:** установщик пересобран (93 095 428 байт), запуск Setup.exe по-прежнему не проверялся.
 
 **🟡 Важное:**
-- **PLAN-A (рефакторинг): закрыты 0.1, 0.2, 0.3, 1.1–1.6, 2.1–2.4, 3.1–3.3 (18.12.2026); этапы 1 и 2 закрыты; S3.1 «XML», S3.2 «SQL-идентификаторы» и S3.3 «Кодировки» закрыты (этап 3 не закрыт — впереди S3.4)** — замер «до» в `docs/PLAN_A_BASELINE.md`, план — `docs/PLAN_A.md`, страж слоёв — `tests/unit/core/test_layer_contract.py`, карта окна ЭТрН — `docs/PLAN_A_ETRN_MAP.md`; зависимости `mypy 2.4.1`, `hypothesis 6.174.1`, `defusedxml 0.7.1` установлены и в `requirements.txt`/`requirements.lock`; сервис генерации — `services/etrn/generation.py` (XML побайтово сверен); импорт входящей — `services/etrn/incoming.py`; диалоги/константы/блоки — пакет `ui/etrn/`; презентер — `ui/etrn/presenter.py`; `ui/etrn_dialog.py` — публичный фасад (окно 3 514 → 2 699 → 1 558 → 1 566 строк; ориентир ≤ 900 / ≤ 40 методов не достигнут — см. PLAN_A.md, S1.5). S1.6: фасад и реэкспорты проверены, приватная часть — 4 439 passed / 1 skipped / 7 известных failed (8:35), новых падений нет; поведение не менялось. S2.1 (17.12.2026): golden-эталон зафиксирован — **5 passed** до правок, `tests/unit/contracts` — **676 passed**, отпечаток 4 сценариев — в `docs/PLAN_A.md` (S2.1); `make_golden.py` не запускался, golden и тесты не менялись. S2.2 (17.12.2026): таблицы групп полей — новый `core/contracts/perevozka/fields.py` (7 групп, 1 815 строк), 190 passed, `tests/unit/contracts` 866 passed, полный `tests/unit` 3 854 passed / 6 skipped; старый метод не тронут. S2.3 (17.12.2026): `_build_replacements_map` переведён на таблицы `fields.py` (22 строки, cx 0), логи и мутация дат сохранены, старые хелперы удалены; golden 5 passed, `tests/unit/contracts` 874 passed, `test_perevozka_fields.py` 198 passed, полный `tests/unit` 3 862 passed / 6 skipped; 51/51 карт и логов совпали с эталоном до правок. S2.4 (18.12.2026): отчёт и метрика — этап 2 закрыт; golden 5 passed, `tests/unit/contracts` 874 passed, полный `tests/unit` 3 862 passed / 6 skipped, раскладка 593 passed, ruff 0; `_build_replacements_map` 691 → 22 строки, cx 78 → 0; M1 generator.py 1 036 (цель ≤ 800 не достигнута), M2 30 / 110, M3 7 + 19, M5 0, M6 67,3 %, тест-файлов 272 (unit 129), тест-функций 5 639; изменены только `docs/PLAN_A.md` и `docs/STATE.md`. S3.1 (18.12.2026): XML-безопасность — лимит 20 МБ, defusedxml/безопасный lxml, DTD/сущности/XXE отклоняются, комплекты 16, 21, 25 проходят; `tests/unit/etrn` 196 passed, полный `tests/unit` 3 877 passed / 6 skipped, golden 5 passed, contracts 874 passed, раскладка 596 passed, ruff 0; тест-файлов 273 (unit 130), тест-функций 5 651. S3.2 (18.12.2026): SQL-идентификаторы — `quote_ident()` с белым списком (29 таблиц / 177 колонок / 35 индексов / 7 псевдонимов) применён к FTS, миграциям, schema и CRUD, значения — `?`-параметрами, снимок `sqlite_master` не изменился, миграции применяются; новый `tests/unit/utils/test_sql_identifiers.py` — 55 passed, `tests/integration/db` 359 passed (до и после), полный `tests/unit` 3 932 passed / 6 skipped, golden 5 passed, contracts 874 passed, e2e 3 passed, раскладка 599 passed, ruff 0; тест-файлов 274 (unit 131), тест-функций 5 660. S3.3 (18.12.2026): кодировки — все 69 текстовых файловых open() в 34 файлах имеют явные encoding и errors (62 вызовам добавлен errors="strict"; 7 уже имели явную политику), 19 бинарных файловых и 11 чужих API без encoding не тронуты, внешние cp1251 TXT/CSV/HTML читаются по BOM/эвристике; новый tests/unit/utils/test_file_encoding.py — 8 passed, UI-тест CSV cp1251 — 13 passed в файле; полный tests/unit 3 940 passed / 6 skipped, раскладка 602 passed, golden 5 passed, contracts 874 passed, e2e 3 passed, ruff 0; тест-файлов 275 (unit 132), тест-функций 5 669; стоп-правило не сработало. **Осталось: живая приёмка оператором договоров перевозки после этапа 2 (точка приёмки этапа 2, ещё не проводилась) и живая приёмка ЭТрН оператором (точка приёмки этапа 1, ещё не проводилась), далее этап 3 — безопасность (S3.1 «XML», S3.2 «SQL-идентификаторы» и S3.3 «Кодировки» закрыты; дальше S3.4 «HTTP-клиент» и приёмка входящих файлов после S3.4), этап 4 — тесты и CI, этап 5 — типизация (mypy baseline: 73 ошибки в `core` + `main.py`), этап 6 — слои (цель: белый список 7 → 1 и 19 → 6), этап 7 — Qt6 (go/no-go).** Точки приёмки: после 1, 2, 4 — живая проверка договоров/ЭТрН; после 3 — входящие файлы; после 7 — пересборка.
+- **PLAN-A (рефакторинг): закрыты 0.1, 0.2, 0.3, 1.1–1.6, 2.1–2.4, 3.1–3.4 (19.12.2026); этапы 1 и 2 закрыты; S3.1 «XML», S3.2 «SQL-идентификаторы», S3.3 «Кодировки» и S3.4 «HTTP-клиент» закрыты (этап 3 не закрыт — впереди живая приёмка оператором входящих файлов)** — замер «до» в `docs/PLAN_A_BASELINE.md`, план — `docs/PLAN_A.md`, страж слоёв — `tests/unit/core/test_layer_contract.py`, карта окна ЭТрН — `docs/PLAN_A_ETRN_MAP.md`; зависимости `mypy 2.4.1`, `hypothesis 6.174.1`, `defusedxml 0.7.1` установлены и в `requirements.txt`/`requirements.lock`; сервис генерации — `services/etrn/generation.py` (XML побайтово сверен); импорт входящей — `services/etrn/incoming.py`; диалоги/константы/блоки — пакет `ui/etrn/`; презентер — `ui/etrn/presenter.py`; `ui/etrn_dialog.py` — публичный фасад (окно 3 514 → 2 699 → 1 558 → 1 566 строк; ориентир ≤ 900 / ≤ 40 методов не достигнут — см. PLAN_A.md, S1.5). S1.6: фасад и реэкспорты проверены, приватная часть — 4 439 passed / 1 skipped / 7 известных failed (8:35), новых падений нет; поведение не менялось. S2.1 (17.12.2026): golden-эталон зафиксирован — **5 passed** до правок, `tests/unit/contracts` — **676 passed**, отпечаток 4 сценариев — в `docs/PLAN_A.md` (S2.1); `make_golden.py` не запускался, golden и тесты не менялись. S2.2 (17.12.2026): таблицы групп полей — новый `core/contracts/perevozka/fields.py` (7 групп, 1 815 строк), 190 passed, `tests/unit/contracts` 866 passed, полный `tests/unit` 3 854 passed / 6 skipped; старый метод не тронут. S2.3 (17.12.2026): `_build_replacements_map` переведён на таблицы `fields.py` (22 строки, cx 0), логи и мутация дат сохранены, старые хелперы удалены; golden 5 passed, `tests/unit/contracts` 874 passed, `test_perevozka_fields.py` 198 passed, полный `tests/unit` 3 862 passed / 6 skipped; 51/51 карт и логов совпали с эталоном до правок. S2.4 (18.12.2026): отчёт и метрика — этап 2 закрыт; golden 5 passed, `tests/unit/contracts` 874 passed, полный `tests/unit` 3 862 passed / 6 skipped, раскладка 593 passed, ruff 0; `_build_replacements_map` 691 → 22 строки, cx 78 → 0; M1 generator.py 1 036 (цель ≤ 800 не достигнута), M2 30 / 110, M3 7 + 19, M5 0, M6 67,3 %, тест-файлов 272 (unit 129), тест-функций 5 639; изменены только `docs/PLAN_A.md` и `docs/STATE.md`. S3.1 (18.12.2026): XML-безопасность — лимит 20 МБ, defusedxml/безопасный lxml, DTD/сущности/XXE отклоняются, комплекты 16, 21, 25 проходят; `tests/unit/etrn` 196 passed, полный `tests/unit` 3 877 passed / 6 skipped, golden 5 passed, contracts 874 passed, раскладка 596 passed, ruff 0; тест-файлов 273 (unit 130), тест-функций 5 651. S3.2 (18.12.2026): SQL-идентификаторы — `quote_ident()` с белым списком (29 таблиц / 177 колонок / 35 индексов / 7 псевдонимов) применён к FTS, миграциям, schema и CRUD, значения — `?`-параметрами, снимок `sqlite_master` не изменился, миграции применяются; новый `tests/unit/utils/test_sql_identifiers.py` — 55 passed, `tests/integration/db` 359 passed (до и после), полный `tests/unit` 3 932 passed / 6 skipped, golden 5 passed, contracts 874 passed, e2e 3 passed, раскладка 599 passed, ruff 0; тест-файлов 274 (unit 131), тест-функций 5 660. S3.3 (18.12.2026): кодировки — все 69 текстовых файловых open() в 34 файлах имеют явные encoding и errors (62 вызовам добавлен errors="strict"; 7 уже имели явную политику), 19 бинарных файловых и 11 чужих API без encoding не тронуты, внешние cp1251 TXT/CSV/HTML читаются по BOM/эвристике; новый tests/unit/utils/test_file_encoding.py — 8 passed, UI-тест CSV cp1251 — 13 passed в файле; полный tests/unit 3 940 passed / 6 skipped, раскладка 602 passed, golden 5 passed, contracts 874 passed, e2e 3 passed, ruff 0; тест-файлов 275 (unit 132), тест-функций 5 669; стоп-правило не сработало. S3.4 (19.12.2026): HTTP-клиент — новый infrastructure/api/http.py (Session + HTTPAdapter(max_retries=Retry(...)), единые пары таймаутов, один логгер core.http_client), 5 прямых requests.post (4 GigaChat + 1 DaData) переведены на HttpClient; у GigaChat сохранён собственный отменяемый цикл повторов (транспортный Retry выключен), DaData получил повторы POST на 429/500/502/503/504 и соединение; новый tests/unit/infrastructure/test_http_client.py — 9 passed, полный tests/unit 3 949 passed / 6 skipped, раскладка 605 passed, golden 5 passed, contracts 874 passed, e2e 3 passed, ruff 0, HTTP-зависимые integration/UI 173 passed; тест-файлов 276 (unit 133), тест-функций 5 678; стоп-правило не сработало, живые запросы не выполнялись. **Осталось: живая приёмка оператором договоров перевозки после этапа 2 (точка приёмки этапа 2, ещё не проводилась) и живая приёмка ЭТрН оператором (точка приёмки этапа 1, ещё не проводилась), далее этап 3 — безопасность (S3.1 «XML», S3.2 «SQL-идентификаторы», S3.3 «Кодировки» и S3.4 «HTTP-клиент» закрыты; дальше живая приёмка оператором входящих файлов), этап 4 — тесты и CI, этап 5 — типизация (mypy baseline: 73 ошибки в `core` + `main.py`), этап 6 — слои (цель: белый список 7 → 1 и 19 → 6), этап 7 — Qt6 (go/no-go).** Точки приёмки: после 1, 2, 4 — живая проверка договоров/ЭТрН; после 3 — входящие файлы; после 7 — пересборка.
 - **UI-LAYOUT: что сознательно не входило в шаг (11.12.2026).** (а) «Свои кнопки» оператора — макросы из уже объявленных команд: реестр `ui/commands.py` к этому готов, нужен экран выбора действий; (б) перетаскивание кнопок прямо по окну (сейчас порядок задаётся в диалоге «Интерфейс»); (в) включение кнопки «Интерфейс» в окне «Разовая аренда» — она есть в реестре как необязательная команда, но по умолчанию не создаётся (включается в диалоге из Экспедиторства); (г) раскладка других окон типов настраивается тем же механизмом, но своих профилей у них пока нет. Пересборка exe/установщика — по правилу «сборка одна».
 - **Должность подписанта в Формике и Логистиксе приходит не из данных (29.11.2026).** У Формики в блоке подписей стоит константа «Генеральный директор: ___ А.В. Калашников» / «… Т.А. Ахмедов», у Логистикса должность в подписи не печатается вовсе (только ФИО). Это осознанно не менялось: стороны этих бланков фиксированы (наименования напечатаны в самом бланке), данных о должности в ContractData этих типов нет, а параметризация без источника данных просто перенесла бы константу в код — плюс пересборка бланка и смена SHA256. Если понадобится «должность из справочника» и здесь — отдельный шаг: поля должности в окнах Формики/Логистикса, плейсхолдеры в бланках, пересборка `tools/make_*_template.py` и обновление `TEMPLATE_SHA256` в приватных тестах.
 - **Правка справочника — данные, а не код.** 29.11.2026 у ООО «ТЕХНОЛОГИСТИКА» в `customers` исправлено «Директор» → «Генеральный директор». Это НЕ миграция: на другой машине запись останется прежней, пока её не поправят в окне «Справочник» (или тем же разовым скриптом). Открытые экземпляры программы держат СТАРЫЕ значения в форме — если оператор нажмёт «Сохранить» в справочнике, «Директор» вернётся; после правки данных приложение надо перезапустить.
@@ -1537,7 +1629,7 @@ S3.1; живые приёмки этапов 1 и 2 по-прежнему не �
 
 ## Незакрытые хвосты
 
-- **PLAN-A, этап 2: цель M1 ≤ 800 для `generator.py` не достигнута (1 036); живая приёмка оператора после этапа 2 не проводилась (18.12.2026).** Ключевая метрика этапа 2 выполнена: `_build_replacements_map` 691 → 22 строки (≤ 150), cx 78 → 0 (≤ 20); `core/contracts/perevozka/generator.py` 1 955 → 1 036, `PerevozkaGenerator` 976 / 34 метода; M2 30 / 110, M3 7 + 19, M5 0, M6 67,3 %. Точки приёмки этапов 1 и 2 (живая проверка ЭТрН и договоров перевозки оператором) не пройдены. S3.1 «XML» закрыт 18.12.2026 (defusedxml + безопасный lxml, лимит 20 МБ; комплекты 16, 21, 25 проходят), S3.2 «SQL-идентификаторы» закрыт 18.12.2026 (`quote_ident`, 29 таблиц / 177 колонок / 35 индексов / 7 псевдонимов; `tests/integration/db` 359 passed; снимок схемы не изменился), S3.3 «Кодировки» закрыт 18.12.2026 (69 текстовых open() — явные encoding и errors, 62 вызовам добавлен strict; 0 текстовых open() без encoding; бинарные и внешние cp1251 не сломаны; unit 3 940 / 6 skipped, раскладка 602), этап 3 не закрыт: впереди S3.4 «HTTP-клиент» и живая приёмка оператором входящих файлов после S3.4.
+- **PLAN-A, этап 2: цель M1 ≤ 800 для `generator.py` не достигнута (1 036); живая приёмка оператора после этапа 2 не проводилась (18.12.2026).** Ключевая метрика этапа 2 выполнена: `_build_replacements_map` 691 → 22 строки (≤ 150), cx 78 → 0 (≤ 20); `core/contracts/perevozka/generator.py` 1 955 → 1 036, `PerevozkaGenerator` 976 / 34 метода; M2 30 / 110, M3 7 + 19, M5 0, M6 67,3 %. Точки приёмки этапов 1 и 2 (живая проверка ЭТрН и договоров перевозки оператором) не пройдены. S3.1 «XML» закрыт 18.12.2026 (defusedxml + безопасный lxml, лимит 20 МБ; комплекты 16, 21, 25 проходят), S3.2 «SQL-идентификаторы» закрыт 18.12.2026 (`quote_ident`, 29 таблиц / 177 колонок / 35 индексов / 7 псевдонимов; `tests/integration/db` 359 passed; снимок схемы не изменился), S3.3 «Кодировки» закрыт 18.12.2026 (69 текстовых open() — явные encoding и errors, 62 вызовам добавлен strict; 0 текстовых open() без encoding; бинарные и внешние cp1251 не сломаны; unit 3 940 / 6 skipped, раскладка 602), S3.4 «HTTP-клиент» закрыт 19.12.2026 (Session + HTTPAdapter(max_retries=Retry(...)), единые пары таймаутов, один логгер core.http_client; 5 прямых requests.post → HttpClient; у GigaChat сохранён отменяемый цикл повторов, у DaData — транспортные повторы; unit 3 949 / 6 skipped, раскладка 605, HTTP-зависимые integration/UI 173 passed; живые запросы не выполнялись), этап 3 не закрыт: впереди живая приёмка оператором входящих файлов.
 - **PLAN-A 3.1: комментарий в requirements.txt устарел (18.12.2026).** Строка про `defusedxml` «До S3.1 код его не импортирует» больше не соответствует факту: с S3.1 defusedxml импортируется в `core/etrn/parser.py`. Сам `requirements.txt` в S3.1 не менялся (вне списка файлов шага) — поправить комментарий отдельным шагом.
 - **PLAN-A: ориентир этапа 1 ≤ 900 строк / ≤ 40 методов окна не достигнут (S1.5, 16.12.2026; S1.6 — без переноса).** `ui/etrn_dialog.py` — 1 566 строк (S1.6: +8 строк фасада), `EtrnDialog` — 1 412 / 92 метода; логика — в `ui/etrn/presenter.py` (1 667 строк). В окне остались UI-обработчики салонов (~140 строк), `_generate_one` (102), применение подсказок (59) и слоты-адаптеры (имена держат 144 UI-теста + 27 characterizing + блоки). S1.6 класс не переносил (фасад сохранён); перенос — только отдельным решением Сергея («добор S1.5») с view-колбэками/правкой тестов. Этап 1 закрыт 17.12.2026.
 - **CI-UI не запускает 19 файлов / 395 тест-функций (найдено 15.12.2026, PLAN-A 0.1):** части в `.github/workflows/tests.yml` покрывают 78 из 97 UI-файлов (1 600 из 1 995 тест-функций). Не идут, в частности, `test_ui_etrn_dialog.py` (138 тестов окна ЭТрН), `test_ui_layout_apply/dialog/wiring.py` (56), `test_contract_pair_*` (55), `test_vehicle_recognition_vin_first.py` (23), `test_ui_table_import_*` (43). Локально 15.12.2026 все 97 файлов зелёные (2 437 passed). Закрыть в S4.2 (этап 4 плана А) отдельным шагом; пока ориентир — локальный полный прогон.
@@ -1565,10 +1657,26 @@ S3.1; живые приёмки этапов 1 и 2 по-прежнему не �
 - db/ — database.py (фасад) + connection.py (права на запись) + write_access.py + startup_checks.py (ежедневная копия и integrity_check) + crud/ (по модулю на таблицу)
 - data/ — knowledge/legal/ (rules.json, templates/) knowledge/tutorial/ (10 .md)
 - templates/ — shablon_ooo.docx, shablon_ip_*.docx, приватные
-- tests/ — unit/ (132) integration/ (44) ui/ (98) test_tests_layout.py
+- tests/ — unit/ (133) integration/ (44) ui/ (98) test_tests_layout.py
 
 ## Грабли (актуальные)
 
+- **PLAN-A 3.4: HTTP-клиент (19.12.2026).** В `infrastructure/api/gigachat.py`
+  и `infrastructure/api/dadata.py` нет прямых `requests.post` — только
+  `self._http.post`. Новый `infrastructure/api/http.py` создаёт
+  `requests.Session` + `HTTPAdapter(max_retries=Retry(...))`, держит один
+  Session на клиента, отдаёт таймауты `(connect, read)` через
+  `request_timeout()` и пишет через один логгер `core.http_client` только
+  хост+путь, статус и время (без query, заголовков, тел). `HttpClient`
+  подставляет свой timeout, если вызов его не передал, и `verify`.
+  У GigaChat транспортный Retry ОБЯЗАТЕЛЬНО `make_retry(total=0)` с пустыми
+  `allowed_methods`/`status_forcelist`: у клиента собственный отменяемый
+  цикл 1→2→4 с, 401 и 422; иначе попытки удвоятся и отмена сломается.
+  У DaData `make_retry()` активен: POST, 429/500/502/503/504, `read=0`,
+  `raise_on_status=False`, `respect_retry_after_header=False`; не включать
+  read-повторы POST и Retry-After — иначе таймаут/долгая пауза изменят
+  поведение. Тесты подменяют `client._http.post` или `HttpClient.post`,
+  а не `requests.post`; страж — `tests/unit/infrastructure/test_http_client.py`.
 - **PLAN-A 3.3: кодировки и явная политика ошибок (18.12.2026).** Все 69
   текстовых файловых `open()` в отслеживаемом коде имеют явные `encoding` и
   `errors="strict"` (или уже осознанные `replace` в прежних местах чтения
@@ -1671,6 +1779,21 @@ S3.1; живые приёмки этапов 1 и 2 по-прежнему не �
 Пользователь — Сергей, не программист. Любит краткость и прямоту, не любит оговорок. Ночные автономные промпты. GigaChat-3 — 361,5M токенов до 23.09.2027.
 
 ## Следующее действие
+
+0ф. **PLAN-A 3.4 «HTTP-клиент» закрыт 19.12.2026** (см. «Что сделано»):
+новый `infrastructure/api/http.py` — Session + HTTPAdapter(max_retries=Retry(...)),
+единые пары таймаутов, один логгер `core.http_client`; 5 прямых
+`requests.post` переведены на `HttpClient` (у GigaChat сохранён отменяемый
+цикл повторов, у DaData — транспортные повторы 429/500/502/503/504).
+Новый `tests/unit/infrastructure/test_http_client.py` — **9 passed**; полный
+`tests/unit` — **3 949 passed / 6 skipped**, раскладка **605**, golden 5,
+contracts 874, e2e 3, ruff 0, HTTP-зависимые integration/UI 173; M1 1 566 /
+1 036, M2 30 / 110, M3 7 + 19, M5 0, M6 67,3 % (4 827 / 7 169); тест-файлов
+276 (unit 133), тест-функций 5 678, parametrize 352. Стоп-правило не
+сработало; живые запросы GigaChat/DaData не выполнялись.
+**Следующий — живая приёмка оператором входящих файлов (этап 3).**
+Этап 3 не закрыт до приёмки; живые приёмки этапов 1 и 2 не проводились;
+S4.1 не начинать.
 
 0у. **PLAN-A 3.3 «Кодировки» закрыт 18.12.2026** (см. «Что сделано»):
 все 69 текстовых файловых `open()` в 34 файлах — с явными `encoding` и

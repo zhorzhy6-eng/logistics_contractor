@@ -66,7 +66,7 @@ def client_and_answer(monkeypatch):
     def fake_post(url, **kwargs):
         return state["answer"]
 
-    monkeypatch.setattr(module.requests, "post", fake_post)
+    monkeypatch.setattr(client._http, "post", fake_post)
     return client, state
 
 

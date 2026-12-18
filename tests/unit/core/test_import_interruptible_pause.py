@@ -241,13 +241,12 @@ def test_pause_is_interrupted_in_wall_clock(page, local_ocr, caplog):
 def client_with_status(status_code, monkeypatch):
     """Клиент GigaChat с подменённым HTTP: ключ и токен — двойники.
 
-    `requests.post` подменяется через monkeypatch: живой модуль `requests`
-    тестами не правится.
+    HTTP-транспорт клиента подменяется через monkeypatch: сеть не трогается.
     """
     import core.gigachat_client as module
     client = module.GigaChatClient(auth_key="synthetic")
     monkeypatch.setattr(client, "_get_token", lambda force=False: "synthetic-token")
-    monkeypatch.setattr(module.requests, "post",
+    monkeypatch.setattr(client._http, "post",
                         lambda *a, **k: SimpleNamespace(status_code=status_code,
                                                         text="{}", json=lambda: {}))
     return client

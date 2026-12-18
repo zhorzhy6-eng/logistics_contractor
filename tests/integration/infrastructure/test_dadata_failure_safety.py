@@ -17,10 +17,10 @@
    разбора текста.
 3. **Проверка** (C). Текст оператора → `parse_and_fill` → форма
    заполняется, адреса остаются такими, как их написали.
-4. **Тесты** (D). DaData отвечает 403 (MOCK на уровне `requests.post`),
+4. **Тесты** (D). DaData отвечает 403 (MOCK на уровне `HttpClient.post`),
    DaData отвечает ошибкой-исключением (MOCK на уровне клиента).
 
-Сеть не трогается: `requests.post` подменён, ответ — настоящий
+Сеть не трогается: `HttpClient.post` подменён, ответ — настоящий
 `requests.Response` со статусом 403.
 """
 
@@ -138,7 +138,7 @@ def dadata_down(monkeypatch):
     """
     DaData отвечает 403 на ЛЮБОЙ запрос (невалидный ключ или секрет).
 
-    Подменяется только транспорт (`requests.post`): весь путь — клиент,
+    Подменяется только транспорт (`HttpClient.post`): весь путь — клиент,
     разбор ответа, инструмент, автозаполнение — настоящий.
     """
     calls = []
@@ -147,7 +147,10 @@ def dadata_down(monkeypatch):
         calls.append({"url": url, "json": json, "headers": dict(headers or {})})
         return make_403_response(url)
 
-    monkeypatch.setattr(requests, "post", fake_post)
+    monkeypatch.setattr(
+        dadata_client.HttpClient, "post",
+        lambda self, url, **kwargs: fake_post(url, **kwargs),
+    )
     # Ключи «есть»: проверяем именно 403, а не отсутствие ключа.
     monkeypatch.setattr(dadata_client, "get_dadata_key", lambda: "test-key")
     monkeypatch.setattr(dadata_client, "get_dadata_secret", lambda: "test-secret")

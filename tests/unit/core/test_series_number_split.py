@@ -50,7 +50,7 @@ def client(monkeypatch):
         sent["payloads"].append(kwargs.get("json"))
         return _FakeChatResponse(sent["answer"])
 
-    monkeypatch.setattr(module.requests, "post", fake_post)
+    monkeypatch.setattr(client._http, "post", fake_post)
     return client, sent
 
 
@@ -295,7 +295,7 @@ def test_vision_structured_answer_is_split(monkeypatch):
                 '{"driver": {"full_name": "Тестов Тест Тестович", '
                 '"passport_number": "60 26 123456", "passport_code": "610-050"}}'}}]})
 
-    monkeypatch.setattr(module.requests, "post", fake_post)
+    monkeypatch.setattr(client._http, "post", fake_post)
     result, warning = client.recognize_image(Image.new("RGB", (30, 30)), Event())
     assert result["driver"]["full_name"] == "Тестов Тест Тестович"
     assert result["driver"]["passport_series"] == "60 26"
