@@ -105,8 +105,15 @@ def ensure_tables(conn: Optional[sqlite3.Connection] = None) -> bool:
         cursor = conn.cursor()
         cursor.execute(CREATE_TABLE_SQL)
         cursor.execute(CREATE_FEEDBACK_SQL)
-        for name, target in INDEXES:
-            cursor.execute(f"CREATE INDEX IF NOT EXISTS {name} ON {target}")
+        # Текст DDL — часть снимка sqlite_master, поэтому он статический.
+        cursor.execute(
+            "CREATE INDEX IF NOT EXISTS idx_agent_memory_kind "
+            "ON agent_memory(kind, key)"
+        )
+        cursor.execute(
+            "CREATE INDEX IF NOT EXISTS idx_agent_feedback_message "
+            "ON agent_feedback(message_id)"
+        )
         conn.commit()
         return True
     except sqlite3.DatabaseError as e:

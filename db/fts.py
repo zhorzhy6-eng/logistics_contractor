@@ -40,6 +40,7 @@ import sqlite3
 from typing import Any, Dict, List, Optional, Sequence, Tuple
 
 from db import connection
+from db.schema import _legacy_ddl_ident, quote_ident
 
 logger = logging.getLogger("db.fts")
 
@@ -102,7 +103,8 @@ def reset_availability_cache() -> None:
 
 def ensure_meta_table(conn: sqlite3.Connection) -> None:
     conn.execute(
-        f"CREATE TABLE IF NOT EXISTS {META_TABLE} (key TEXT PRIMARY KEY, value TEXT)"
+        "CREATE TABLE IF NOT EXISTS "
+        f"{_legacy_ddl_ident(META_TABLE)} (key TEXT PRIMARY KEY, value TEXT)"
     )
 
 
@@ -120,10 +122,15 @@ def ensure_schema(conn: sqlite3.Connection) -> bool:
 
     for name, (source, columns) in FTS_TABLES.items():
         try:
+            # DDL попадает в sqlite_master.sql: имена проверяем белым списком,
+            # но оставляем прежнее написание без кавычек — снимок схемы тот же.
+            table_sql = _legacy_ddl_ident(name)
+            source_sql = _legacy_ddl_ident(source)
+            columns_sql = ", ".join(_legacy_ddl_ident(column) for column in columns)
             conn.execute(
-                f"CREATE VIRTUAL TABLE IF NOT EXISTS {name} USING fts5("
-                f"{', '.join(columns)}, "
-                f"content='{source}', content_rowid='id', "
+                f"CREATE VIRTUAL TABLE IF NOT EXISTS {table_sql} USING fts5("
+                f"{columns_sql}, "
+                f"content='{source_sql}', content_rowid='id', "
                 f"tokenize=\"{TOKENIZER}\""
                 f")"
             )
@@ -155,7 +162,8 @@ def table_exists(conn: sqlite3.Connection, name: str) -> bool:
 def _get_last_id(conn: sqlite3.Connection, fts_name: str) -> Optional[int]:
     ensure_meta_table(conn)
     row = conn.execute(
-        f"SELECT value FROM {META_TABLE} WHERE key = ?", (f"fts_last_id:{fts_name}",)
+        f"SELECT value FROM {quote_ident(META_TABLE)} WHERE key = ?",
+        (f"fts_last_id:{fts_name}",),
     ).fetchone()
     if not row or row[0] in (None, ""):
         return None
@@ -168,14 +176,14 @@ def _get_last_id(conn: sqlite3.Connection, fts_name: str) -> Optional[int]:
 def _set_last_id(conn: sqlite3.Connection, fts_name: str, value: int) -> None:
     ensure_meta_table(conn)
     conn.execute(
-        f"INSERT INTO {META_TABLE}(key, value) VALUES(?, ?) "
+        f"INSERT INTO {quote_ident(META_TABLE)}(key, value) VALUES(?, ?) "
         f"ON CONFLICT(key) DO UPDATE SET value = excluded.value",
         (f"fts_last_id:{fts_name}", str(int(value))),
     )
 
 
 def _max_id(conn: sqlite3.Connection, source: str) -> int:
-    value = conn.execute(f"SELECT MAX(id) FROM {source}").fetchone()[0]
+    value = conn.execute(f"SELECT MAX(id) FROM {quote_ident(source)}").fetchone()[0]
     return int(value or 0)
 
 
@@ -193,7 +201,8 @@ def rebuild(conn: sqlite3.Connection, fts_name: str) -> bool:
 
     source, _ = FTS_TABLES[fts_name]
     try:
-        conn.execute(f"INSERT INTO {fts_name}({fts_name}) VALUES('rebuild')")
+        table = quote_ident(fts_name)
+        conn.execute(f"INSERT INTO {table}({table}) VALUES('rebuild')")
         _set_last_id(conn, fts_name, _max_id(conn, source))
         logger.info(f"FTS-индекс перестроен: {fts_name}")
         return True
@@ -239,9 +248,12 @@ def sync_content(conn: sqlite3.Connection, fts_name: str) -> int:
         return max_id
 
     if max_id > last_id:
+        table = quote_ident(fts_name)
+        source_sql = quote_ident(source)
+        columns_sql = ", ".join(quote_ident(column) for column in columns)
         conn.execute(
-            f"INSERT INTO {fts_name}(rowid, {', '.join(columns)}) "
-            f"SELECT id, {', '.join(columns)} FROM {source} WHERE id > ?",
+            f"INSERT INTO {table}(rowid, {columns_sql}) "
+            f"SELECT id, {columns_sql} FROM {source_sql} WHERE id > ?",
             (last_id,),
         )
         _set_last_id(conn, fts_name, max_id)
@@ -307,17 +319,18 @@ def replace_row(
 
     _, columns = FTS_TABLES[fts_name]
     placeholders = ", ".join("?" * len(columns))
-    column_list = ", ".join(columns)
+    column_list = ", ".join(quote_ident(column) for column in columns)
+    table = quote_ident(fts_name)
 
     try:
         if old_values is not None:
             conn.execute(
-                f"INSERT INTO {fts_name}({fts_name}, rowid, {column_list}) "
+                f"INSERT INTO {table}({table}, rowid, {column_list}) "
                 f"VALUES('delete', ?, {placeholders})",
                 (rowid, *[_fts_value(v) for v in old_values]),
             )
         conn.execute(
-            f"INSERT INTO {fts_name}(rowid, {column_list}) VALUES(?, {placeholders})",
+            f"INSERT INTO {table}(rowid, {column_list}) VALUES(?, {placeholders})",
             (rowid, *[_fts_value(v) for v in new_values]),
         )
         # last_id держим актуальным, иначе ближайший sync_content посчитает
@@ -341,9 +354,11 @@ def delete_row(
 
     _, columns = FTS_TABLES[fts_name]
     placeholders = ", ".join("?" * len(columns))
+    table = quote_ident(fts_name)
+    column_list = ", ".join(quote_ident(column) for column in columns)
     try:
         conn.execute(
-            f"INSERT INTO {fts_name}({fts_name}, rowid, {', '.join(columns)}) "
+            f"INSERT INTO {table}({table}, rowid, {column_list}) "
             f"VALUES('delete', ?, {placeholders})",
             (rowid, *[_fts_value(v) for v in old_values]),
         )

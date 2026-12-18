@@ -26,6 +26,7 @@ from typing import Any, Callable, Dict, List, Sequence
 from core import fuzzy
 
 from db import fts
+from db.schema import quote_ident
 
 logger = logging.getLogger("db.crud.search")
 
@@ -85,7 +86,10 @@ def search_by_levels(
     :param limit: сколько записей вернуть;
     :return: найденные строки (пустой список — не нашлось ничего).
     """
-    for level, condition, params in fuzzy.search_levels(term, columns):
+    # core.fuzzy подставляет имена колонок в SQL как есть — на границе БД
+    # пропускаем их через белый список и передаём уже заключёнными в кавычки.
+    safe_columns = tuple(quote_ident(column) for column in columns)
+    for level, condition, params in fuzzy.search_levels(term, safe_columns):
         rows = fetch(condition, list(params))
         if rows:
             logger.debug(

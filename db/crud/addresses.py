@@ -21,6 +21,7 @@ from core.address_utils import extract_city as _extract_city, split_salon_name
 from db import fts
 from db.connection import get_connection
 from db.crud.search import addresses_fts_count, ensure_fts_fresh
+from db.schema import quote_ident
 
 logger = logging.getLogger("db.crud.addresses")
 
@@ -128,7 +129,7 @@ def set_address_details(addr_id: int, values: Dict[str, Any]) -> bool:
     try:
         conn = get_connection()
         cursor = conn.cursor()
-        assignments = ", ".join(f"{name} = ?" for name in payload)
+        assignments = ", ".join(f"{quote_ident(name)} = ?" for name in payload)
         cursor.execute(
             f"UPDATE address_book SET {assignments} WHERE id = ?",
             (*payload.values(), int(addr_id)),
@@ -178,7 +179,7 @@ def set_address_salon(addr_id: int, values: Dict[str, Any]) -> bool:
     try:
         conn = get_connection()
         cursor = conn.cursor()
-        assignments = ", ".join(f"{name} = ?" for name in payload)
+        assignments = ", ".join(f"{quote_ident(name)} = ?" for name in payload)
         cursor.execute(
             f"UPDATE address_book SET {assignments} WHERE id = ?",
             (*payload.values(), int(addr_id)),
@@ -288,8 +289,11 @@ def _fetch_existing_rows(
     for start in range(0, len(values), _REPAIR_QUERY_CHUNK):
         chunk = values[start:start + _REPAIR_QUERY_CHUNK]
         placeholders = ", ".join("?" * len(chunk))
+        columns_sql = ", ".join(
+            quote_ident(column) for column in _ADDRESS_ROW_COLUMNS
+        )
         cursor.execute(
-            "SELECT " + ", ".join(_ADDRESS_ROW_COLUMNS) + " "
+            "SELECT " + columns_sql + " "
             "FROM address_book WHERE point_type = ? "
             f"AND address IN ({placeholders})",
             (point_type, *chunk),

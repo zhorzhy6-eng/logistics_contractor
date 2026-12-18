@@ -29,6 +29,7 @@ import sqlite3
 from typing import Any, Dict, Iterable, List, Optional
 
 from core import app_paths
+from db.schema import quote_ident
 
 logger = logging.getLogger("db.crud.legal_metadata")
 
@@ -247,11 +248,13 @@ def save_document(document: Dict[str, Any], conn: Optional[sqlite3.Connection] =
     columns = list(values.keys())
     placeholders = ", ".join("?" for _ in columns)
     updates = ", ".join(
-        f"{col}=CASE WHEN excluded.{col} IN ('', 0) THEN {col} ELSE excluded.{col} END"
+        f"{quote_ident(col)}=CASE WHEN excluded.{quote_ident(col)} IN ('', 0) "
+        f"THEN {quote_ident(col)} ELSE excluded.{quote_ident(col)} END"
         for col in columns
     )
+    columns_sql = ", ".join(quote_ident(col) for col in columns)
     sql = (
-        f"INSERT INTO legal_documents (id, {', '.join(columns)}) "
+        f"INSERT INTO legal_documents (id, {columns_sql}) "
         f"VALUES (?, {placeholders}) "
         f"ON CONFLICT(id) DO UPDATE SET {updates}"
     )

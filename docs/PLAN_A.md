@@ -584,12 +584,117 @@ golden-файлы, `tools/make_golden.py`, шаблоны, БД, `core/etrn`,
    параметризованных теста в `test_tests_layout.py` (596 вместо 593) — это
    не подгонка и не регрессия.
 
-**S3.2. SQL-идентификаторы.**
-Файлы: `db/fts.py`, `db/migrations.py`, `db/schema.py`, `db/crud/*.py`.
-Что: хелпер `quote_ident()` с белым списком таблиц/колонок; f-строки с
-пользовательскими данными запрещены.
-Проверка: unit на хелпер; полный `tests/integration/db`.
-Стоп: любая миграция не применяется — откат.
+**S3.2. SQL-идентификаторы — ЗАКРЫТ 18.12.2026.**
+Вход — HEAD `104fc2d` (S3.1: XML 20 МБ, defusedxml, безопасный lxml;
+golden 5 passed, contracts 874 passed, полный `tests/unit` 3 877 passed /
+6 skipped; `git status -sb` — `## main...origin/main`, прежние untracked
+`_artifacts/`, `config/table_import_layouts.json`, `docs/video_materials/`
+не трогались; запущенных `pythonw.exe ... main.py` нет).
+
+Файлы: `db/schema.py`, `db/fts.py`, `db/migrations.py`,
+`db/crud/addresses.py`, `agent_history.py`, `agent_memory.py`,
+`analytics.py`, `api_usage.py`, `contracts.py`, `counterparties.py`,
+`drivers.py`, `knowledge.py`, `legal_metadata.py`, `organizations.py`,
+`search.py`; новый `tests/unit/utils/test_sql_identifiers.py` (**55 passed**),
+`tests/test_tests_layout.py` (unit 130 → 131), `docs/PLAN_A.md`,
+`docs/STATE.md`. `db/write_access.py`, `db/database.py`, `db/connection.py`,
+`db/query_logging.py`, `db/salons.py`, `db/startup_checks.py`,
+`db/legal_metadata.db`, golden-файлы, шаблоны, `core/*`, `services/*`,
+`ui/*`, `tools/make_*.py` и приватная часть не менялись; новых зависимостей
+нет.
+
+1. **Хелпер (`db/schema.py`).** Публичный `quote_ident(name)` с русским
+   докстрингом; явные белые списки: `SQL_TABLES` (29), `SQL_COLUMNS` (177),
+   `SQL_INDEXES` (35), `SQL_ALIASES` (7). Допускаются только точные имена
+   из списка (регистр учитывается) и квалифицированное `alias.column` —
+   каждая часть проверяется отдельно. Возвращается `"имя"` или
+   `"alias"."column"`. Для `None`, пустой строки, нестрокового значения,
+   неизвестного имени, другого регистра, пробелов, кавычек, `;`, комментариев
+   и прочих попыток инъекции — `ValueError` с понятным текстом
+   «Недопустимый SQL-идентификатор», без тихой подстановки.
+2. **FTS (`db/fts.py`).** Имена FTS-таблиц (`FTS_TABLES`), источников,
+   колонок и `META_TABLE` проходят `quote_ident` в DML (`SELECT`/`INSERT`,
+   `delete`/`rebuild`, синхронизация). Внешние `fts_name`/`source` сначала
+   проверяются прежними проверками участия в `FTS_TABLES`, поэтому контракт
+   «неизвестный индекс → False/0» сохранён.
+3. **Миграции и DDL (`db/migrations.py`, `db/schema.py`, `db/fts.py`,
+   `db/crud/agent_history.py`, `agent_memory.py`, `api_usage.py`).** Все
+   динамические имена в `ALTER TABLE ... ADD COLUMN`, `UPDATE ... SET
+   is_deleted`, `PRAGMA table_info(...)`, `CREATE INDEX` проверяются
+   хелпером. Чтобы не изменить текст `sqlite_master.sql` (его SHA-256
+   закреплён снимком схемы), для DDL используется `_legacy_ddl_ident` /
+   `_create_index_ddl`: они вызывают `quote_ident` для каждой части и
+   возвращают прежнее написание без кавычек; `CREATE INDEX` в
+   `agent_history`/`agent_memory` стали статическими литералами. Для
+   `api_usage` разбивка по `model`/`operation` — два статических `SELECT`
+   вместо f-строки с именем колонки. Схема и смысл миграций не изменены:
+   `test_schema_matches_snapshot` и `test_schema_tables_and_columns` зелёные.
+4. **CRUD.** `quote_ident` применён к `assignments`/`columns`/`fields` из
+   `ENRICH_COLUMNS`, `SALON_COLUMNS`, `_ADDRESS_ROW_COLUMNS`,
+   `COUNTERPARTY_FIELDS`, `HEADER_FIELDS`, `CONTRACT_SEARCH_FIELDS`,
+   `CONTRACT_JOURNAL_FIELDS`, `DOCUMENT_FIELDS`, `fts_fields`,
+   `_active_link_sql(prefix)` и к именам таблиц/индексов, выбранным внутри
+   `organizations.py` и `search.py`. В `search.py` имена колонок для
+   `core.fuzzy.search_levels` проходят `quote_ident` на границе БД (сам
+   `core.fuzzy` не менялся). В `analytics.py` все выражения каталога
+   `FIELD_CATALOG`, `Entity.source/id_column/label_expression/name_column/
+   soft_delete`, подзапросы контрагента и разбивки собраны через
+   `quote_ident`; оператор `sum/avg/max/min/count` и `FILTER_OPERATORS`
+   по-прежнему берутся только из белых словарей. Значения везде передаются
+   `?`-плейсхолдерами; число `?` (`placeholders`) — не идентификатор.
+5. **Инвентаризация «источник имени → где используется → константа или
+   внешние данные»:**
+
+   | Источник имени | Где используется | Откуда имя |
+   |---|---|---|
+   | `FTS_TABLES` (ключи, `source`, колонки), `META_TABLE`, `FTS_TABLE` | `db/fts.py`, `db/crud/knowledge.py`: FTS DDL/DML | константы; `fts_name` — параметр с прежней проверкой членства |
+   | Кортежи колонок/типов в `run`, `SOFT_DELETE_TABLES`, `("customers", "carriers")` | `db/migrations.py`: `ALTER TABLE`, `UPDATE` | внутренние константы |
+   | `INDEXES` (имя, цель), аргумент `table` у `_column_exists` | `db/schema.py`: `CREATE INDEX`, `PRAGMA table_info` | константы; `table` — только из констант вызовов |
+   | `ENRICH_COLUMNS`/`SALON_COLUMNS`, ключи `payload`; `_ADDRESS_ROW_COLUMNS` | `db/crud/addresses.py`: `UPDATE SET`, `SELECT` | константы + фильтр ключей по белым кортежам |
+   | `COUNTERPARTY_FIELDS` | `db/crud/counterparties.py`: `INSERT`, `UPDATE SET` | константа |
+   | `HEADER_FIELDS`, `CONTRACT_SEARCH_FIELDS`, `CONTRACT_JOURNAL_FIELDS`, поля очистки дублей | `db/crud/contracts.py`: `UPDATE SET`, `SELECT`, `ORDER BY` | константы/литералы |
+   | `FIELD_CATALOG`, `Entity.*` (`source`, `id_column`, выражение подписи, `name_column`, `soft_delete`), подзапросы контрагента и группировки | `db/crud/analytics.py`: `SELECT`, `WHERE`, `GROUP BY`, `ORDER BY`, `COUNT/SUM/AVG/MAX/MIN` | константы, выбранные по ключу из белого списка; `OPERATIONS`/`FILTER_OPERATORS` — белые словари |
+   | `DOCUMENT_FIELDS` / ключи `values` | `db/crud/legal_metadata.py`: `INSERT ... ON CONFLICT DO UPDATE` | константа |
+   | `fts_fields`, `is_carrier` → `carriers`/`customers`, `fts_carriers`/`fts_customers` | `db/crud/organizations.py`: `SELECT`, `UPDATE` | константы и внутренний bool |
+   | `prefix` в `_active_link_sql` (`""`, `"dc."`), `ACTIVE_LINK_SQL` | `db/crud/drivers.py`: `WHERE` связи | внутренние вызовы/константа; `prefix` — не внешние данные |
+   | `columns` в `search_by_levels` (`d.full_name`, `full_name`, `short_name`) | `db/crud/search.py` → `core.fuzzy` → SQL `LIKE` | константы вызовов; на границе БД теперь `quote_ident` |
+   | `column` в `grouped()` | `db/crud/api_usage.py`: `GROUP BY` | было `"model"`/`"operation"`; заменено двумя статическими SQL, динамического имени нет |
+   | `placeholders` (`?`), `conditions` из строковых шаблонов | `addresses.py`, `agent_memory.py`, `vehicle_sizes.py`, `vehicle_tech.py`, `drivers.py`, `organizations.py`, `knowledge.py` | только генерация `?`/`OR`/`AND` по длине или по фиксированному шаблону; значения — параметры |
+
+6. **Тесты (`tests/unit/utils/test_sql_identifiers.py`, 55 passed; 9 тест-функций).**
+   Допустимые таблицы/колонки/индексы/квалифицированные имена; полный обход
+   `SQL_TABLES | SQL_COLUMNS | SQL_INDEXES | SQL_ALIASES`; пустые/пробельные,
+   `None`/нестроковые и неизвестные имена; другой регистр; инъекции
+   (`;`, кавычки, `--`, `/* */`, `OR 1=1`, перевод строки, NUL), плохие
+   квалифицированные имена — везде явный `ValueError`. Раскладка: unit
+   130 → 131, `tests/test_tests_layout.py` — **599 passed** (596 + 3
+   параметризованных кейса нового файла).
+7. **Проверки до/после.** До правок: ruff 0; `tools/plan_a_metrics.py` —
+   M1 `ui/etrn_dialog.py` 1 566, `core/contracts/perevozka/generator.py`
+   1 036, M2 30 / 110, M3 7 + 19, M5 0, M6 67,3 %; `tests/integration/db`
+   — **359 passed** (8:51). После: `tests/integration/db` — **359 passed**
+   (8:21, без падений); новый файл — **55 passed** (0,50 с); полный
+   `tests/unit` — **3 932 passed / 6 skipped** (4:39, 17 warnings);
+   `tests/test_tests_layout.py` — **599 passed** (3:00); golden —
+   **5 passed** (3,70 с); `tests/unit/contracts` — **874 passed** (3:06);
+   e2e `test_generate_docx_renders_all_templates` — **3 passed** (3,56 с);
+   ruff — **0**. Дополнительно: `tests/integration/services/
+   test_agent_analytics_tools.py` — **71 passed** (1:30);
+   `tests/integration/services/test_rag.py` + `test_legal_indexer.py` —
+   **92 passed** (32,35 с). Схема-снимок и миграции применяются; стоп-правило
+   не сработало.
+8. **Метрики после.** M1 1 566 / 1 036, M2 30 / 110, M3 7 + 19, M5 0,
+   M6 **67,3 %** (4 813 / 7 151 аннотированных аргументов — +8 к прежним
+   4 805 / 7 143, процент не изменился); тест-файлов **274** (unit 131),
+   тест-функций **5 660** (+9), `parametrize` **352** (+7); строк `db` по
+   `plan_a_metrics.py` 11 905 → 12 185 (новый код хелпера и проверок).
+   **Замечания.** (а) Для DDL сохранён прежний текст `sqlite_master.sql`,
+   иначе ломается закреплённый SHA-256 снимка; поэтому там не кавычки, а
+   проверка белым списком (`_legacy_ddl_ident`, `_create_index_ddl`).
+   (б) `db/write_access.py` с `PROBE_TABLE` не менялся — вне списка файлов
+   S3.2. (в) Этап 3 не закрыт: впереди S3.3 «Кодировки», S3.4 «HTTP-клиент»
+   и живая приёмка оператором входящих файлов; живые приёмки этапов 1 и 2
+   не проводились. (г) S3.3 в этой сессии не начинался.
 
 **S3.3. Кодировки.**
 Файлы: `open()` без `encoding` (список — по факту замера, ~50 мест, из них

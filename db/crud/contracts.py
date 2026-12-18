@@ -37,6 +37,7 @@ from typing import Any, Dict, List, Optional
 
 from db.connection import current_db_path, get_connection
 from db.crud.vehicles import load_contract_vehicles, save_vehicles
+from db.schema import quote_ident
 
 logger = logging.getLogger("db.crud.contracts")
 
@@ -272,7 +273,7 @@ def update_contract(
     if conn is None:
         conn = get_connection()
     try:
-        assignments = ", ".join(f"{field} = ?" for field in updates)
+        assignments = ", ".join(f"{quote_ident(field)} = ?" for field in updates)
         params = [_header_value(field, value) for field, value in updates.items()]
         params.append(int(contract_id))
         cursor = conn.cursor()
@@ -515,7 +516,7 @@ def delete_duplicate_contracts() -> int:
                 for field in ("ride_folder", "form_data"):
                     if not keeper[field] and item[field]:
                         cursor.execute(
-                            f"UPDATE contracts SET {field} = ? WHERE id = ?",
+                            f"UPDATE contracts SET {quote_ident(field)} = ? WHERE id = ?",
                             (item[field], keeper["id"]),
                         )
                         keeper[field] = item[field]
@@ -648,7 +649,7 @@ def search_contracts(
     conn = get_connection()
     try:
         cursor = conn.cursor()
-        columns = ", ".join(CONTRACT_SEARCH_FIELDS)
+        columns = ", ".join(quote_ident(name) for name in CONTRACT_SEARCH_FIELDS)
         names = ", " + _SIDE_NAMES_SQL if include_names else ""
         params: List[Any] = []
 
@@ -716,7 +717,7 @@ def get_expiring_contracts(
     conn = get_connection()
     try:
         cursor = conn.cursor()
-        columns = ", ".join(CONTRACT_SEARCH_FIELDS)
+        columns = ", ".join(quote_ident(name) for name in CONTRACT_SEARCH_FIELDS)
         names = ", " + _SIDE_NAMES_SQL if include_names else ""
         cursor.execute(
             f"SELECT {columns}{names} FROM contracts c "
@@ -768,7 +769,7 @@ def list_contracts(
     conn = get_connection()
     try:
         cursor = conn.cursor()
-        columns = ", ".join(CONTRACT_JOURNAL_FIELDS)
+        columns = ", ".join(quote_ident(name) for name in CONTRACT_JOURNAL_FIELDS)
         params: List[Any] = []
 
         conditions = []

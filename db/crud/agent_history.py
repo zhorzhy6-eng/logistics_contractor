@@ -64,8 +64,11 @@ def ensure_table(conn: Optional[sqlite3.Connection] = None) -> bool:
     try:
         cursor = conn.cursor()
         cursor.execute(CREATE_TABLE_SQL)
-        for name, target in INDEXES:
-            cursor.execute(f"CREATE INDEX IF NOT EXISTS {name} ON {target}")
+        # Текст DDL — часть снимка sqlite_master, поэтому он статический.
+        cursor.execute(
+            "CREATE INDEX IF NOT EXISTS idx_agent_history_session "
+            "ON agent_history(session_id, id)"
+        )
         conn.commit()
         return True
     except sqlite3.DatabaseError as e:

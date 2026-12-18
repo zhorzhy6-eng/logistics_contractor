@@ -34,6 +34,7 @@ from core.text_normalize import normalize_organization_fields
 from db import fts
 from db.connection import get_connection
 from db.crud.search import ensure_fts_fresh, search_by_levels
+from db.schema import quote_ident
 
 logger = logging.getLogger("db.crud.organizations")
 
@@ -149,16 +150,18 @@ def update_organization(org_id: int, org_data: Dict[str, Any], is_carrier: bool 
     org_data = _normalize_organization_fields(org_data)
 
     conn = None
-    table = "carriers" if is_carrier else "customers"
+    table_name = "carriers" if is_carrier else "customers"
+    table = quote_ident(table_name)
     fts_name = "fts_carriers" if is_carrier else "fts_customers"
     fts_fields = ("full_name", "short_name", "inn", "director_name")
+    fts_fields_sql = ", ".join(quote_ident(name) for name in fts_fields)
     try:
         conn = get_connection()
         cursor = conn.cursor()
 
         # Старые значения для FTS5: удаление из индекса идёт по ним.
         old = cursor.execute(
-            f"SELECT {', '.join(fts_fields)} FROM {table} WHERE id = ?", (org_id,)
+            f"SELECT {fts_fields_sql} FROM {table} WHERE id = ?", (org_id,)
         ).fetchone()
 
         if is_carrier:
@@ -248,8 +251,10 @@ def search_organizations(
 
     include_deleted=True показывает и мягко удалённые записи.
     """
-    table = "carriers" if is_carrier else "customers"
+    table_name = "carriers" if is_carrier else "customers"
+    table = quote_ident(table_name)
     fts_name = "fts_carriers" if is_carrier else "fts_customers"
+    fts_sql = quote_ident(fts_name)
     conn = get_connection()
     cursor = conn.cursor()
 
@@ -263,8 +268,8 @@ def search_organizations(
                 ensure_fts_fresh(conn, fts_name)
                 cursor.execute(
                     f"SELECT o.* FROM {table} o "
-                    f"JOIN {fts_name} f ON f.rowid = o.id "
-                    f"WHERE {fts_name} MATCH ? AND (o.is_deleted = 0 OR ?) "
+                    f"JOIN {fts_sql} f ON f.rowid = o.id "
+                    f"WHERE {fts_sql} MATCH ? AND (o.is_deleted = 0 OR ?) "
                     f"ORDER BY o.full_name COLLATE NOCASE LIMIT ?",
                     (match_query, only_active, int(limit)),
                 )
@@ -272,7 +277,7 @@ def search_organizations(
                 if rows:
                     cols = [desc[0] for desc in cursor.description]
                     logger.debug(
-                        f"Поиск организаций (FTS5, {table}): {search_term!r} -> "
+                        f"Поиск организаций (FTS5, {table_name}): {search_term!r} -> "
                         f"{match_query!r}, найдено {len(rows)}"
                     )
                     return [dict(zip(cols, row)) for row in rows]
@@ -321,7 +326,7 @@ def get_all_organizations(
     include_deleted: bool = False,
 ) -> List[Dict[str, Any]]:
     """Все организации; по умолчанию без мягко удалённых."""
-    table = "carriers" if is_carrier else "customers"
+    table = quote_ident("carriers" if is_carrier else "customers")
     conn = get_connection()
     cursor = conn.cursor()
     cursor.execute(
@@ -347,7 +352,7 @@ def load_organization(
     убранной из справочника — ссылка договора и привязка водителя должны
     её пережить.
     """
-    table = "carriers" if is_carrier else "customers"
+    table = quote_ident("carriers" if is_carrier else "customers")
     conn = get_connection()
     try:
         cursor = conn.cursor()
@@ -397,7 +402,7 @@ def find_organization_id(
     :param org_data: словарь с реквизитами (inn, full_name, ...)
     :param is_carrier: True → carriers, False → customers
     """
-    table = "carriers" if is_carrier else "customers"
+    table = quote_ident("carriers" if is_carrier else "customers")
 
     inn = str(org_data.get("inn") or "").strip()
     full_name = str(org_data.get("full_name") or "").strip()
@@ -437,7 +442,8 @@ def find_organization_id(
 
 def restore_organization(org_id: int, is_carrier: bool = False) -> bool:
     """Возвращает мягко удалённую организацию в справочник (вариант В)."""
-    table = "carriers" if is_carrier else "customers"
+    table_name = "carriers" if is_carrier else "customers"
+    table = quote_ident(table_name)
     conn = None
     try:
         conn = get_connection()
@@ -446,7 +452,7 @@ def restore_organization(org_id: int, is_carrier: bool = False) -> bool:
             f"UPDATE {table} SET is_deleted = 0 WHERE id = ?", (org_id,)
         )
         conn.commit()
-        logger.info(f"Организация восстановлена: ID={org_id} ({table})")
+        logger.info(f"Организация восстановлена: ID={org_id} ({table_name})")
         audit.log_event(
             "organization_restored", org_id=org_id,
             entity="carrier" if is_carrier else "customer",
@@ -470,7 +476,8 @@ def delete_organization(org_id: int, is_carrier: bool = False) -> bool:
     сохраняются, ТС перевозчика не удаляются — запись можно вернуть
     через restore_organization().
     """
-    table = "carriers" if is_carrier else "customers"
+    table_name = "carriers" if is_carrier else "customers"
+    table = quote_ident(table_name)
     conn = None
     try:
         conn = get_connection()
@@ -479,7 +486,7 @@ def delete_organization(org_id: int, is_carrier: bool = False) -> bool:
             f"UPDATE {table} SET is_deleted = 1 WHERE id = ?", (org_id,)
         )
         conn.commit()
-        logger.info(f"Организация удалена (мягко): ID={org_id} ({table})")
+        logger.info(f"Организация удалена (мягко): ID={org_id} ({table_name})")
         audit.log_event(
             "organization_deleted", org_id=org_id,
             entity="carrier" if is_carrier else "customer",

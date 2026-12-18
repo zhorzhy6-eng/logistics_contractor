@@ -54,6 +54,23 @@ CREATE_TABLE_SQL = """
     )
 """
 
+#: Статические SELECT'ы для разбивки по модели и операции. Раньше имя
+#: колонки подставлялось f-строкой; теперь SQL-текст один из двух литералов.
+_GROUPED_QUERIES = {
+    "model": (
+        "SELECT COALESCE(NULLIF(TRIM(model), ''), '—') AS name, "
+        "       COUNT(*) AS requests, "
+        "       COALESCE(SUM(total_tokens), 0) AS tokens "
+        "FROM api_usage {where} GROUP BY name ORDER BY tokens DESC"
+    ),
+    "operation": (
+        "SELECT COALESCE(NULLIF(TRIM(operation), ''), '—') AS name, "
+        "       COUNT(*) AS requests, "
+        "       COALESCE(SUM(total_tokens), 0) AS tokens "
+        "FROM api_usage {where} GROUP BY name ORDER BY tokens DESC"
+    ),
+}
+
 
 def record_api_usage(
     record: Mapping[str, Any],
@@ -150,12 +167,11 @@ def usage_summary(
         requests, prompt, completion, total = cursor.fetchone()
 
         def grouped(column: str) -> List[Dict[str, Any]]:
+            template = _GROUPED_QUERIES.get(column)
+            if template is None:
+                raise ValueError(f"Неизвестная колонка разбивки: {column!r}")
             cursor.execute(
-                f"SELECT COALESCE(NULLIF(TRIM({column}), ''), '—') AS name, "
-                "       COUNT(*) AS requests, "
-                "       COALESCE(SUM(total_tokens), 0) AS tokens "
-                f"FROM api_usage {where} "
-                "GROUP BY name ORDER BY tokens DESC",
+                template.format(where=where),
                 params,
             )
             return [

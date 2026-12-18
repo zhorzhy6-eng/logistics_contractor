@@ -20,6 +20,7 @@ from typing import Any, Dict, List, Optional, Tuple
 from core import audit
 
 from db.connection import get_connection
+from db.schema import quote_ident
 
 logger = logging.getLogger("db.crud.counterparties")
 
@@ -78,7 +79,7 @@ def save_counterparty(data: Dict[str, Any]) -> int:
     conn = get_connection()
     try:
         cursor = conn.cursor()
-        columns = ", ".join(COUNTERPARTY_FIELDS)
+        columns = ", ".join(quote_ident(name) for name in COUNTERPARTY_FIELDS)
         placeholders = ", ".join("?" for _ in COUNTERPARTY_FIELDS)
         cursor.execute(
             f"INSERT INTO counterparties ({columns}) VALUES ({placeholders})",
@@ -111,7 +112,9 @@ def update_counterparty(cp_id: int, data: Dict[str, Any]) -> bool:
     try:
         conn = get_connection()
         cursor = conn.cursor()
-        assignments = ", ".join(f"{name} = ?" for name in COUNTERPARTY_FIELDS)
+        assignments = ", ".join(
+            f"{quote_ident(name)} = ?" for name in COUNTERPARTY_FIELDS
+        )
         cursor.execute(
             f"UPDATE counterparties SET {assignments} WHERE id = ?",
             (*_counterparty_values(data), int(cp_id)),

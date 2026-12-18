@@ -35,6 +35,7 @@ import sqlite3
 from typing import Any, Dict, List, Optional, Sequence
 
 from db.crud import legal_metadata
+from db.schema import _legacy_ddl_ident, quote_ident
 
 logger = logging.getLogger("db.crud.knowledge")
 
@@ -167,8 +168,9 @@ def init_db(conn: Optional[sqlite3.Connection] = None) -> None:
         conn.executescript(SCHEMA_SQL)
         if fts5_available(conn):
             try:
+                table_sql = _legacy_ddl_ident(FTS_TABLE)
                 conn.execute(
-                    f"CREATE VIRTUAL TABLE IF NOT EXISTS {FTS_TABLE} USING fts5("
+                    f"CREATE VIRTUAL TABLE IF NOT EXISTS {table_sql} USING fts5("
                     f"text, article, content='knowledge_chunks', content_rowid='id', "
                     f"tokenize=\"{TOKENIZER}\""
                     f")"
@@ -276,8 +278,9 @@ def replace_document_chunks(doc_id: str, chunks: Sequence[Dict[str, Any]],
                 ),
             )
             if fts5_available(conn):
+                fts_table = quote_ident(FTS_TABLE)
                 conn.execute(
-                    f"INSERT INTO {FTS_TABLE}(rowid, text, article) VALUES (?, ?, ?)",
+                    f"INSERT INTO {fts_table}(rowid, text, article) VALUES (?, ?, ?)",
                     (cursor.lastrowid, text, str(chunk.get("article") or "")),
                 )
             total_chars += len(text)
@@ -313,8 +316,9 @@ def delete_document_chunks(doc_id: str, conn: Optional[sqlite3.Connection] = Non
         rows = conn.execute("SELECT id FROM knowledge_chunks WHERE doc_id = ?",
                             (str(doc_id),)).fetchall()
         if fts5_available(conn) and rows:
+            fts_table = quote_ident(FTS_TABLE)
             for row in rows:
-                conn.execute(f"DELETE FROM {FTS_TABLE} WHERE rowid = ?", (row["id"],))
+                conn.execute(f"DELETE FROM {fts_table} WHERE rowid = ?", (row["id"],))
         cursor = conn.execute("DELETE FROM knowledge_chunks WHERE doc_id = ?", (str(doc_id),))
         conn.execute("DELETE FROM knowledge_docs WHERE doc_id = ?", (str(doc_id),))
         conn.commit()
@@ -381,7 +385,7 @@ def clear_all(conn: Optional[sqlite3.Connection] = None) -> None:
         conn.execute("DELETE FROM knowledge_chunks")
         conn.execute("DELETE FROM knowledge_docs")
         if fts5_available(conn):
-            conn.execute(f"DELETE FROM {FTS_TABLE}")
+            conn.execute(f"DELETE FROM {quote_ident(FTS_TABLE)}")
         conn.commit()
     finally:
         if own:
@@ -501,8 +505,9 @@ def _token_frequency(conn: sqlite3.Connection, token: str) -> int:
     :return: число фрагментов.
     """
     try:
+        fts_table = quote_ident(FTS_TABLE)
         row = conn.execute(
-            f"SELECT COUNT(*) AS n FROM {FTS_TABLE} WHERE {FTS_TABLE} MATCH ?",
+            f"SELECT COUNT(*) AS n FROM {fts_table} WHERE {fts_table} MATCH ?",
             (token_group(token),),
         ).fetchone()
         return int(row["n"] or 0)

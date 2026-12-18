@@ -39,6 +39,7 @@ from datetime import date, timedelta
 from typing import Any, Dict, List, Optional, Sequence, Tuple
 
 from db.connection import get_connection
+from db.schema import quote_ident
 
 logger = logging.getLogger("db.crud.analytics")
 
@@ -65,6 +66,16 @@ def _field(column: str, kind: str, title: str, **extra: str) -> FieldSpec:
     return spec
 
 
+def _col(alias: str, column: str) -> str:
+    """Квалифицированная колонка: обе части из белого списка quote_ident."""
+    return f"{quote_ident(alias)}.{quote_ident(column)}"
+
+
+def _col0(alias: str, column: str) -> str:
+    """Числовая колонка с подстановкой нуля для NULL (выражение каталога)."""
+    return f"COALESCE({_col(alias, column)}, 0)"
+
+
 #: Каталог полей по ключам, которые видит модель.
 #:
 #: Ключ — короткое имя без префикса таблицы (`price_with_vat`, а не
@@ -72,51 +83,51 @@ def _field(column: str, kind: str, title: str, **extra: str) -> FieldSpec:
 #: необходимости пишется полной (`c.price_with_vat`).
 FIELD_CATALOG: Dict[str, FieldSpec] = {
     # ── Договоры ──
-    "amount": _field("COALESCE(c.price_with_vat, 0)", TYPE_NUMBER,
+    "amount": _field(_col0("c", "price_with_vat"), TYPE_NUMBER,
                      "сумма договора с НДС"),
-    "amount_without_vat": _field("COALESCE(c.price_without_vat, 0)", TYPE_NUMBER,
+    "amount_without_vat": _field(_col0("c", "price_without_vat"), TYPE_NUMBER,
                                  "сумма без НДС"),
-    "prepayment": _field("COALESCE(c.prepayment_amount, 0)", TYPE_NUMBER,
+    "prepayment": _field(_col0("c", "prepayment_amount"), TYPE_NUMBER,
                          "предоплата"),
-    "contract_date": _field("c.contract_date", TYPE_DATE, "дата договора"),
-    "start_date": _field("c.start_date", TYPE_DATE, "начало работ"),
-    "end_date": _field("c.end_date", TYPE_DATE, "окончание работ"),
-    "number": _field("c.contract_number", TYPE_TEXT, "номер договора"),
-    "route": _field("c.route", TYPE_TEXT, "маршрут"),
-    "currency": _field("c.currency", TYPE_TEXT, "валюта"),
+    "contract_date": _field(_col("c", "contract_date"), TYPE_DATE, "дата договора"),
+    "start_date": _field(_col("c", "start_date"), TYPE_DATE, "начало работ"),
+    "end_date": _field(_col("c", "end_date"), TYPE_DATE, "окончание работ"),
+    "number": _field(_col("c", "contract_number"), TYPE_TEXT, "номер договора"),
+    "route": _field(_col("c", "route"), TYPE_TEXT, "маршрут"),
+    "currency": _field(_col("c", "currency"), TYPE_TEXT, "валюта"),
     # ── Водители ──
-    "license_expiry": _field("d.license_expiry_date", TYPE_DATE,
+    "license_expiry": _field(_col("d", "license_expiry_date"), TYPE_DATE,
                              "срок действия водительского удостоверения"),
-    "license_issue": _field("d.license_issue_date", TYPE_DATE,
+    "license_issue": _field(_col("d", "license_issue_date"), TYPE_DATE,
                             "дата выдачи водительского удостоверения"),
-    "birth_date": _field("d.birth_date", TYPE_DATE, "дата рождения водителя"),
-    "driver_name": _field("d.full_name", TYPE_TEXT, "ФИО водителя"),
-    "phone": _field("d.phone", TYPE_TEXT, "телефон"),
-    "passport": _field("d.passport_number", TYPE_TEXT, "номер паспорта"),
-    "carrier_id": _field("d.default_carrier_id", TYPE_NUMBER,
+    "birth_date": _field(_col("d", "birth_date"), TYPE_DATE, "дата рождения водителя"),
+    "driver_name": _field(_col("d", "full_name"), TYPE_TEXT, "ФИО водителя"),
+    "phone": _field(_col("d", "phone"), TYPE_TEXT, "телефон"),
+    "passport": _field(_col("d", "passport_number"), TYPE_TEXT, "номер паспорта"),
+    "carrier_id": _field(_col("d", "default_carrier_id"), TYPE_NUMBER,
                          "номер перевозчика водителя"),
     # ── Организации (перевозчики и заказчики) ──
-    "inn": _field("ca.inn", TYPE_TEXT, "ИНН"),
-    "kpp": _field("ca.kpp", TYPE_TEXT, "КПП"),
-    "ogrn": _field("ca.ogrn", TYPE_TEXT, "ОГРН"),
-    "org_name": _field("ca.full_name", TYPE_TEXT, "наименование организации"),
-    "director": _field("ca.director_name", TYPE_TEXT, "руководитель"),
-    "legal_address": _field("ca.legal_address", TYPE_TEXT, "юридический адрес"),
-    "bank_account": _field("ca.bank_account", TYPE_TEXT, "расчётный счёт"),
-    "bik": _field("ca.bik", TYPE_TEXT, "БИК"),
+    "inn": _field(_col("ca", "inn"), TYPE_TEXT, "ИНН"),
+    "kpp": _field(_col("ca", "kpp"), TYPE_TEXT, "КПП"),
+    "ogrn": _field(_col("ca", "ogrn"), TYPE_TEXT, "ОГРН"),
+    "org_name": _field(_col("ca", "full_name"), TYPE_TEXT, "наименование организации"),
+    "director": _field(_col("ca", "director_name"), TYPE_TEXT, "руководитель"),
+    "legal_address": _field(_col("ca", "legal_address"), TYPE_TEXT, "юридический адрес"),
+    "bank_account": _field(_col("ca", "bank_account"), TYPE_TEXT, "расчётный счёт"),
+    "bik": _field(_col("ca", "bik"), TYPE_TEXT, "БИК"),
     # ── Транспорт ──
-    "vin": _field("v.vin", TYPE_TEXT, "VIN"),
-    "brand_model": _field("v.brand_model", TYPE_TEXT, "марка и модель"),
-    "plate_number": _field("v.plate_number", TYPE_TEXT, "госномер"),
-    "year": _field("COALESCE(v.year, 0)", TYPE_NUMBER, "год выпуска"),
-    "vehicle_type": _field("v.vehicle_type", TYPE_TEXT, "тип ТС"),
+    "vin": _field(_col("v", "vin"), TYPE_TEXT, "VIN"),
+    "brand_model": _field(_col("v", "brand_model"), TYPE_TEXT, "марка и модель"),
+    "plate_number": _field(_col("v", "plate_number"), TYPE_TEXT, "госномер"),
+    "year": _field(_col0("v", "year"), TYPE_NUMBER, "год выпуска"),
+    "vehicle_type": _field(_col("v", "vehicle_type"), TYPE_TEXT, "тип ТС"),
     # ── Точки маршрута ──
-    "point_type": _field("cp.point_type", TYPE_TEXT, "вид точки"),
-    "point_name": _field("cp.name", TYPE_TEXT, "наименование салона"),
-    "address": _field("cp.address", TYPE_TEXT, "адрес точки"),
-    "point_date": _field("cp.date", TYPE_DATE, "дата точки"),
-    "time_window": _field("cp.time_window", TYPE_TEXT, "интервал времени"),
-    "sort_order": _field("COALESCE(cp.sort_order, 0)", TYPE_NUMBER, "порядок точки"),
+    "point_type": _field(_col("cp", "point_type"), TYPE_TEXT, "вид точки"),
+    "point_name": _field(_col("cp", "name"), TYPE_TEXT, "наименование салона"),
+    "address": _field(_col("cp", "address"), TYPE_TEXT, "адрес точки"),
+    "point_date": _field(_col("cp", "date"), TYPE_DATE, "дата точки"),
+    "time_window": _field(_col("cp", "time_window"), TYPE_TEXT, "интервал времени"),
+    "sort_order": _field(_col0("cp", "sort_order"), TYPE_NUMBER, "порядок точки"),
 }
 
 
@@ -171,12 +182,15 @@ class Entity:
 
 #: Алиасы таблиц: короткие имена для формул в FIELD_CATALOG.
 _ALIAS = {
-    "contracts": ("contracts c", "c.id"),
-    "drivers": ("drivers d", "d.id"),
-    "carriers": ("carriers ca", "ca.id"),
-    "customers": ("customers ca", "ca.id"),
-    "vehicles": ("vehicles v", "v.id"),
-    "contract_points": ("contract_points cp", "cp.id"),
+    "contracts": (f"{quote_ident('contracts')} {quote_ident('c')}", _col("c", "id")),
+    "drivers": (f"{quote_ident('drivers')} {quote_ident('d')}", _col("d", "id")),
+    "carriers": (f"{quote_ident('carriers')} {quote_ident('ca')}", _col("ca", "id")),
+    "customers": (f"{quote_ident('customers')} {quote_ident('ca')}", _col("ca", "id")),
+    "vehicles": (f"{quote_ident('vehicles')} {quote_ident('v')}", _col("v", "id")),
+    "contract_points": (
+        f"{quote_ident('contract_points')} {quote_ident('cp')}",
+        _col("cp", "id"),
+    ),
 }
 
 #: Сущности аналитики. Порядок — от самой частой к редкой.
@@ -188,11 +202,12 @@ ENTITIES: Dict[str, Entity] = {
         source=_ALIAS["contracts"][0],
         id_column=_ALIAS["contracts"][1],
         label_expression=(
-            "COALESCE(NULLIF(TRIM(c.contract_number), ''), '№' || c.id)"
+            f"COALESCE(NULLIF(TRIM({_col('c', 'contract_number')}), ''), "
+            f"'№' || {_col('c', 'id')})"
         ),
         fields=("amount", "amount_without_vat", "prepayment", "contract_date",
                 "start_date", "end_date", "number", "route", "currency"),
-        name_column="c.contract_number",
+        name_column=_col("c", "contract_number"),
         date_column="contract_date",
         duplicate_by=("number",),
     ),
@@ -202,11 +217,14 @@ ENTITIES: Dict[str, Entity] = {
         one="перевозчик",
         source=_ALIAS["carriers"][0],
         id_column=_ALIAS["carriers"][1],
-        label_expression="COALESCE(NULLIF(TRIM(ca.full_name), ''), ca.short_name)",
+        label_expression=(
+            f"COALESCE(NULLIF(TRIM({_col('ca', 'full_name')}), ''), "
+            f"{_col('ca', 'short_name')})"
+        ),
         fields=("inn", "kpp", "ogrn", "org_name", "director", "legal_address",
                 "bank_account", "bik"),
-        name_column="ca.full_name",
-        soft_delete="ca.is_deleted = 0",
+        name_column=_col("ca", "full_name"),
+        soft_delete=f"{_col('ca', 'is_deleted')} = 0",
         duplicate_by=("inn",),
     ),
     "customers": Entity(
@@ -215,11 +233,14 @@ ENTITIES: Dict[str, Entity] = {
         one="заказчик",
         source=_ALIAS["customers"][0],
         id_column=_ALIAS["customers"][1],
-        label_expression="COALESCE(NULLIF(TRIM(ca.full_name), ''), ca.short_name)",
+        label_expression=(
+            f"COALESCE(NULLIF(TRIM({_col('ca', 'full_name')}), ''), "
+            f"{_col('ca', 'short_name')})"
+        ),
         fields=("inn", "kpp", "ogrn", "org_name", "director", "legal_address",
                 "bank_account", "bik"),
-        name_column="ca.full_name",
-        soft_delete="ca.is_deleted = 0",
+        name_column=_col("ca", "full_name"),
+        soft_delete=f"{_col('ca', 'is_deleted')} = 0",
         duplicate_by=("inn",),
     ),
     "drivers": Entity(
@@ -228,11 +249,11 @@ ENTITIES: Dict[str, Entity] = {
         one="водитель",
         source=_ALIAS["drivers"][0],
         id_column=_ALIAS["drivers"][1],
-        label_expression="d.full_name",
+        label_expression=_col("d", "full_name"),
         fields=("driver_name", "license_expiry", "license_issue", "birth_date",
                 "phone", "passport", "carrier_id"),
-        name_column="d.full_name",
-        soft_delete="d.is_deleted = 0",
+        name_column=_col("d", "full_name"),
+        soft_delete=f"{_col('d', 'is_deleted')} = 0",
         date_column="license_expiry",
         duplicate_by=("passport",),
     ),
@@ -243,10 +264,11 @@ ENTITIES: Dict[str, Entity] = {
         source=_ALIAS["vehicles"][0],
         id_column=_ALIAS["vehicles"][1],
         label_expression=(
-            "COALESCE(NULLIF(TRIM(v.brand_model), ''), v.vin, 'машина')"
+            f"COALESCE(NULLIF(TRIM({_col('v', 'brand_model')}), ''), "
+            f"{_col('v', 'vin')}, 'машина')"
         ),
         fields=("vin", "brand_model", "plate_number", "year", "vehicle_type"),
-        name_column="v.vin",
+        name_column=_col("v", "vin"),
         duplicate_by=("vin",),
     ),
     "points": Entity(
@@ -256,12 +278,12 @@ ENTITIES: Dict[str, Entity] = {
         source=_ALIAS["contract_points"][0],
         id_column=_ALIAS["contract_points"][1],
         label_expression=(
-            "COALESCE(NULLIF(TRIM(cp.name), ''), NULLIF(TRIM(cp.address), ''), "
-            "'точка')"
+            f"COALESCE(NULLIF(TRIM({_col('cp', 'name')}), ''), "
+            f"NULLIF(TRIM({_col('cp', 'address')}), ''), 'точка')"
         ),
         fields=("point_type", "point_name", "address", "point_date",
                 "time_window", "sort_order"),
-        name_column="cp.address",
+        name_column=_col("cp", "address"),
         date_column="point_date",
         duplicate_by=("address",),
     ),
@@ -1009,26 +1031,35 @@ def _counterparty_column(entity: Entity) -> Optional[str]:
     if entity.key == "contracts":
         # Названия сторон подзапросами: JOIN на три таблицы раздул бы выборку.
         return (
-            "(SELECT COALESCE(NULLIF(TRIM(ca.full_name), ''), ca.short_name, '') "
-            "   FROM carriers ca WHERE ca.id = c.carrier_id) "
+            f"(SELECT COALESCE(NULLIF(TRIM({_col('ca', 'full_name')}), ''), "
+            f"{_col('ca', 'short_name')}, '') "
+            f"   FROM {quote_ident('carriers')} {quote_ident('ca')} "
+            f"WHERE {_col('ca', 'id')} = {_col('c', 'carrier_id')}) "
             "|| ' ' || "
-            "(SELECT COALESCE(NULLIF(TRIM(cu.full_name), ''), cu.short_name, '') "
-            "   FROM customers cu WHERE cu.id = c.customer_id) "
+            f"(SELECT COALESCE(NULLIF(TRIM({_col('cu', 'full_name')}), ''), "
+            f"{_col('cu', 'short_name')}, '') "
+            f"   FROM {quote_ident('customers')} {quote_ident('cu')} "
+            f"WHERE {_col('cu', 'id')} = {_col('c', 'customer_id')}) "
             "|| ' ' || "
-            "(SELECT COALESCE(d.full_name, '') FROM drivers d "
-            "   WHERE d.id = c.driver_id)"
+            f"(SELECT COALESCE({_col('d', 'full_name')}, '') "
+            f"   FROM {quote_ident('drivers')} {quote_ident('d')} "
+            f"WHERE {_col('d', 'id')} = {_col('c', 'driver_id')})"
         )
     if entity.key in ("carriers", "customers"):
-        return "ca.full_name"
+        return _col("ca", "full_name")
     if entity.key == "drivers":
         return (
-            "(SELECT COALESCE(NULLIF(TRIM(ca.full_name), ''), ca.short_name, '') "
-            "   FROM carriers ca WHERE ca.id = d.default_carrier_id)"
+            f"(SELECT COALESCE(NULLIF(TRIM({_col('ca', 'full_name')}), ''), "
+            f"{_col('ca', 'short_name')}, '') "
+            f"   FROM {quote_ident('carriers')} {quote_ident('ca')} "
+            f"WHERE {_col('ca', 'id')} = {_col('d', 'default_carrier_id')})"
         )
     if entity.key == "vehicles":
         return (
-            "(SELECT COALESCE(NULLIF(TRIM(ca.full_name), ''), ca.short_name, '') "
-            "   FROM carriers ca WHERE ca.id = v.carrier_id)"
+            f"(SELECT COALESCE(NULLIF(TRIM({_col('ca', 'full_name')}), ''), "
+            f"{_col('ca', 'short_name')}, '') "
+            f"   FROM {quote_ident('carriers')} {quote_ident('ca')} "
+            f"WHERE {_col('ca', 'id')} = {_col('v', 'carrier_id')})"
         )
     return None
 
@@ -1408,24 +1439,38 @@ def _group_column(entity: Entity, group: str) -> Optional[str]:
         return _counterparty_column(entity)
     if entity.key == "contracts":
         if group in ("driver", "водитель", "водители"):
-            return ("(SELECT COALESCE(d.full_name, '') FROM drivers d "
-                    "WHERE d.id = c.driver_id)")
+            return (
+                f"(SELECT COALESCE({_col('d', 'full_name')}, '') "
+                f"FROM {quote_ident('drivers')} {quote_ident('d')} "
+                f"WHERE {_col('d', 'id')} = {_col('c', 'driver_id')})"
+            )
         if group in ("carrier", "перевозчик", "перевозчики"):
-            return ("(SELECT COALESCE(NULLIF(TRIM(ca.full_name), ''), "
-                    "ca.short_name, '') FROM carriers ca WHERE ca.id = c.carrier_id)")
+            return (
+                f"(SELECT COALESCE(NULLIF(TRIM({_col('ca', 'full_name')}), ''), "
+                f"{_col('ca', 'short_name')}, '') "
+                f"FROM {quote_ident('carriers')} {quote_ident('ca')} "
+                f"WHERE {_col('ca', 'id')} = {_col('c', 'carrier_id')})"
+            )
         if group in ("customer", "заказчик", "заказчики"):
-            return ("(SELECT COALESCE(NULLIF(TRIM(cu.full_name), ''), "
-                    "cu.short_name, '') FROM customers cu "
-                    "WHERE cu.id = c.customer_id)")
+            return (
+                f"(SELECT COALESCE(NULLIF(TRIM({_col('cu', 'full_name')}), ''), "
+                f"{_col('cu', 'short_name')}, '') "
+                f"FROM {quote_ident('customers')} {quote_ident('cu')} "
+                f"WHERE {_col('cu', 'id')} = {_col('c', 'customer_id')})"
+            )
         if group in ("route", "маршрут"):
-            return "c.route"
+            return _col("c", "route")
         if group in ("month", "месяц", "месяцы"):
-            return "substr(COALESCE(c.contract_date, ''), 1, 7)"
+            return f"substr(COALESCE({_col('c', 'contract_date')}, ''), 1, 7)"
     if entity.key == "vehicles" and group in ("carrier", "перевозчик",
                                               "перевозчики", "counterparty",
                                               "контрагент"):
-        return ("(SELECT COALESCE(NULLIF(TRIM(ca.full_name), ''), ca.short_name, '') "
-                "FROM carriers ca WHERE ca.id = v.carrier_id)")
+        return (
+            f"(SELECT COALESCE(NULLIF(TRIM({_col('ca', 'full_name')}), ''), "
+            f"{_col('ca', 'short_name')}, '') "
+            f"FROM {quote_ident('carriers')} {quote_ident('ca')} "
+            f"WHERE {_col('ca', 'id')} = {_col('v', 'carrier_id')})"
+        )
     return None
 
 

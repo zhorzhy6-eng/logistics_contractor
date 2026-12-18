@@ -17,9 +17,150 @@
 import logging
 import sqlite3
 
-from db.crud import agent_history, agent_memory, api_usage
-
 logger = logging.getLogger("db.schema")
+
+
+# ─────────────────────────────────────────────────────────────
+# Безопасные SQL-идентификаторы
+# ─────────────────────────────────────────────────────────────
+
+#: Явный белый список таблиц: основная схема, FTS-таблицы и правовая база.
+SQL_TABLES = frozenset({
+    "address_book",
+    "agent_feedback", "agent_history", "agent_memory", "api_usage",
+    "app_meta",
+    "carriers", "contract_points", "contracts", "counterparties",
+    "customers", "driver_carriers", "driver_vehicles", "drivers",
+    "etrn_incoming", "fts_addresses", "fts_carriers", "fts_customers",
+    "fts_drivers", "knowledge_chunks", "knowledge_docs", "knowledge_fts",
+    "legal_documents", "legal_meta", "model_specs", "terminals",
+    "vehicle_sizes", "vehicle_tech", "vehicles",
+})
+
+#: Явный белый список колонок всех таблиц из SQL_TABLES.
+SQL_COLUMNS = frozenset({
+    "actual_address", "address", "area", "article", "authority", "bank_account",
+    "bank_name", "basis", "bik", "birth_date", "birth_place", "block",
+    "brand_model", "capacity", "capacity_t", "carrier_id", "carrier_inn",
+    "carrier_name", "category", "char_end", "char_start", "chars", "checksum",
+    "chunk_index", "chunks", "city", "color", "comment", "completion_tokens",
+    "consignee_inn", "consignee_name", "content", "contract_date",
+    "contract_id", "contract_number", "contract_type", "correspondent_account",
+    "created_at", "currency", "customer_id", "date", "default_carrier_id",
+    "dim", "director_name", "director_position", "doc_date", "doc_id",
+    "doc_type", "downloaded_at", "driver_id", "email", "embedded", "embedding",
+    "end_date", "ended_at", "enriched_at", "entity_type", "eo_number", "extra",
+    "fias_id", "file_name", "file_url", "flat", "form_data", "full_name",
+    "geo_lat", "geo_lon", "height_m", "hits", "house", "id", "id_file",
+    "indexed_at", "inn", "is_deleted", "key", "kind", "kpp", "legal_address",
+    "length_m", "license_categories", "license_date", "license_expiry_date",
+    "license_issue_date", "license_number", "license_series", "loading_address",
+    "loading_address_id", "mass", "mass_kg", "message_id", "model",
+    "model_key", "name", "nd", "number", "ocr_used", "ogrn", "operation",
+    "original_path", "part", "passport_code", "passport_issue_date",
+    "passport_issuer", "passport_number", "passport_series", "phone", "plate",
+    "plate_number", "point_type", "postal_code", "prepayment_amount",
+    "prepayment_percent", "price_with_vat", "price_without_vat", "processed_at",
+    "prompt_tokens", "provider", "publish_date", "rating", "region",
+    "region_code", "registration_address", "ride_folder", "role", "route",
+    "salon_city", "salon_code", "salon_email", "salon_inn", "salon_kpp",
+    "salon_name", "salon_ogrn", "salon_phone", "salon_status", "sender_inn",
+    "sender_name", "session_id", "settlement", "sha256", "short_name",
+    "short_title", "sort_order", "source", "special_conditions", "start_date",
+    "started_at", "street", "text", "text_chars", "text_path", "time_window",
+    "timezone", "title", "tool_name", "total_tokens", "tractor_brand",
+    "tractor_color", "tractor_plate", "tractor_year", "trailer_brand",
+    "trailer_color", "trailer_plate", "trailer_year", "unloading_address",
+    "unloading_address_id", "updated_at", "url", "usage_count", "value",
+    "vat_rate", "vehicle_type", "vin", "volume", "volume_m3", "width_m", "year",
+})
+
+#: Псевдонимы таблиц, которые используются в запросах с квалификацией колонок.
+SQL_ALIASES = frozenset({"c", "d", "ca", "cu", "cp", "v", "dc"})
+
+#: Индексы, имена которых встречаются в DDL (и могут проверяться хелпером).
+SQL_INDEXES = frozenset({
+    "idx_address_book_city", "idx_address_book_fias",
+    "idx_address_book_point_address", "idx_address_book_sort_nocase",
+    "idx_agent_feedback_message", "idx_agent_history_session",
+    "idx_agent_memory_kind", "idx_api_usage_created", "idx_carriers_active",
+    "idx_chunks_article", "idx_chunks_doc", "idx_chunks_doc_index",
+    "idx_contract_points_contract", "idx_contracts_carrier",
+    "idx_contracts_customer", "idx_contracts_driver",
+    "idx_counterparties_active", "idx_counterparties_role",
+    "idx_counterparties_type", "idx_customers_active",
+    "idx_driver_carriers_active", "idx_driver_carriers_carrier",
+    "idx_driver_carriers_driver", "idx_drivers_active",
+    "idx_drivers_default_carrier", "idx_drivers_full_name",
+    "idx_etrn_incoming_id_file", "idx_etrn_incoming_sha",
+    "idx_legal_docs_category", "idx_legal_docs_number",
+    "idx_legal_docs_publish", "idx_legal_docs_source",
+    "idx_vehicles_carrier", "idx_vehicles_contract", "idx_vehicles_vin",
+})
+
+_SQL_IDENTIFIERS = SQL_TABLES | SQL_COLUMNS | SQL_ALIASES | SQL_INDEXES
+
+
+def quote_ident(name: str) -> str:
+    """
+    Заключает разрешённый SQL-идентификатор в двойные кавычки.
+
+    Имя проверяется по явному белому списку таблиц, колонок, индексов и
+    псевдонимов (регистр учитывается). Допускается квалифицированное имя
+    вида ``псевдоним.колонка``: каждая часть проверяется отдельно.
+
+    :param name: имя таблицы, колонки, индекса или псевдонима;
+    :return: имя в двойных кавычках (части квалифицированного имени — по
+        отдельности);
+    :raises ValueError: пустое/нестроковое имя или имя не из белого списка.
+    """
+    if not isinstance(name, str) or not name:
+        raise ValueError("Недопустимый SQL-идентификатор: ожидается непустая строка")
+    parts = name.split(".")
+    if len(parts) > 2 or any(not part or part not in _SQL_IDENTIFIERS for part in parts):
+        raise ValueError(
+            f"Недопустимый SQL-идентификатор: {name!r}. "
+            "Разрешены только имена из белого списка."
+        )
+    return ".".join(f'"{part}"' for part in parts)
+
+
+def _legacy_ddl_ident(name: str) -> str:
+    """
+    Проверяет идентификатор белым списком и возвращает его без кавычек.
+
+    Нужен только для DDL, текст которого хранится в sqlite_master: снимок
+    схемы сверяет этот текст байт в байт, поэтому кавычки там изменили бы
+    снимок. После проверки ``quote_ident`` имя безопасно и без кавычек.
+    """
+    quote_ident(name)
+    return name
+
+
+def _create_index_ddl(index_name: str, target: str) -> str:
+    """
+    Собирает прежний текст CREATE INDEX после проверки всех идентификаторов.
+
+    ``target`` — ``таблица(колонка[, колонка COLLATE NOCASE])`` из INDEXES.
+    Формат DDL не меняется намеренно: его текст входит в снимок схемы.
+    """
+    quote_ident(index_name)
+    text = target.strip()
+    left, sep, rest = text.partition("(")
+    if not sep or not text.endswith(")") or not left.strip() or not rest[:-1].strip():
+        raise ValueError(f"Недопустимая цель индекса: {target!r}")
+    quote_ident(left.strip())
+    for item in rest[:-1].split(","):
+        tokens = item.strip().split()
+        if not tokens:
+            raise ValueError(f"Недопустимая цель индекса: {target!r}")
+        quote_ident(tokens[0])
+        if len(tokens) == 1:
+            continue
+        if len(tokens) == 3 and tokens[1].upper() == "COLLATE" and tokens[2].upper() == "NOCASE":
+            continue
+        raise ValueError(f"Недопустимая цель индекса: {target!r}")
+    return f"CREATE INDEX IF NOT EXISTS {index_name} ON {target}"
 
 
 # Индексы по часто используемым полям (Шаг 2 оптимизации производительности).
@@ -82,7 +223,7 @@ SOFT_DELETE_TABLES = ("drivers", "customers", "carriers")
 
 def _column_exists(cursor: sqlite3.Cursor, table: str, column: str) -> bool:
     """Проверяет, существует ли колонка в таблице."""
-    cursor.execute(f"PRAGMA table_info({table})")
+    cursor.execute(f"PRAGMA table_info({quote_ident(table)})")
     cols = [row[1] for row in cursor.fetchall()]
     return column in cols
 
@@ -116,6 +257,10 @@ def _table_exists(cursor: sqlite3.Cursor, table_name: str) -> bool:
 
 def create_all(conn: sqlite3.Connection) -> None:
     """Создаёт таблицы базы (CREATE TABLE IF NOT EXISTS) и фиксирует их."""
+    # Локальный импорт разрывает кольцо: crud-модули импортируют quote_ident
+    # из этого модуля, а здесь нужны их CREATE TABLE SQL.
+    from db.crud import agent_history, agent_memory, api_usage
+
     cursor = conn.cursor()
 
     # ── drivers ──
@@ -546,7 +691,7 @@ def create_indexes(cursor: sqlite3.Cursor) -> None:
     created = 0
     for index_name, target in INDEXES:
         try:
-            cursor.execute(f"CREATE INDEX IF NOT EXISTS {index_name} ON {target}")
+            cursor.execute(_create_index_ddl(index_name, target))
             created += 1
         except sqlite3.DatabaseError as e:
             logger.warning(f"Не удалось создать индекс {index_name} ON {target}: {e}")
@@ -556,7 +701,12 @@ def create_indexes(cursor: sqlite3.Cursor) -> None:
 
 __all__ = [
     "INDEXES",
+    "SQL_ALIASES",
+    "SQL_COLUMNS",
+    "SQL_INDEXES",
+    "SQL_TABLES",
     "SOFT_DELETE_TABLES",
     "create_all",
     "create_indexes",
+    "quote_ident",
 ]

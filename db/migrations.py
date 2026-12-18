@@ -28,7 +28,14 @@ from core.security import restrict_to_current_user as _default_restrict
 
 from db import connection, fts, schema
 from db.crud import agent_history, agent_memory
-from db.schema import INDEXES, SOFT_DELETE_TABLES, _column_exists, _index_exists
+from db.schema import (
+    INDEXES,
+    SOFT_DELETE_TABLES,
+    _column_exists,
+    _index_exists,
+    _legacy_ddl_ident,
+    quote_ident,
+)
 from db.schema import _table_exists
 
 logger = logging.getLogger("db.migrations")
@@ -180,7 +187,9 @@ def run(
     for col_name, col_type in needed_columns:
         if not _column_exists(cursor, "drivers", col_name):
             try:
-                cursor.execute(f"ALTER TABLE drivers ADD COLUMN {col_name} {col_type}")
+                cursor.execute(
+                    f"ALTER TABLE drivers ADD COLUMN {_legacy_ddl_ident(col_name)} {col_type}"
+                )
                 logger.info(f"Добавлена колонка drivers.{col_name}")
             except Exception as e:
                 logger.warning(f"Не удалось добавить колонку {col_name}: {e}")
@@ -223,7 +232,7 @@ def run(
         if not _column_exists(cursor, "vehicles", column):
             try:
                 cursor.execute(
-                    f"ALTER TABLE vehicles ADD COLUMN {column} {sql_type}"
+                    f"ALTER TABLE vehicles ADD COLUMN {_legacy_ddl_ident(column)} {sql_type}"
                 )
                 logger.info(f"Добавлена колонка vehicles.{column}")
             except Exception as e:
@@ -262,7 +271,9 @@ def run(
     ):
         if not _column_exists(cursor, "contracts", column):
             try:
-                cursor.execute(f"ALTER TABLE contracts ADD COLUMN {column} {sql_type}")
+                cursor.execute(
+                    f"ALTER TABLE contracts ADD COLUMN {_legacy_ddl_ident(column)} {sql_type}"
+                )
                 logger.info(f"Добавлена колонка contracts.{column}")
             except Exception as e:
                 logger.warning(f"Не удалось добавить contracts.{column}: {e}")
@@ -292,7 +303,9 @@ def run(
             continue
         for attempt in (1, 2):
             try:
-                cursor.execute(f"ALTER TABLE contracts ADD COLUMN {column} TEXT")
+                cursor.execute(
+                    f"ALTER TABLE contracts ADD COLUMN {_legacy_ddl_ident(column)} TEXT"
+                )
                 logger.info(f"Добавлена колонка contracts.{column}")
                 break
             except Exception as e:
@@ -324,7 +337,8 @@ def run(
             if not _column_exists(cursor, table, column):
                 try:
                     cursor.execute(
-                        f"ALTER TABLE {table} ADD COLUMN {column} {sql_type}"
+                        f"ALTER TABLE {_legacy_ddl_ident(table)} "
+                        f"ADD COLUMN {_legacy_ddl_ident(column)} {sql_type}"
                     )
                     logger.info(f"Добавлена колонка {table}.{column}")
                 except Exception as e:
@@ -344,7 +358,7 @@ def run(
         if not _column_exists(cursor, "address_book", column):
             try:
                 cursor.execute(
-                    f"ALTER TABLE address_book ADD COLUMN {column} {sql_type}"
+                    f"ALTER TABLE address_book ADD COLUMN {_legacy_ddl_ident(column)} {sql_type}"
                 )
                 logger.info(f"Добавлена колонка address_book.{column}")
             except Exception as e:
@@ -380,7 +394,7 @@ def run(
         if not _column_exists(cursor, "address_book", column):
             try:
                 cursor.execute(
-                    f"ALTER TABLE address_book ADD COLUMN {column} {sql_type}"
+                    f"ALTER TABLE address_book ADD COLUMN {_legacy_ddl_ident(column)} {sql_type}"
                 )
                 logger.info(f"Добавлена колонка address_book.{column}")
             except Exception as e:
@@ -407,7 +421,8 @@ def run(
         if not _column_exists(cursor, table, "is_deleted"):
             try:
                 cursor.execute(
-                    f"ALTER TABLE {table} ADD COLUMN is_deleted INTEGER DEFAULT 0"
+                    f"ALTER TABLE {_legacy_ddl_ident(table)} "
+                    f"ADD COLUMN {_legacy_ddl_ident('is_deleted')} INTEGER DEFAULT 0"
                 )
                 logger.info(
                     f"Добавлена колонка {table}.is_deleted (мягкое удаление)"
@@ -418,7 +433,8 @@ def run(
     for table in SOFT_DELETE_TABLES:
         try:
             cursor.execute(
-                f"UPDATE {table} SET is_deleted = 0 WHERE is_deleted IS NULL"
+                f"UPDATE {quote_ident(table)} SET {quote_ident('is_deleted')} = 0 "
+                f"WHERE {quote_ident('is_deleted')} IS NULL"
             )
         except sqlite3.DatabaseError as e:
             logger.warning(f"Не удалось проставить is_deleted = 0 в {table}: {e}")

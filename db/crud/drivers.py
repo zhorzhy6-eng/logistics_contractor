@@ -29,6 +29,7 @@ from core.utils.fuzzy import case_variants, normalize_term
 from db import fts
 from db.connection import get_connection
 from db.crud.search import ensure_fts_fresh, search_by_levels
+from db.schema import quote_ident
 
 logger = logging.getLogger("db.crud.drivers")
 
@@ -589,7 +590,7 @@ def _active_link_sql(prefix: str = "") -> str:
 
     :param prefix: префикс таблицы («dc.»), если запрос с JOIN.
     """
-    column = f"{prefix}ended_at"
+    column = quote_ident(f"{prefix}ended_at")
     return f"({column} IS NULL OR {column} = '')"
 
 #: То же условие без префикса таблицы — для запросов к одной driver_carriers.
