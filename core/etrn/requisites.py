@@ -35,8 +35,13 @@ __all__ = [
 
 
 def digits_only(value: Any) -> str:
-    """Только цифры значения (пробелы и дефисы отбрасываются)."""
-    return "".join(ch for ch in str(value or "") if ch.isdigit())
+    """
+    Только десятичные цифры значения (пробелы, дефисы и прочее отбрасываются).
+
+    Именно isdecimal(), а не isdigit(): надстрочные «²»/«³» — тоже isdigit(),
+    но int() их не разбирает, и контрольные суммы падали бы с ValueError.
+    """
+    return "".join(ch for ch in str(value or "") if ch.isdecimal())
 
 
 def _inn_checksum(digits: str, weights: tuple) -> int:

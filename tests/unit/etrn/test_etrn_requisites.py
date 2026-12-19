@@ -7,6 +7,8 @@
 организации, поэтому проверка стоит до отправки накладной.
 """
 
+import pytest
+
 from core.etrn.requisites import (
     digits_only,
     inn_is_valid,
@@ -71,3 +73,41 @@ def test_ogrnip_shape():
 def test_ogrn_problems_message():
     problems = ogrn_problems("1027700132196")
     assert problems and "контрольная цифра" in problems[0]
+
+
+# ── S4.1-FIX-2: надстрочные цифры (isdigit(), но не int()) ────────────
+
+
+@pytest.mark.parametrize("value", [
+    "²" * 9, "³" * 9, "77070100²", "7707⁰1001",
+])
+def test_kpp_superscript_digits_are_not_valid(value):
+    """«²» проходит isdigit(), но это не цифра КПП — False, не True."""
+    assert kpp_is_valid(value) is False
+
+
+@pytest.mark.parametrize("value", [
+    "²" * 10, "²" * 12, "770708389²", "77070838²9",
+])
+def test_inn_superscript_digits_do_not_raise(value):
+    """Валидатор ИНН возвращает bool/список, а не ValueError из int()."""
+    assert inn_is_valid(value) is False
+    problems = inn_problems(value)
+    assert isinstance(problems, list) and problems
+
+
+@pytest.mark.parametrize("value", ["²" * 13, "²" * 15, "102770013219²"])
+def test_ogrn_superscript_digits_do_not_raise(value):
+    """Валидатор ОГРН/ОГРНИП возвращает bool/список, а не ValueError."""
+    assert ogrn_is_valid(value) is False
+    problems = ogrn_problems(value)
+    assert isinstance(problems, list) and problems
+
+
+def test_digits_only_drops_superscript_digits():
+    """digits_only оставляет только десятичные цифры (int() их разбирает)."""
+    assert digits_only("²") == ""
+    assert digits_only("12²34") == "1234"
+    assert digits_only("²³") == ""
+    for ch in digits_only("0123456789²³١"):
+        assert int(ch) >= 0

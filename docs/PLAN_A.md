@@ -963,6 +963,17 @@ M5 по-прежнему **0**. **S4.1 не закрыт**: `tests/property/`
 ещё не создан, ≥150 property-кейсов не написано. Продолжение — по отдельной
 команде Сергея.
 
+**S4.1-FIX-2 (19.12.2026): дефекты продолжения S4.1 исправлены.**
+Повод — стоп-правило S4.1 при продолжении после S4.1-FIX: property-зонды
+нашли дефекты A (`split_salon_name` — смешанный хвост после `влд.` / `офис` /
+`корп` / `стр` / `кв.` / `этаж` / `литер` терял адресный фрагмент) и B
+(`requisites.digits_only` — `isdigit()` пропускал «²»: ложный КПП и
+ValueError ИНН/ОГРН); замечание C (`resolve_rate(default="Без НДС")`) —
+исправлено заодно. Правки: `_starts_with_address_marker` проверяет первое
+слово по `_HOUSE_NUMBER_MARKERS`; `digits_only` — `isdecimal()`;
+`resolve_rate` сохраняет метку `default`. +42 unit-кейса (unit 4 148 / 6
+skipped, ruff 0; M5 = 0); S4.1 не закрыт — набор `tests/property/` впереди.
+
 **S4.2. Порог покрытия и CI UI.**
 Файлы: `.github/workflows/tests.yml`.
 Что: `--cov-fail-under` для unit+integration (цель ≥ 80 %); **закрыть дыру

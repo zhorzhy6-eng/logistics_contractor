@@ -213,7 +213,13 @@ def _cut_known_name(address: str, salon_name: str) -> Optional[str]:
 def _starts_with_address_marker(text: str) -> bool:
     """Сегмент начинается с адресного элемента («строение 11 …»), а не с имени."""
     low = str(text or "").strip().lower()
-    return any(low.startswith(marker) for marker in _ADDRESS_MARKERS)
+    if any(low.startswith(marker) for marker in _ADDRESS_MARKERS):
+        return True
+    # Маркеры дома/помещения из _HOUSE_NUMBER_MARKERS бывают с точкой и без:
+    # «влд. 4», «влд 4», «офис 3», «корп 2», «кв. 5». Сравниваем первое слово
+    # целиком, чтобы не принять за адрес «Этажерку» или «Офисный…».
+    head = re.match(r"[а-яёa-z]+", low)
+    return bool(head and head.group(0) in _HOUSE_NUMBER_MARKERS)
 
 
 def _split_mixed_tail(segment: str) -> Optional[Tuple[str, str]]:

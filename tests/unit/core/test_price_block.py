@@ -20,7 +20,13 @@ from core.data.price_block import (
     resolve_rate,
     to_float,
 )
-from core.data.vat import DEFAULT_VAT_RATE, VAT_FREE, vat_rate_number
+from core.data.vat import (
+    DEFAULT_VAT_RATE,
+    VAT_FREE,
+    VAT_RATES,
+    normalize_vat_rate,
+    vat_rate_number,
+)
 
 
 # ── числа и ставки ─────────────────────────────────────────────────────
@@ -117,6 +123,26 @@ def test_resolve_rate_valid_string_beats_conflicting_number(rate, number, expect
     result = resolve_rate(rate, number)
     assert result == expected
     assert result[1] == vat_rate_number(result[0])
+
+
+@pytest.mark.parametrize("default", VAT_RATES)
+def test_resolve_rate_default_keeps_label(default):
+    """Ставка по умолчанию — тоже подпись: «Без НДС» не превращается в «0%»."""
+    assert resolve_rate(None, None, default=default) == (
+        default, vat_rate_number(default)
+    )
+
+
+@pytest.mark.parametrize("default, expected", [
+    ("без ндс", "Без НДС"),
+    (" 0 ", "0%"),
+    ("22", "22%"),
+])
+def test_resolve_rate_default_normalizes_label(default, expected):
+    """Регистр и пробелы в default не теряют известную подпись ставки."""
+    assert resolve_rate("20%", "nan", default=default) == (
+        expected, vat_rate_number(expected)
+    )
 
 
 # ── срок оплаты ────────────────────────────────────────────────────────

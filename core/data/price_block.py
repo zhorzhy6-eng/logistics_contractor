@@ -151,6 +151,12 @@ def resolve_rate(
     number = rate_number(vat_rate_num)
     if number is None:
         number = vat_rate_number(default)
+        # Ставка по умолчанию — тоже подпись: «Без НДС» нельзя печатать как
+        # «0%» (это разные значения в бланке), поэтому известную метку
+        # сохраняем, а из числа собираем подпись только для неизвестной.
+        default_label = normalize_vat_rate(default)
+        if default_label:
+            return default_label, number
     return format_rate(number), number
 
 
