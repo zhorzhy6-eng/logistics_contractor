@@ -3,9 +3,10 @@
 """
 Раскладка тестов по слоям после Этапа 7 (16.10.2026).
 
-Проверяет не поведение приложения, а СТРУКТУРУ набора тестов: три слоя
-(`unit`, `integration`, `ui`), обязательные группы внутри каждого, отсутствие
-забытых файлов в корне `tests/`, целостность путей и границ между слоями.
+Проверяет не поведение приложения, а СТРУКТУРУ набора тестов: четыре слоя
+(`unit`, `integration`, `ui`, `property`), обязательные группы внутри каждого,
+отсутствие забытых файлов в корне `tests/`, целостность путей и границ между
+слоями.
 
 Зачем отдельный файл: переезд 142 тестов — операция механическая, и её
 результат легко проверить глазами «вроде всё на месте». Этот файл проверяет
@@ -37,6 +38,9 @@ REQUIRED_GROUPS = {
              "infrastructure", "tools"),
     "integration": ("db", "services", "infrastructure", "tools"),
     "ui": ("main_window", "widgets", "windows", "agent_widget", "tabs"),
+    # Слой property (PLAN-A S4.1, 19.12.2026): файлы лежат прямо в корне
+    # слоя, обязательных подгрупп нет — все пять модулей S4.1 в одном слое.
+    "property": (),
 }
 
 #: Сколько файлов легло в каждый слой (карта подэтапа 1.A, docs/STATE.md).
@@ -237,7 +241,9 @@ REQUIRED_GROUPS = {
 #: unit 131 → 132.
 #: 19.12.2026, PLAN-A S3.4: добавлен `tests/unit/infrastructure/test_http_client.py`
 #: (Session/Retry, единые таймауты, 429/500/таймаут, логгер) — unit 132 → 133.
-EXPECTED_FILES = {"unit": 133, "integration": 44, "ui": 98}
+#: 19.12.2026, PLAN-A S4.1: добавлен слой `property` — 5 файлов (даты,
+#: реквизиты, price_block, num_to_words, address_utils; 168 property-кейсов).
+EXPECTED_FILES = {"unit": 133, "integration": 44, "ui": 98, "property": 5}
 
 #: Файлы, которым положено остаться в корне tests/.
 ROOT_KEEP = {"conftest.py", "test_tests_layout.py"}
@@ -359,7 +365,7 @@ def test_root_has_conftest():
 
 
 def test_every_test_file_lives_in_a_layer():
-    """Каждый тест лежит в одном из трёх слоёв, а не в корне или в data/."""
+    """Каждый тест лежит в одном из четырёх слоёв, а не в корне или в data/."""
     layers = set(REQUIRED_GROUPS)
     outside = []
     for path in all_test_files():

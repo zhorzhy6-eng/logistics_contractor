@@ -974,6 +974,16 @@ ValueError ИНН/ОГРН); замечание C (`resolve_rate(default="Без
 `resolve_rate` сохраняет метку `default`. +42 unit-кейса (unit 4 148 / 6
 skipped, ruff 0; M5 = 0); S4.1 не закрыт — набор `tests/property/` впереди.
 
+**S4.1 «Property-based» ЗАКРЫТ 19.12.2026.**
+Создан слой `tests/property/` (5 файлов + `conftest.py`): 168 `@given` по
+пяти модулям — `dates` 20, `requisites` 31, `price_block` 49, `num_to_words`
+26, `address_utils` 42; M5 0 → **168** (цель ≥150). Профиль Hypothesis —
+в `tests/property/conftest.py` (`deadline=None`, `max_examples=200`, база
+примеров `tests/_tmp/_hypothesis_property`). `tests/test_tests_layout.py`
+знает четыре слоя (`property` — 5 файлов, без подгрупп) — **613 passed**.
+`tests/unit` + `tests/property` — **4 316 passed / 6 skipped**, `tests/property`
+— **168 passed** (14,69 с), ruff 0. Прод-код не менялся; S4.2 впереди.
+
 **S4.2. Порог покрытия и CI UI.**
 Файлы: `.github/workflows/tests.yml`.
 Что: `--cov-fail-under` для unit+integration (цель ≥ 80 %); **закрыть дыру
