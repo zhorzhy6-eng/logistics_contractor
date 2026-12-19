@@ -148,6 +148,11 @@ METHOD_HOMES = {
         # Задача 3 (07.11.2026): форма и НДС связанного договора из
         # текущего окна Экспедиторства.
         "_linked_price_defaults",
+        # Задача 4 (19.12.2026): зеркало переехало в «Стоимость услуг»;
+        # зеркал может быть несколько.
+        "_linked_choices_from_tab", "_linked_validation_problem",
+        "_focus_linked_problem", "_create_linked_contracts",
+        "_show_linked_results", "_show_many_created",
         # Журнал (08.12.2026): созданный договор сразу становится строкой
         # журнала вместе с настоящей папкой рейса.
         "_register_contract_in_journal",

@@ -94,6 +94,9 @@ class StubTargetWindow:
         #: None — обычная генерация; "" — оператор отменил; путь — готовый.
         self.generate_result = None
         self.generate_confirmed = None
+        #: Значения `unique_name` по вызовам генерации (задача 4).
+        self.unique_names = []
+        self.generate_calls = 0
 
     def mirror_conflicts(self, plan):
         self.calls.append(("conflicts", list(plan.conflicts)))
@@ -109,16 +112,26 @@ class StubTargetWindow:
         self.vat_rate = vat_rate
         return True
 
-    def generate_document(self, confirm=True, output_dir=None):
+    def generate_document(self, confirm=True, output_dir=None, unique_name=False):
+        # Кортеж вызова — прежней формы (для старых утверждений), а
+        # unique_name запоминается отдельно.
         self.calls.append(("generate", confirm))
         self.generate_confirmed = confirm
+        self.unique_names.append(bool(unique_name))
+        self.generate_calls += 1
         if self.generate_result == "":
             return ""
         if self.generate_result:
             return self.generate_result
         folder = Path(output_dir or self.output_dir)
         folder.mkdir(parents=True, exist_ok=True)
-        path = folder / "Связанный документ.docx"
+        if self.generate_calls == 1:
+            name = "Связанный документ.docx"
+        else:
+            # Как настоящий генератор: второй документ того же типа не
+            # затирает первый, а получает свободное имя.
+            name = f"Связанный документ ({self.generate_calls}).docx"
+        path = folder / name
         path.write_text("stub", encoding="utf-8")
         return str(path)
 
@@ -140,6 +153,19 @@ class FakeManager:
         if contract_type in self._types:
             return self._window
         return None
+
+
+class MultiWindowManager:
+    """Менеджер окон с разными окнами-целями по типам (несколько зеркал)."""
+
+    def __init__(self, windows):
+        self._windows = dict(windows)
+
+    def contract_types(self):
+        return tuple(self._windows)
+
+    def window_for(self, contract_type):
+        return self._windows.get(contract_type)
 
 
 class FakeExpeditionGenerator:
@@ -216,11 +242,24 @@ def window(qt_app, isolated_db, monkeypatch):
     clear_source_windows()
 
 
-def _choose(window, monkeypatch, target_type="", amount=0.0):
-    """Оператор «уже выбрал» режим в диалоге."""
-    choice = LinkedContractChoice(target_type=target_type, amount=amount)
-    monkeypatch.setattr(window, "_ask_linked_contract", Recorder(result=choice))
-    return choice
+def _choose(window, monkeypatch, target_type="", amount=0.0,
+            entity_type="", vat_rate=""):
+    """
+    Оператор выбрал зеркало в зоне «Стоимость услуг» (или не выбрал ни одного).
+
+    Раньше helper подменял `_ask_linked_contract` — модального диалога больше
+    нет. Теперь выбираем так же, как оператор: добавляем карточку в правую
+    колонку блока «Стоимость услуг».
+    """
+    panel = window.contract_tab.linked_panel
+    panel.set_target_titles(window._linked_target_titles())
+    panel.clear_rows()
+    if target_type:
+        panel.add_row(
+            target_type=target_type, amount=amount,
+            entity_type=entity_type, vat_rate=vat_rate,
+        )
+    return panel.choices()
 
 
 def _prepare(window, monkeypatch, tmp_path, plan=None, manager_types=None,
@@ -368,8 +407,11 @@ def test_conflicts_no_keeps_data_but_sets_amount_and_generates(
 # Отмена и ветки без пары
 # ─────────────────────────────────────────────────────────────
 
-def test_cancel_creates_nothing(window, monkeypatch, tmp_path):
+def test_cancel_in_legacy_dialog_creates_nothing(window, monkeypatch, tmp_path):
+    """Резервный путь: у вкладки нет зоны зеркала — работает прежний диалог."""
     _stub, generator = _prepare(window, monkeypatch, tmp_path)
+    # Вкладка без встроенной зоны: метода linked_choices нет.
+    monkeypatch.setattr(window.contract_tab, "linked_choices", None)
     monkeypatch.setattr(
         window, "_ask_linked_contract", Recorder(result=None)
     )
@@ -379,6 +421,34 @@ def test_cancel_creates_nothing(window, monkeypatch, tmp_path):
     assert generator.calls == 0
     assert not (tmp_path / "expedition").exists()
     assert not (tmp_path / "target").exists()
+
+
+def test_mirrors_do_not_open_the_old_dialog(window, monkeypatch, tmp_path):
+    """Модального «Создание договора» больше нет: выбор уже сделан в зоне."""
+    _stub, _generator = _prepare(window, monkeypatch, tmp_path, plan=FakePlan())
+    _choose(window, monkeypatch, "formika", 1000.0)
+    asked = Recorder(result=None)
+    monkeypatch.setattr(window, "_ask_linked_contract", asked)
+    monkeypatch.setattr(window, "_show_pair_created", Recorder())
+    monkeypatch.setattr(window, "_show_contract_created", Recorder())
+
+    window._on_create_contract()
+
+    assert asked.called is False
+
+
+def test_no_mirrors_does_not_open_the_old_dialog(window, monkeypatch, tmp_path):
+    """Зеркал нет — создаётся только Экспедиторство, без лишнего вопроса."""
+    _stub, generator = _prepare(window, monkeypatch, tmp_path, plan=FakePlan())
+    _choose(window, monkeypatch)
+    asked = Recorder(result=None)
+    monkeypatch.setattr(window, "_ask_linked_contract", asked)
+    monkeypatch.setattr(window, "_show_contract_created", Recorder())
+
+    window._on_create_contract()
+
+    assert generator.calls == 1
+    assert asked.called is False
 
 
 def test_only_expedition_creates_one_file(window, monkeypatch, tmp_path):
@@ -456,8 +526,208 @@ def test_cancelled_target_generation_warns(window, monkeypatch, tmp_path):
 
 
 # ─────────────────────────────────────────────────────────────
+# Несколько зеркал в одном прогоне (задача 4)
+# ─────────────────────────────────────────────────────────────
+
+def _prepare_many(window, monkeypatch, tmp_path, target_types):
+    """Окна-цели на каждый тип + менеджер: несколько зеркал в одном прогоне."""
+    windows = {}
+    for index, target_type in enumerate(target_types):
+        stub = StubTargetWindow(tmp_path / f"target_{index}_{target_type}")
+        stub.CONTRACT_TYPE = target_type
+        windows[target_type] = stub
+    manager = MultiWindowManager(windows)
+    for stub in windows.values():
+        stub.manager = manager  # сильная ссылка: реестр держит слабую
+    register_window_manager(manager)
+    monkeypatch.setattr(
+        contract_module, "supported_targets", Recorder(result=frozenset(windows))
+    )
+
+    def fake_mirror(target_window, target_type, main_window=None):
+        return FakePlan()
+
+    monkeypatch.setattr(contract_module, "mirror_from_expedition", fake_mirror)
+    generator = FakeExpeditionGenerator(tmp_path / "expedition")
+    monkeypatch.setattr(window, "contract_generator", generator)
+    return windows, generator
+
+
+def _fill_panel(window, rows):
+    """Заполняет правую колонку так, как это сделал бы оператор."""
+    panel = window.contract_tab.linked_panel
+    panel.set_target_titles(window._linked_target_titles())
+    panel.clear_rows()
+    for target_type, amount in rows:
+        panel.add_row(target_type=target_type, amount=amount)
+
+
+def test_two_mirrors_different_types_create_two_documents(
+        window, monkeypatch, tmp_path):
+    """Два зеркала разных типов — два документа, у каждого своя сумма."""
+    windows, generator = _prepare_many(
+        window, monkeypatch, tmp_path, ("formika", "logistiks_rus")
+    )
+    _fill_panel(window, [("formika", 120000.0), ("logistiks_rus", 150000.0)])
+    shown = Recorder()
+    pair_shown = Recorder()
+    single_shown = Recorder()
+    monkeypatch.setattr(window, "_show_many_created", shown)
+    monkeypatch.setattr(window, "_show_pair_created", pair_shown)
+    monkeypatch.setattr(window, "_show_contract_created", single_shown)
+
+    window._on_create_contract()
+
+    assert generator.calls == 1
+    assert windows["formika"].amount == pytest.approx(120000.0)
+    assert windows["logistiks_rus"].amount == pytest.approx(150000.0)
+    assert shown.called is True
+    expedition_path, linked_paths, failures = shown.calls[0][0]
+    assert str(expedition_path).endswith("Договор Экспедиторства.docx")
+    assert len(linked_paths) == 2
+    assert failures == []
+    assert pair_shown.called is False
+    assert single_shown.called is False
+    assert _output_files(tmp_path / "target_0_formika") == [
+        "Связанный документ.docx"
+    ]
+    assert _output_files(tmp_path / "target_1_logistiks_rus") == [
+        "Связанный документ.docx"
+    ]
+
+
+def test_two_mirrors_same_type_second_uses_unique_file_name(
+        window, monkeypatch, tmp_path):
+    """Два зеркала одного типа: второе не затирает первый документ."""
+    stub, generator = _prepare(window, monkeypatch, tmp_path, plan=FakePlan())
+    _fill_panel(window, [("formika", 100000.0), ("formika", 110000.0)])
+    shown = Recorder()
+    monkeypatch.setattr(window, "_show_many_created", shown)
+    monkeypatch.setattr(window, "_show_pair_created", Recorder())
+
+    window._on_create_contract()
+
+    assert generator.calls == 1
+    assert stub.unique_names == [False, True]
+    amounts = [call[1] for call in stub.calls if call[0] == "amount"]
+    assert amounts == [pytest.approx(100000.0), pytest.approx(110000.0)]
+    assert _output_files(tmp_path / "target") == [
+        "Связанный документ (2).docx", "Связанный документ.docx",
+    ]
+    assert shown.called is True
+
+
+def test_mirror_with_zero_amount_stops_before_generation(
+        window, monkeypatch, tmp_path):
+    """Карточка с нулевой суммой останавливает создание и показывает поле."""
+    _stub, generator = _prepare(window, monkeypatch, tmp_path, plan=FakePlan())
+    _fill_panel(window, [("formika", 100000.0), ("formika", 0.0)])
+    warn = Recorder()
+    focus = Recorder(result=True)
+    monkeypatch.setattr(QMessageBox, "warning", staticmethod(warn))
+    monkeypatch.setattr(window.contract_tab, "focus_linked_problem", focus)
+    showed = Recorder()
+    monkeypatch.setattr(window, "_show_many_created", showed)
+    monkeypatch.setattr(window, "_show_pair_created", showed)
+    monkeypatch.setattr(window, "_show_contract_created", showed)
+
+    window._on_create_contract()
+
+    assert generator.calls == 0
+    assert warn.called is True
+    text = warn.calls[0][0][2]
+    assert "Зеркало 2" in text
+    assert "сумму" in text
+    assert focus.called is True
+    assert showed.called is False
+
+
+def test_one_failed_mirror_does_not_cancel_others(
+        window, monkeypatch, tmp_path):
+    """Одно зеркало не создалось — остальные всё равно создаются."""
+    windows, generator = _prepare_many(
+        window, monkeypatch, tmp_path, ("formika", "logistiks_rus")
+    )
+    windows["formika"].generate_result = ""
+    _fill_panel(window, [("formika", 100000.0), ("logistiks_rus", 150000.0)])
+    shown = Recorder()
+    monkeypatch.setattr(window, "_show_many_created", shown)
+    monkeypatch.setattr(window, "_show_contract_created", Recorder())
+
+    window._on_create_contract()
+
+    assert generator.calls == 1
+    _expedition, linked_paths, failures = shown.calls[0][0]
+    assert len(linked_paths) == 1
+    assert len(failures) == 1
+    assert "Формика" in failures[0]
+    assert windows["logistiks_rus"].generate_calls == 1
+
+
+def test_exception_in_one_mirror_does_not_cancel_others(
+        window, monkeypatch, tmp_path):
+    """Исключение в одном зеркале становится причиной, а не отменой остальных."""
+    windows, generator = _prepare_many(
+        window, monkeypatch, tmp_path, ("formika", "logistiks_rus")
+    )
+
+    def broken(confirm=True, output_dir=None, unique_name=False):
+        raise RuntimeError("сбой генератора")
+
+    monkeypatch.setattr(windows["formika"], "generate_document", broken)
+    _fill_panel(window, [("formika", 100000.0), ("logistiks_rus", 150000.0)])
+    shown = Recorder()
+    monkeypatch.setattr(window, "_show_many_created", shown)
+    monkeypatch.setattr(window, "_show_contract_created", Recorder())
+
+    window._on_create_contract()
+
+    assert generator.calls == 1
+    _expedition, linked_paths, failures = shown.calls[0][0]
+    assert len(linked_paths) == 1
+    assert len(failures) == 1
+    assert "сбой генератора" in failures[0]
+    assert windows["logistiks_rus"].generate_calls == 1
+
+
+# ─────────────────────────────────────────────────────────────
 # Список типов для диалога
 # ─────────────────────────────────────────────────────────────
+
+def test_main_window_builds_mirror_targets_from_registered_manager(
+        qt_app, window, monkeypatch):
+    """
+    При сборке окна вкладка сама получает цели зеркала от менеджера.
+
+    Проверка стыка: `MainWindow._build_tabs` → `set_linked_target_titles`.
+    Окно `window` из фикстуры построено без менеджера, поэтому строим новое —
+    уже после регистрации менеджера (в приложении менеджер регистрируется
+    до создания окна, см. main.py).
+    """
+    from ui.main_window import MainWindow
+
+    stub = StubTargetWindow("unused")
+    manager = FakeManager(("perevozka", "formika"), stub)
+    stub.manager = manager  # сильная ссылка: реестр держит слабую
+    register_window_manager(manager)
+    monkeypatch.setattr(
+        contract_module, "supported_targets",
+        Recorder(result=frozenset({"formika", "logistiks_rus"})),
+    )
+
+    fresh = MainWindow()
+    try:
+        panel = fresh.contract_tab.linked_panel
+        assert panel.target_titles() == [("formika", "Формика")]
+        assert panel.add_button.isEnabled() is True
+    finally:
+        try:
+            fresh.system_theme_watcher.stop()
+        except Exception:  # noqa: BLE001 — наблюдателя может не быть
+            pass
+        fresh.force_close()
+        fresh.deleteLater()
+
 
 def test_linked_target_titles_are_manager_and_mirror_intersection(
         window, monkeypatch):
@@ -662,6 +932,7 @@ class FakeMessageBox:
     Question = 2
     ActionRole = 3
     AcceptRole = 4
+    Warning = 5
 
     instances = []
     #: Индекс кнопки, которую «нажимает» оператор в `exec_` (None — никакую).
@@ -745,3 +1016,41 @@ def test_pair_message_mentions_other_folder(window, monkeypatch, tmp_path):
 
     box = FakeMessageBox.instances[-1]
     assert f"Второй документ: {second.parent}" in box.info
+
+
+def test_many_message_lists_files_and_failures(window, monkeypatch, tmp_path):
+    """Сводное окно: все созданные файлы и что не получилось."""
+    FakeMessageBox.instances = []
+    FakeMessageBox.auto_click = None
+    monkeypatch.setattr(contract_module, "QMessageBox", FakeMessageBox)
+    opened = Recorder(result=True)
+    monkeypatch.setattr(window, "_open_folder", opened)
+    folder = tmp_path / "рейс"
+    folder.mkdir()
+    first = folder / "Договор Экспедиторства.docx"
+    second = folder / "Заявка_Логистикс_Рус.docx"
+    third = folder / "Заявка_Логистикс_Рус_v2.docx"
+    for path in (first, second, third):
+        path.write_text("x", encoding="utf-8")
+
+    window._show_many_created(
+        str(first), [str(second), str(third)], ["«Формика»: нет данных для переноса"]
+    )
+
+    box = FakeMessageBox.instances[-1]
+    assert box.text == "Договоры созданы, но не все"
+    assert box.icon == FakeMessageBox.Warning
+    assert box.title == "Связанные договоры"
+    assert [button.label for button in box.buttons] == ["Открыть папку", "OK"]
+    assert "Договор Экспедиторства.docx" in box.info
+    assert "Заявка_Логистикс_Рус.docx" in box.info
+    assert "Заявка_Логистикс_Рус_v2.docx" in box.info
+    assert "Не создано:" in box.info
+    assert "«Формика»: нет данных для переноса" in box.info
+    assert opened.called is False
+
+    FakeMessageBox.auto_click = 0
+    window._show_many_created(str(first), [str(second), str(third)], [])
+    assert FakeMessageBox.instances[-1].text == "Договоры созданы"
+    assert opened.called is True
+    assert opened.calls[-1][0][0] == str(folder)

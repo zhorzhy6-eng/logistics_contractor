@@ -341,6 +341,11 @@ class LayoutMixin(LayoutCustomizationMixin):
         self.vehicles_tab = VehiclesTab()
         self.trailer_tab = TrailerTab()
         self.contract_tab = ContractTab()
+        # Зеркало с китайской стороной живёт в блоке «Стоимость услуг»
+        # (правая колонка). Типы-цели — пересечение менеджера окон и ядра
+        # зеркала; вкладка сама про них не знает. Менеджер к этому моменту
+        # уже зарегистрирован (main.py), поэтому список готов сразу.
+        self.contract_tab.set_linked_target_titles(self._linked_target_titles())
 
         self.driver_tab.recognize_requested.connect(self._on_tab_recognize_requested)
         self.carrier_tab.recognize_requested.connect(self._on_tab_recognize_requested)

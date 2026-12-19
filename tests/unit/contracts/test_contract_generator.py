@@ -2534,6 +2534,61 @@ def test_two_documents_same_key_go_to_same_folder(light_generator,
         shutil.rmtree(first.parent, ignore_errors=True)
 
 
+def test_generate_unique_name_does_not_overwrite_first_document(
+    light_generator, contract_payload, work_dir
+):
+    """
+    Второй документ того же типа с тем же номером не затирает первый.
+
+    Так создаются несколько зеркал одного типа в одном прогоне: у них один
+    номер и дата, но это ДВА разных договора. unique_name=True занимает
+    свободное имя `..._v2.docx`, оставляя первый файл на месте.
+    """
+    first = Path(light_generator.generate(contract_payload,
+                                          output_dir=str(work_dir)))
+    second = Path(light_generator.generate(
+        contract_payload, output_dir=str(work_dir), unique_name=True
+    ))
+    try:
+        assert first.exists() and second.exists()
+        assert second != first
+        assert second.parent == first.parent
+        assert second.stem == first.stem + "_v2"
+        assert second.name.endswith("_v2.docx")
+    finally:
+        shutil.rmtree(first.parent, ignore_errors=True)
+
+
+def test_generate_unique_name_is_plain_when_no_file_exists(
+    light_generator, contract_payload, work_dir
+):
+    """Первый документ с unique_name=True получает обычное имя, без _v2."""
+    path = Path(light_generator.generate(
+        contract_payload, output_dir=str(work_dir), unique_name=True
+    ))
+    try:
+        assert "_v2" not in path.name
+        assert path.name.startswith("Договор-заявка_23092026-74_")
+    finally:
+        shutil.rmtree(path.parent, ignore_errors=True)
+
+
+def test_generate_default_still_overwrites_same_name(
+    light_generator, contract_payload, work_dir
+):
+    """Без unique_name повторная генерация, как и раньше, обновляет файл."""
+    first = Path(light_generator.generate(contract_payload,
+                                          output_dir=str(work_dir)))
+    first.write_bytes(b"old")
+    again = Path(light_generator.generate(contract_payload,
+                                          output_dir=str(work_dir)))
+    try:
+        assert again == first
+        assert first.read_bytes() != b"old"
+    finally:
+        shutil.rmtree(first.parent, ignore_errors=True)
+
+
 def test_two_documents_different_drivers_go_to_different_folders(
     light_generator, contract_payload, work_dir
 ):

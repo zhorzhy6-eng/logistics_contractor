@@ -22,7 +22,7 @@
 
 import logging
 import re
-from typing import Dict, Any, List, Optional
+from typing import Dict, Any, List, Optional, Tuple
 
 from PyQt5.QtWidgets import (
     QApplication, QWidget, QVBoxLayout, QFormLayout, QLineEdit,
@@ -53,6 +53,9 @@ from ui.address_book_dialog import AddressBookDialog
 from ui.customer_selection import (
     customer_title, find_customer, unique_customers,
     preferred_customer_index,
+)
+from ui.widgets.linked_contracts import (
+    CARRIER_SECTION_TITLE, LinkedContractChoice, LinkedContractsPanel,
 )
 from db.database import get_addresses, get_all_organizations, load_organization_by_id
 
@@ -507,15 +510,47 @@ class ContractTab(TabMixin, QWidget):
         layout.insertWidget(layout.indexOf(main_group) + 1, plan_group)
 
         # ═══════════════════════════════════════════════════════════
-        # ── СТОИМОСТЬ УСЛУГ ──
+        # ── СТОИМОСТЬ УСЛУГ: СЛЕВА ДОГОВОР, СПРАВА ЗЕРКАЛО ──
         # ═══════════════════════════════════════════════════════════
         # Форма стороны и ставка НДС выбираются ЗДЕСЬ (шаг «Ставки НДС»):
         # раньше форма была переключателем «Тип перевозчика», а «с НДС или
         # без» — радиокнопками, и это расходилось с видом перевозчика из
         # справочника. Теперь форма и ставка — один источник истины, а
         # `carrier_type` вкладка вычисляет из них (core/vat.py).
+        #
+        # Правая половина (19.12.2026, задание оператора): сюда переехало
+        # окно «Создание договора». Слева — договор с перевозчиком, справа —
+        # зеркало с китайской стороной; зеркал может быть несколько
+        # (например, Джитуры и Гаки), поэтому это список карточек, а не
+        # радиокнопки «одно из». Модального окна при «Создать договор»
+        # больше нет — весь выбор сделан здесь, до нажатия кнопки.
         price_group = QGroupBox("Стоимость услуг")
-        price_layout = QFormLayout(price_group)
+        self.price_group = price_group
+        price_layout = QHBoxLayout(price_group)
+        price_layout.setContentsMargins(16, 12, 16, 12)
+        price_layout.setSpacing(24)
+
+        # ── Левая колонка: договор с перевозчиком (прежние поля) ──
+        carrier_column = QWidget()
+        carrier_layout = QVBoxLayout(carrier_column)
+        carrier_layout.setContentsMargins(0, 0, 0, 0)
+        carrier_layout.setSpacing(6)
+
+        carrier_heading = QLabel(CARRIER_SECTION_TITLE)
+        carrier_heading.setObjectName("sectionHeading")
+        carrier_layout.addWidget(carrier_heading)
+
+        carrier_form = QFormLayout()
+        carrier_form.setContentsMargins(0, 0, 0, 0)
+        carrier_form.setHorizontalSpacing(12)
+        carrier_form.setVerticalSpacing(7)
+        carrier_form.setLabelAlignment(Qt.AlignRight | Qt.AlignVCenter)
+        carrier_layout.addLayout(carrier_form)
+        carrier_layout.addStretch()
+        price_layout.addWidget(carrier_column, 1)
+
+        #: Форма левой колонки — по ней тесты и подсказки читают подписи.
+        self.price_form = carrier_form
 
         self.entity_type = NoWheelComboBox()
         self.entity_type.addItems(list(ENTITY_TYPES))
@@ -525,7 +560,7 @@ class ContractTab(TabMixin, QWidget):
             "и это единственное место, где она выбирается: на вкладке "
             "«Перевозчик» форма подстраивается под это поле."
         )
-        price_layout.addRow("Форма (бланк)", self.entity_type)
+        carrier_form.addRow("Форма (бланк)", self.entity_type)
 
         self.vat_rate = NoWheelComboBox()
         self.vat_rate.addItems(list(VAT_RATES))
@@ -536,7 +571,7 @@ class ContractTab(TabMixin, QWidget):
             "специальные ставки УСН без вычетов, «0%» — ставка есть, налог "
             "нулевой."
         )
-        price_layout.addRow("Ставка НДС", self.vat_rate)
+        carrier_form.addRow("Ставка НДС", self.vat_rate)
 
         self.price_input = NoWheelDoubleSpinBox()
         self.price_input.setRange(0, 100000000)
@@ -550,7 +585,7 @@ class ContractTab(TabMixin, QWidget):
             "Стоимость услуг — ИТОГ с НДС, который видит заказчик (сумма "
             "договора). База без НДС и сам налог вкладка считает из неё."
         )
-        price_layout.addRow("Стоимость (итог с НДС) *", self.price_input)
+        carrier_form.addRow("Стоимость (итог с НДС) *", self.price_input)
 
         # ── Расчётные поля: только для чтения ──
         # Оформление «только для чтения» берётся из темы (ui/theme.py):
@@ -564,7 +599,7 @@ class ContractTab(TabMixin, QWidget):
             "Считается из «Стоимости»: НДС уже включён в итог, здесь он "
             "показан отдельно. Поле не редактируется."
         )
-        price_layout.addRow("НДС в том числе", self.vat_amount)
+        carrier_form.addRow("НДС в том числе", self.vat_amount)
 
         self.price_without_vat = QLineEdit()
         self.price_without_vat.setReadOnly(True)
@@ -573,7 +608,7 @@ class ContractTab(TabMixin, QWidget):
         self.price_without_vat.setToolTip(
             "Считается из «Стоимости»: итог минус НДС. Поле не редактируется."
         )
-        price_layout.addRow("Без НДС (расчёт)", self.price_without_vat)
+        carrier_form.addRow("Без НДС (расчёт)", self.price_without_vat)
 
         self.payment_days = QLineEdit()
         self.payment_days.setPlaceholderText("10")
@@ -583,7 +618,7 @@ class ContractTab(TabMixin, QWidget):
             "Срок оплаты в днях — печатается в договоре («оплата в течение N "
             "дней»). По умолчанию 10."
         )
-        price_layout.addRow("Оплата в течение, дней *", self.payment_days)
+        carrier_form.addRow("Оплата в течение, дней *", self.payment_days)
 
         # ── Предоплата (разбивка оплаты на предоплату и окончательный расчёт) ──
         # Вводить можно ЛЮБОЕ из двух полей: оператор называет либо сумму
@@ -634,7 +669,21 @@ class ContractTab(TabMixin, QWidget):
         prepayment_row.addWidget(self.prepayment_mode)
         prepayment_row.addWidget(self.prepayment_amount, 1)
         prepayment_row.addWidget(self.prepayment_percent, 1)
-        price_layout.addRow("Предоплата", prepayment_row)
+        carrier_form.addRow("Предоплата", prepayment_row)
+
+        # ── Правая колонка: зеркало с китайской стороной ──
+        # Список карточек (а не одна радиокнопка): зеркал может быть
+        # несколько. Типы-цели вкладка получает снаружи — от менеджера окон
+        # (`set_linked_target_titles`), поэтому публичный код не знает
+        # названий клиентских типов.
+        self.linked_panel = LinkedContractsPanel(
+            defaults_provider=self._linked_source_defaults
+        )
+        self.linked_panel.setToolTip(
+            "Договоры с китайской стороной (зеркало). Каждый собирается из "
+            "данных договора слева; можно добавить несколько."
+        )
+        price_layout.addWidget(self.linked_panel, 1)
 
         # ── Место на экране (11.12.2026, задание оператора) ──
         # «Стоимость услуг» — сразу ПОД «Плановыми датами»: даты и деньги
@@ -670,6 +719,7 @@ class ContractTab(TabMixin, QWidget):
         # ── Сигналы расчёта ──
         self.price_input.valueChanged.connect(self._calculate_price)
         self.vat_rate.currentIndexChanged.connect(self._on_vat_rate_changed)
+        self.entity_type.currentTextChanged.connect(self._on_entity_type_changed)
         # Предоплата двусторонняя: ввод суммы считает процент, ввод процента
         # считает сумму. Слоты защищены флагом _prepayment_syncing, иначе
         # setValue одного поля вызывал бы слот второго и так по кругу.
@@ -1433,6 +1483,61 @@ class ContractTab(TabMixin, QWidget):
         self._calculate_price()
         logger.info(f"Ставка НДС: {self.current_vat_rate()}")
 
+    def _on_entity_type_changed(self, _text: str = "") -> None:
+        """Смена формы: зеркала, ещё не переопределённые оператором, следуют."""
+        self._sync_linked_defaults()
+
+    # ─────────────────────────────────────────────────────────
+    # Зеркало с китайской стороной (зона «Стоимость услуг»)
+    # ─────────────────────────────────────────────────────────
+
+    def _linked_source_defaults(self) -> Tuple[str, str, float]:
+        """(форма, ставка НДС, сумма) договора слева — образец для зеркала."""
+        return (
+            self.current_entity_type(),
+            self.current_vat_rate(),
+            float(self.price_input.value() or 0.0),
+        )
+
+    def _sync_linked_defaults(self) -> None:
+        """
+        Передаёт значения договора слева в карточки зеркала.
+
+        Карточка обновляет только поля, которые оператор в ней не менял
+        («как слева»), — своя сумма зеркала не затирается.
+        """
+        panel = getattr(self, "linked_panel", None)
+        if panel is None:
+            return
+        entity, rate, amount = self._linked_source_defaults()
+        panel.set_source_defaults(entity, rate, amount)
+
+    def set_linked_target_titles(self, titles) -> None:
+        """
+        Задаёт доступные типы-цели зеркала: [(ключ типа, подпись)].
+
+        Вызывается главным окном (`_linked_target_titles`): вкладка сама не
+        знает ни менеджера окон, ни названий клиентских типов.
+        """
+        panel = getattr(self, "linked_panel", None)
+        if panel is not None:
+            panel.set_target_titles(titles or ())
+
+    def linked_choices(self) -> List[LinkedContractChoice]:
+        """Выбранные зеркала в порядке карточек (пусто — только договор)."""
+        panel = getattr(self, "linked_panel", None)
+        return panel.choices() if panel is not None else []
+
+    def linked_validation_problem(self) -> str:
+        """Почему зеркала ещё нельзя создавать ("" — всё готово)."""
+        panel = getattr(self, "linked_panel", None)
+        return panel.validation_problem() if panel is not None else ""
+
+    def focus_linked_problem(self) -> bool:
+        """Фокус в первое проблемное поле зеркала (оператору видно, что не так)."""
+        panel = getattr(self, "linked_panel", None)
+        return panel.focus_problem() if panel is not None else False
+
     def apply_entity_type(self, entity_type: Any) -> bool:
         """
         Форма перевозчика из справочника — в поле «Форма».
@@ -1728,6 +1833,9 @@ class ContractTab(TabMixin, QWidget):
         self.price_without_vat.setText(f"{vat['sum_wo_nds']:.2f} ₽")
 
         self._sync_prepayment_percent_from_amount()
+        # Зеркала, ещё не переопределённые оператором, получают новую
+        # стоимость слева (свои суммы в карточках не трогаются).
+        self._sync_linked_defaults()
 
     # ─────────────────────────────────────────────────────────
     # Предоплата: двусторонний ввод (сумма ↔ процент)
@@ -2229,6 +2337,13 @@ class ContractTab(TabMixin, QWidget):
 
         self.entity_type.setCurrentText(DEFAULT_ENTITY_TYPE)
         self.vat_rate.setCurrentText(DEFAULT_VAT_RATE)
+
+        # Зеркала относятся к этому же договору: «Очистить вкладку» начинает
+        # новый договор — старые карточки зеркал убираем, чтобы они не ушли
+        # в следующий документ.
+        panel = getattr(self, "linked_panel", None)
+        if panel is not None:
+            panel.clear_rows()
 
         # Стоимость возвращается к ПУСТОМУ значению (0), а не к 400 000 ₽:
         # подстановка выглядела как ввод оператора (ШАГ FIX-6, часть C).

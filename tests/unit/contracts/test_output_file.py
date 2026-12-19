@@ -24,6 +24,7 @@ import pytest
 from core.contracts.base.output_file import (
     MAX_COPIES,
     OutputFileBusyError,
+    free_output_path,
     is_file_locked,
     next_copy_path,
     pick_writable_path,
@@ -240,3 +241,51 @@ def test_busy_error_message_is_readable():
     assert message.count("\n") == 1
     assert message.startswith("Файл договора нельзя перезаписать")
     assert "Закройте документ" in message
+
+
+# ─────────────────────────────────────────────────────────────
+# 4. Свободное имя для нового документа (несколько зеркал, задача 4)
+# ─────────────────────────────────────────────────────────────
+
+def test_free_output_path_keeps_missing_path(tmp_path):
+    """Файла нет — путь не меняется (обычный первый документ)."""
+    path = tmp_path / FILENAME
+
+    assert free_output_path(str(path)) == str(path)
+
+
+def test_free_output_path_never_overwrites_existing(tmp_path):
+    """Файл есть (и не занят) — новый документ получает ..._v2.docx."""
+    path = tmp_path / FILENAME
+    path.write_bytes(b"first")
+
+    chosen = free_output_path(str(path))
+
+    assert chosen != str(path)
+    assert chosen.endswith("_v2.docx")
+    assert path.read_bytes() == b"first", "существующий документ не тронут"
+
+
+def test_free_output_path_skips_existing_copies(tmp_path):
+    """..._v2 уже есть — берётся ..._v3; старые копии не затираются."""
+    path = tmp_path / FILENAME
+    path.write_bytes(b"first")
+    v2 = tmp_path / FILENAME.replace(".docx", "_v2.docx")
+    v2.write_bytes(b"second")
+
+    chosen = free_output_path(str(path))
+
+    assert chosen.endswith("_v3.docx")
+    assert path.read_bytes() == b"first"
+    assert v2.read_bytes() == b"second"
+
+
+def test_pick_writable_path_still_overwrites_free_file(tmp_path):
+    """Повторная генерация того же договора по-прежнему обновляет файл."""
+    path = tmp_path / FILENAME
+    path.write_bytes(b"old")
+
+    chosen, replaced = pick_writable_path(str(path))
+
+    assert chosen == str(path)
+    assert replaced is False

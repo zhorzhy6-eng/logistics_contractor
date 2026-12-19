@@ -652,14 +652,12 @@ VAT_INCLUSIVE_250K = (
 
 
 def _price_rows(tab: ContractTab):
-    """Подписи полей блока «Стоимость услуг» по порядку."""
-    from PyQt5.QtWidgets import QFormLayout, QGroupBox
+    """Подписи полей левой колонки блока «Стоимость услуг» по порядку."""
+    from PyQt5.QtWidgets import QFormLayout
 
-    group = next(
-        box for box in tab.findChildren(QGroupBox)
-        if box.title() == "Стоимость услуг"
-    )
-    layout = group.layout()
+    # С 19.12.2026 блок двухколоночный: слева договор с перевозчиком,
+    # справа зеркало с китайцами. Прежние поля — в форме левой колонки.
+    layout = tab.price_form
     assert isinstance(layout, QFormLayout)
 
     labels = []

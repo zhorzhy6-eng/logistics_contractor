@@ -4,13 +4,92 @@
 > История шагов 27.09–18.10.2026 — в STATE_ARCHIVE.md.
 
 **Обновлено:** 2026-12-19
-**HEAD:** 3146fd2c165c39efc47062b789d678dfcfebdead «PLAN-A.STEP-4.1-FIX-2: дефекты продолжения property-проверок исправлены — маркеры смешанного хвоста, isdecimal, default-метка resolve_rate (+42 unit; unit 4 148 / 6 skipped; ruff 0; M5 0; S4.1 не закрыт) + STATE.md» — предыдущий коммит; актуальный HEAD показывает git rev-parse HEAD.
-**CI:** 19.12.2026 (PLAN-A S4.1): `tests/unit` + `tests/property` — **4 316 passed / 6 skipped** (4:41, 18 warnings; unit 4 148 / 6 skipped + property 168), `tests/property` отдельно — **168 passed** (14,69 с), `tests/test_tests_layout.py` — **613 passed** (2:27), ruff — **0**; M5 **168** (цель ≥150). S4.1 закрыт: создан слой `tests/property/` — 5 файлов, 168 `@given`.
-**Тесты:** 19.12.2026 (PLAN-A S4.1): шаг закрыт. Создан слой `tests/property/`: `conftest.py` (профиль Hypothesis: deadline=None, max_examples=200, база примеров `tests/_tmp/_hypothesis_property`, print_blob=True) и 5 файлов — `test_property_dates.py` (20 `@given`), `test_property_requisites.py` (31), `test_property_price_block.py` (49), `test_property_num_to_words.py` (26), `test_property_address_utils.py` (42). Итого **168 `@given`** (M5 0 → 168), 168 тест-функций; покрыты все пять модулей S4.1. `tests/test_tests_layout.py`: слой `property` в `REQUIRED_GROUPS` (без обязательных подгрупп) и `EXPECTED_FILES` (+5), «четыре слоя». Прогоны: `tests/unit` + `tests/property` — **4 316 passed / 6 skipped** (4:41, 18 warnings), `tests/property` — **168 passed** (14,69 с), раскладка — **613 passed** (2:27), ruff — **0**. Метрики: M1 1 566 / 1 036, M2 30 / 110, M3 7 + 19, M5 **168**, M6 **67,3 %**; тест-файлов 276 → **281** (property 5; unit 133, integration 44, ui 98, root 1), тест-функций 5 714 → **5 882** (+168), parametrize 372, `@given` **168**; строки приложения не менялись (core 26 912, итого 114 547). Прод-код, шаблоны, golden, БД, зависимости, `AGENTS.md` не менялись; `tools/make_*.py` не запускались. S4.1 закрыт.
+**HEAD:** 532a5fe75dfca2131c10ff43f0225ce8e9ae9831 «PLAN-A.STEP-4.1: Property-based — слой tests/property (5 модулей, 168 @given, M5 0 → 168), слой property в раскладке (613 passed), unit+property 4 316 / 6 skipped; ruff 0 + STATE.md» — предыдущий коммит; актуальный HEAD показывает git rev-parse HEAD.
+**CI:** 19.12.2026 (LINKED-ZONE): полный pytest — **8 872 passed / 6 skipped / 5 failed** (56:42; собрано 8 883, после +2 теста — 8 885), `tests/ui/tabs` — **592 passed**, `tests/ui/main_window` — **487 passed**, повтор изменённых файлов — **1 026 passed** (5:29), `tests/unit` отдельно — **4 155 passed / 6 skipped** (6:10), приватный `test_contract_pair_multiple.py` — **5 passed**, ruff — **0**, раскладка — passed. Из 5 падений полного прогона 2 DaData-мока исправлены (тест-онли), 2 — известные плавающие нативные падения `test_qt_shutdown_agent_pool` (запущенный экземпляр пишет черновик), 1 — `test_etrn_model_specs` от порядка слоёв (изолированно и в unit — passed). LINKED-ZONE закрыт.
+**Тесты:** 19.12.2026 (LINKED-ZONE): шаг закрыт. «Создание договора» переехало в «Стоимость услуг»: слева «Договор с перевозчиком» (прежние 7 полей), справа «Зеркало с китайцами» — несколько карточек (`LinkedContractsPanel`, до 10), «как слева», повторы типов получают `_v2.docx` (`unique_name`), сводное окно результатов. Новый `tests/ui/tabs/test_ui_contract_linked_zone.py` — 18; `test_contract_pair_creation.py` 24 → 33 функции (38 collected); `test_output_file.py` 14 → 18; `test_contract_generator.py` 135 → 138; итого **5 882 → 5 916 тест-функций** (+34), тест-файлов **281 → 282** (ui 99; unit 133, integration 44, property 5, root 1), parametrize 372. Прод-код: `ui/widgets/linked_contracts.py` (новый, 648 строк), `ui/tabs/contract_tab.py`, `ui/main_window/contract.py`, `ui/main_window/layout.py`, `ui/windows/base_window.py`, `core/contracts/base/generator.py`, `core/contracts/base/output_file.py`; документация `docs/INSTALL_AND_USAGE.md` §4.6. Приватная часть: новый `tests/test_contract_pair_multiple.py` — **5 passed** (реальные окна Формики/Логистикса). Побочно тест-онли: 2 DaData-мока в `tests/integration/services/test_normalize_organizations.py` переведены на `HttpClient.post`. Полный pytest — **8 872 passed / 6 skipped / 5 failed** (56:42; подробности — в блоке LINKED-ZONE и в CI). Шаблоны/golden/БД/зависимости/`AGENTS.md` не менялись; `tools/make_*.py` не запускались; приложение не пересобиралось.
 **Upstream:** `## main...origin/main`.
 **Сборка:** **13.12.2026 из HEAD `c06a922`** (по команде оператора, после всех улучшений): exe `dist\LogisticsContractor\LogisticsContractor.exe` — 16 073 445 байт, SHA256 `4FEC4BE4…FBEB93`; `--selftest` (запуск с диска C:) — «ИТОГ: всё в порядке», 13 проверок OK, 6 типов договоров, база 41 таблица. Установщик `installer\LogisticsContractor_Setup_v1.5.0.exe` — 133 347 549 байт, SHA256 `C926AFC7…2D9B435`, ProductVersion 1.5.0, Inno Setup 7.1.0, **внутри снимок рабочей базы** (1 449 984 байт, SHA256 `19CE8A59…332007`: 14 договоров, 85 водителей, 130 машин, 51 перевозчик, 12 заказчиков, 628 адресов). Установленная копия обновлена заменой exe и `_internal` (данные не тронуты), `--selftest` — «всё в порядке». Запуск Setup на этой машине не проверялся — K7 Total Security и Kaspersky (как и для сборки 05.12.2026): проверять на машине коллеги. Прежняя сборка 05.12.2026: exe 15 558 618 байт, SHA256 `BAD78529…8B6AC4`; установщик 132 648 519 байт, SHA256 `F6E1EC54…0A077E`, ProductVersion 1.5.0.
 
 ## Что сделано (последний шаг — 19.12.2026)
+
+**LINKED-ZONE: «Создание договора» переехало в «Стоимость услуг» — несколько зеркал (19.12.2026).**
+Вход — HEAD `532a5fe75dfca2131c10ff43f0225ce8e9ae9831` (`## main...origin/main`;
+прежние untracked `_artifacts/`, `config/table_import_layouts.json`,
+`docs/video_materials/` не трогались; запущенный с 13:09 `pythonw.exe ... main.py`
+не закрывался). Модальное окно «Создание договора» с радиокнопками «Только
+Экспедиторство» / «+ Формика» / «+ Логистикс Рус» из потока создания договора
+ушло: выбор зеркал теперь живёт в блоке «Стоимость услуг» вкладки «Договор».
+1. **`ui/widgets/linked_contracts.py`** (новый, 648 строк): `LinkedContractChoice`
+   (переехал сюда; реэкспорт из `ui.main_window.contract` сохранён),
+   `LinkedContractRow` (QGroupBox «Зеркало N»: тип, форма ООО/ИП, НДС, сумма,
+   корзина) и `LinkedContractsPanel` («Зеркало с китайцами»): пустое состояние,
+   «+ Добавить зеркало» (до 10), нумерация, удаление, `choices()`,
+   `validation_problem()`, `focus_problem()`. Новая карточка берёт форму/НДС/сумму
+   из левой колонки и **следует за ней**, пока оператор не изменил поле; своя
+   сумма не затирается. Подсказка упоминает «Джитуры и Гаки».
+2. **`ui/tabs/contract_tab.py`**: «Стоимость услуг» — `QGroupBox` в две колонки:
+   слева «Договор с перевозчиком» — прежние 7 полей и подписи 1:1 (тот же
+   `self.price_form`, `price_group`), справа — `self.linked_panel`. Методы
+   `set_linked_target_titles`, `linked_choices`, `linked_validation_problem`,
+   `focus_linked_problem`, `_linked_source_defaults`, `_sync_linked_defaults`;
+   `_calculate_price()` синхронизирует «как слева», `clear()` чистит зеркала.
+3. **`ui/main_window/contract.py`**: прежний модальный диалог на вкладке с новой
+   зоной не показывается: `_on_create_contract` берёт выбор из
+   `contract_tab.linked_choices()`. Пусто → только Экспедиторство (без диалога);
+   1 зеркало → прежние `_show_pair_created` / предупреждение + `_show_contract_created`;
+   несколько → `_create_linked_contracts` по очереди и сводное `_show_many_created`
+   («Договоры созданы» / «…но не все», список файлов, «Папка:», «Не создано:
+   Зеркало i: «Тип» — причина», «Открыть папку»/OK). Ошибка одного зеркала не
+   отменяет остальные. Невалидная карточка (в т.ч. сумма 0) → предупреждение и
+   фокус до сбора данных. `LinkedContractDialog`/`_ask_linked_contract` оставлены
+   резервным путём (`linked_choices is None` или нет атрибута) — их unit-тесты не
+   менялись.
+4. **`ui/main_window/layout.py`**: в `_build_tabs` —
+   `contract_tab.set_linked_target_titles(self._linked_target_titles())` (цели из
+   зарегистрированного менеджера окон: Формика, Логистикс Рус).
+5. **Имена файлов зеркал**: `core/contracts/base/output_file.py::free_output_path`
+   + `core/contracts/base/generator.py::generate(..., unique_name=False)` +
+   `ui/windows/base_window.py::generate_document(..., unique_name=False)`.
+   Повтор ТОГО ЖЕ типа в одном прогоне получает `…_v2.docx` (далее `_v3`) и не
+   затирает первый; разные типы — свои файлы в папке рейса. По умолчанию
+   семантика прежняя (перезапись); `unique_name=True` — только для зеркала, чей
+   тип уже был в этом прогоне.
+6. **`docs/INSTALL_AND_USAGE.md` §4.6** переписан под новую зону (старый текст про
+   окно «Создание договора» удалён).
+7. **Тесты**: новый `tests/ui/tabs/test_ui_contract_linked_zone.py` — **18 passed**
+   (две колонки, левые подписи, нет радиокнопок, пустое состояние, без целей,
+   add+дефолты, автоследование, clear, remove+перенумерация, лимит 10,
+   set_target_titles, zero-amount+focus, вторая плохая строка, standalone,
+   changed, wheel); `test_contract_pair_creation.py` 24 → **33** функции (38
+   collected; заглушки теперь наполняют `linked_panel`, `MultiWindowManager`,
+   сводное окно, `unique_name`, отказ одного зеркала); `test_ui_contract_tab.py`
+   читает `tab.price_form`; `test_ui_main_window_layout.py` (+6 методов в карте);
+   `test_output_file.py` +4 (18); `test_contract_generator.py` +3 (157);
+   `test_tests_layout.py` (`ui` 98 → 99). Итого **+34 тест-функции** (5 882 →
+   **5 916**), тест-файлов **281 → 282** (ui 99), parametrize 372.
+   Приватная часть: новый `tests/test_contract_pair_multiple.py` — **5 passed**
+   (реальные `FormikaWindow`/`LogistiksRusWindow`: два зеркала одного типа →
+   `_v2`, разные типы → одна папка рейса; своя `out_dir` на тест).
+8. **Побочно (тест-онли):** `tests/integration/services/test_normalize_organizations.py`
+   — 2 мока DaData патчили `requests.post`, а после S3.4 клиент ходит через
+   `HttpClient` → реальный HTTP 403. Патчим `dadata_client.HttpClient.post`:
+   2 failed → 2 passed.
+9. **Прогоны:** полный pytest — **8 872 passed / 6 skipped / 5 failed** (56:42;
+   собрано 8 883; +2 теста дописаны после старта → финальный набор 8 885).
+   Все 5 падений — не от LINKED-ZONE: 2 DaData (исправлены, 2 passed);
+   2 `test_qt_shutdown_agent_pool` — известные плавающие нативные падения
+   (запущенный экземпляр пишет черновик в
+   `%APPDATA%\LogisticsContractor\autosave\expedition.json` каждые 30 с →
+   подпроцесс видит черновик → модальный вопрос в offscreen → 0xC0000005; после
+   переноса черновика файл 11 passed); 1
+   `test_etrn_model_specs.py::test_builtin_specs_find_s7_and_jolion` (`no such
+   table: model_specs` — порядок слоёв; изолированно 14 passed, `tests/unit`
+   отдельно — **4 155 passed / 6 skipped** за 6:10). Целевые: `tests/ui/tabs` —
+   **592 passed** (6:57), `tests/ui/main_window` — **487 passed** (4:40, до +2
+   тестов), повтор изменённых файлов — **1 026 passed** (5:29), `ruff check .`
+   — **0**, `tests/test_tests_layout.py` в составе 1 026 — passed. Приложение не
+   пересобиралось (сборка — по команде оператора). Изменены 14 файлов
+   (+889/−96), созданы 2 (публичный виджет, тест) + приватный тест.
 
 **PLAN-A S4.1 «Property-based» закрыт (19.12.2026).**
 Вход — HEAD `3146fd2c165c39efc47062b789d678dfcfebdead` (S4.1-FIX-2; `git status -sb`
@@ -1772,6 +1851,7 @@ S3.1; живые приёмки этапов 1 и 2 по-прежнему не �
 - **Установщик на этой машине не запускается** — K7 блокирует создание временной папки. Обновление проверено заменой файлов сборки. Решение: чистая машина или исключение в K7. **05.11.2026:** сама СБОРКА установщика прошла (ISCC exit 0), запуск Setup.exe после этого не проверялся — программа была открыта. **07.11.2026:** установщик пересобран (93 095 428 байт), запуск Setup.exe по-прежнему не проверялся.
 
 **🟡 Важное:**
+- **LINKED-ZONE: нужна живая приёмка оператором (19.12.2026).** Новая зона «Стоимость услуг» — слева «Договор с перевозчиком», справа «Зеркало с китайцами» (несколько карточек, «как слева», повторы типов → `…_v2.docx`). Сделано по прямой задаче Сергея, вне PLAN-A. Проверить вживую: добавить 1–2 зеркала (в т.ч. двух одинаковых типов), суммы/форму/НДС, удаление, создание договоров и сводное окно при ошибке одного зеркала. PLAN-A S4.2 не начинался — только по отдельной команде.
 - **PLAN-A (рефакторинг): закрыты 0.1, 0.2, 0.3, 1.1–1.6, 2.1–2.4, 3.1–3.4 (19.12.2026); этапы 1, 2 и 3 закрыты; S3.1 «XML», S3.2 «SQL-идентификаторы», S3.3 «Кодировки» и S3.4 «HTTP-клиент» закрыты; 19.12.2026 живая приёмка оператором входящих файлов пройдена, замечаний нет; S4.1 закрыт 19.12.2026: создан `tests/property/` — 168 `@given` (M5 0 → 168), раскладка 613, unit+property 4 316 / 6 skipped; дефекты D1–D5 и A/B исправлены (S4.1-FIX, S4.1-FIX-2)** — замер «до» в `docs/PLAN_A_BASELINE.md`, план — `docs/PLAN_A.md`, страж слоёв — `tests/unit/core/test_layer_contract.py`, карта окна ЭТрН — `docs/PLAN_A_ETRN_MAP.md`; зависимости `mypy 2.4.1`, `hypothesis 6.174.1`, `defusedxml 0.7.1` установлены и в `requirements.txt`/`requirements.lock`; сервис генерации — `services/etrn/generation.py` (XML побайтово сверен); импорт входящей — `services/etrn/incoming.py`; диалоги/константы/блоки — пакет `ui/etrn/`; презентер — `ui/etrn/presenter.py`; `ui/etrn_dialog.py` — публичный фасад (окно 3 514 → 2 699 → 1 558 → 1 566 строк; ориентир ≤ 900 / ≤ 40 методов не достигнут — см. PLAN_A.md, S1.5). S1.6: фасад и реэкспорты проверены, приватная часть — 4 439 passed / 1 skipped / 7 известных failed (8:35), новых падений нет; поведение не менялось. S2.1 (17.12.2026): golden-эталон зафиксирован — **5 passed** до правок, `tests/unit/contracts` — **676 passed**, отпечаток 4 сценариев — в `docs/PLAN_A.md` (S2.1); `make_golden.py` не запускался, golden и тесты не менялись. S2.2 (17.12.2026): таблицы групп полей — новый `core/contracts/perevozka/fields.py` (7 групп, 1 815 строк), 190 passed, `tests/unit/contracts` 866 passed, полный `tests/unit` 3 854 passed / 6 skipped; старый метод не тронут. S2.3 (17.12.2026): `_build_replacements_map` переведён на таблицы `fields.py` (22 строки, cx 0), логи и мутация дат сохранены, старые хелперы удалены; golden 5 passed, `tests/unit/contracts` 874 passed, `test_perevozka_fields.py` 198 passed, полный `tests/unit` 3 862 passed / 6 skipped; 51/51 карт и логов совпали с эталоном до правок. S2.4 (18.12.2026): отчёт и метрика — этап 2 закрыт; golden 5 passed, `tests/unit/contracts` 874 passed, полный `tests/unit` 3 862 passed / 6 skipped, раскладка 593 passed, ruff 0; `_build_replacements_map` 691 → 22 строки, cx 78 → 0; M1 generator.py 1 036 (цель ≤ 800 не достигнута), M2 30 / 110, M3 7 + 19, M5 0, M6 67,3 %, тест-файлов 272 (unit 129), тест-функций 5 639; изменены только `docs/PLAN_A.md` и `docs/STATE.md`. S3.1 (18.12.2026): XML-безопасность — лимит 20 МБ, defusedxml/безопасный lxml, DTD/сущности/XXE отклоняются, комплекты 16, 21, 25 проходят; `tests/unit/etrn` 196 passed, полный `tests/unit` 3 877 passed / 6 skipped, golden 5 passed, contracts 874 passed, раскладка 596 passed, ruff 0; тест-файлов 273 (unit 130), тест-функций 5 651. S3.2 (18.12.2026): SQL-идентификаторы — `quote_ident()` с белым списком (29 таблиц / 177 колонок / 35 индексов / 7 псевдонимов) применён к FTS, миграциям, schema и CRUD, значения — `?`-параметрами, снимок `sqlite_master` не изменился, миграции применяются; новый `tests/unit/utils/test_sql_identifiers.py` — 55 passed, `tests/integration/db` 359 passed (до и после), полный `tests/unit` 3 932 passed / 6 skipped, golden 5 passed, contracts 874 passed, e2e 3 passed, раскладка 599 passed, ruff 0; тест-файлов 274 (unit 131), тест-функций 5 660. S3.3 (18.12.2026): кодировки — все 69 текстовых файловых open() в 34 файлах имеют явные encoding и errors (62 вызовам добавлен errors="strict"; 7 уже имели явную политику), 19 бинарных файловых и 11 чужих API без encoding не тронуты, внешние cp1251 TXT/CSV/HTML читаются по BOM/эвристике; новый tests/unit/utils/test_file_encoding.py — 8 passed, UI-тест CSV cp1251 — 13 passed в файле; полный tests/unit 3 940 passed / 6 skipped, раскладка 602 passed, golden 5 passed, contracts 874 passed, e2e 3 passed, ruff 0; тест-файлов 275 (unit 132), тест-функций 5 669; стоп-правило не сработало. S3.4 (19.12.2026): HTTP-клиент — новый infrastructure/api/http.py (Session + HTTPAdapter(max_retries=Retry(...)), единые пары таймаутов, один логгер core.http_client), 5 прямых requests.post (4 GigaChat + 1 DaData) переведены на HttpClient; у GigaChat сохранён собственный отменяемый цикл повторов (транспортный Retry выключен), DaData получил повторы POST на 429/500/502/503/504 и соединение; новый tests/unit/infrastructure/test_http_client.py — 9 passed, полный tests/unit 3 949 passed / 6 skipped, раскладка 605 passed, golden 5 passed, contracts 874 passed, e2e 3 passed, ruff 0, HTTP-зависимые integration/UI 173 passed; тест-файлов 276 (unit 133), тест-функций 5 678; стоп-правило не сработало, живые запросы не выполнялись. **Осталось: живые приёмки оператором договоров перевозки после этапа 2 (точка приёмки этапа 2, ещё не проводилась) и ЭТрН после этапа 1 (точка приёмки этапа 1, ещё не проводилась); этап 3 закрыт 19.12.2026 живой приёмкой входящих файлов. Следующий — этап 4 / S4.1 «Property-based» (не начинался; только по отдельной команде Сергея), далее S4.2–S4.3 — тесты и CI, этап 5 — типизация (mypy baseline: 73 ошибки в `core` + `main.py`), этап 6 — слои (цель: белый список 7 → 1 и 19 → 6), этап 7 — Qt6 (go/no-go).** Точки приёмки: после 1 и 2 — живые договоры/ЭТрН (не проводились); после 3 — входящие файлы (пройдена 19.12.2026); после 4 — живые договоры/ЭТрН; после 7 — пересборка.
 - **UI-LAYOUT: что сознательно не входило в шаг (11.12.2026).** (а) «Свои кнопки» оператора — макросы из уже объявленных команд: реестр `ui/commands.py` к этому готов, нужен экран выбора действий; (б) перетаскивание кнопок прямо по окну (сейчас порядок задаётся в диалоге «Интерфейс»); (в) включение кнопки «Интерфейс» в окне «Разовая аренда» — она есть в реестре как необязательная команда, но по умолчанию не создаётся (включается в диалоге из Экспедиторства); (г) раскладка других окон типов настраивается тем же механизмом, но своих профилей у них пока нет. Пересборка exe/установщика — по правилу «сборка одна».
 - **Должность подписанта в Формике и Логистиксе приходит не из данных (29.11.2026).** У Формики в блоке подписей стоит константа «Генеральный директор: ___ А.В. Калашников» / «… Т.А. Ахмедов», у Логистикса должность в подписи не печатается вовсе (только ФИО). Это осознанно не менялось: стороны этих бланков фиксированы (наименования напечатаны в самом бланке), данных о должности в ContractData этих типов нет, а параметризация без источника данных просто перенесла бы константу в код — плюс пересборка бланка и смена SHA256. Если понадобится «должность из справочника» и здесь — отдельный шаг: поля должности в окнах Формики/Логистикса, плейсхолдеры в бланках, пересборка `tools/make_*_template.py` и обновление `TEMPLATE_SHA256` в приватных тестах.
@@ -1831,9 +1911,30 @@ S3.1; живые приёмки этапов 1 и 2 по-прежнему не �
 - db/ — database.py (фасад) + connection.py (права на запись) + write_access.py + startup_checks.py (ежедневная копия и integrity_check) + crud/ (по модулю на таблицу)
 - data/ — knowledge/legal/ (rules.json, templates/) knowledge/tutorial/ (10 .md)
 - templates/ — shablon_ooo.docx, shablon_ip_*.docx, приватные
-- tests/ — unit/ (133) integration/ (44) ui/ (98) property/ (5) test_tests_layout.py
+- tests/ — unit/ (133) integration/ (44) ui/ (99) property/ (5) test_tests_layout.py
 
 ## Грабли (актуальные)
+
+- **LINKED-ZONE: «Создание договора» переехало в «Стоимость услуг» (19.12.2026).**
+  Источник выбора зеркал — `ContractTab.linked_choices()`; `LinkedContractChoice`
+  теперь живёт в `ui/widgets/linked_contracts.py` (реэкспорт из
+  `ui/main_window/contract.py` сохранён). `_ask_linked_contract`/`LinkedContractDialog`
+  оставлены только резервным путём (когда у вкладки нет `linked_choices` или это
+  None) — не удалять: на них стоят unit-тесты диалога. Цели (`target_titles`) в
+  `_build_tabs` передаёт `MainWindow` из зарегистрированного менеджера окон
+  (`_linked_target_titles`), без менеджера — пустой список и подсказка. «Как слева»
+  работает по флагам `entity_auto/vat_auto/amount_auto` и `_syncing`: новая карточка
+  следует за левой колонкой, пока оператор не изменил своё поле. Зеркала **не
+  входят** в `ContractData`/черновик/журнал. Повтор ТОГО ЖЕ типа в одном прогоне
+  получает `unique_name=True` → `free_output_path` → `…_v2.docx`; по умолчанию
+  `generate()` по-прежнему перезаписывает файл (не менять!). `_create_linked_contract`
+  без `unique_name` вызывает `generate_document` со старым набором аргументов —
+  стабы в тестах; при `unique_name=True` — три аргумента. Проверка суммы и фокуса —
+  `linked_validation_problem()`/`focus_linked_problem()`. Запущенный экземпляр
+  `pythonw.exe main.py` каждые 30 с пишет черновик в
+  `%APPDATA%\LogisticsContractor\autosave\expedition.json` → подпроцесс-тесты
+  `test_qt_shutdown_agent_pool` видят черновик (модальный вопрос в offscreen →
+  0xC0000005). Перед прогоном этих тестов черновик убрать/закрыть экземпляр.
 
 - **PLAN-A S4.1: property-слой и счётчик M5 (19.12.2026).** Новый слой
   `tests/property/` (5 файлов + `conftest.py`) — 168 `@given`; профиль
@@ -1992,18 +2093,17 @@ S3.1; живые приёмки этапов 1 и 2 по-прежнему не �
 
 ## Следующее действие
 
-**PLAN-A S4.1 «Property-based» закрыт 19.12.2026** (см. «Что сделано»):
-создан слой `tests/property/` — 5 файлов, **168 `@given`** (M5 0 → 168, цель
-≥150), покрыты все пять модулей S4.1. `tests/test_tests_layout.py` знает
-четыре слоя (`property`: 5 файлов) — **613 passed**. `tests/unit` +
-`tests/property` — **4 316 passed / 6 skipped** (unit 4 148 / 6 skipped +
-property 168), `tests/property` отдельно — **168 passed** (14,69 с), ruff 0.
-M1 1 566 / 1 036, M2 30 / 110, M3 7 + 19, M5 **168**, M6 67,3 %; тест-файлов
-**281** (property 5), тест-функций **5 882** (+168), parametrize 372.
-Прод-код не менялся — только тесты, раскладка и docs. **Следующий — S4.2
-«Порог покрытия и CI UI»** (`.github/workflows/tests.yml`, `--cov-fail-under`
-≥ 80 %, закрыть дыру CI UI — 19 файлов / 395 тест-функций); затем S4.3.
-Живые приёмки этапов 1 и 2 не проводились.
+**LINKED-ZONE закрыт 19.12.2026** (см. «Что сделано»): «Создание договора»
+переехало в блок «Стоимость услуг» — слева «Договор с перевозчиком», справа
+«Зеркало с китайцами» (несколько карточек, «как слева», повторы типов → `_v2.docx`).
+Тесты: `tests/ui/tabs` 592, `tests/ui/main_window` 487, изменённые файлы 1 026,
+`tests/unit` 4 155 / 6 skipped, полный pytest 8 872 / 6 skipped / 5 failed
+(падения — не от шага: 2 DaData-мока исправлены, 2 плавающих нативных
+`test_qt_shutdown_agent_pool`, 1 порядок слоёв `test_etrn_model_specs`),
+приватный `test_contract_pair_multiple.py` — 5 passed, ruff 0; тест-файлов
+**282**, тест-функций **5 916**. **Следующий — живая приёмка новой зоны
+оператором (Сергей); затем PLAN-A S4.2 «Порог покрытия и CI UI»** — только по
+отдельной команде. Живые приёмки этапов 1 и 2 не проводились.
 
 0х. **PLAN-A, этап 3 закрыт 19.12.2026: живая приёмка оператором входящих
 файлов пройдена** (см. «Что сделано»): проверял Сергей (оператор);

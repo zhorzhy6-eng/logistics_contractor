@@ -1021,20 +1021,24 @@ class BaseContractWindow(LayoutCustomizationMixin, DiagnosticsMenuMixin, QMainWi
         return True
 
     def generate_document(self, confirm: bool = True,
-                          output_dir: Optional[str] = None) -> Optional[str]:
+                          output_dir: Optional[str] = None,
+                          unique_name: bool = False) -> Optional[str]:
         """
         Собирает данные окна, проверяет их и генерирует документ.
 
         Этот метод и есть «целевое окно генерирует свой документ»: тот же
         сбор данных и тот же валидатор типа, что у кнопки «Создать договор»,
         но БЕЗ диалога успеха — его показывает вызывающая сторона, одна на
-        оба документа.
+        все документы.
 
         :param confirm: спрашивать ли у оператора подтверждение при
             замечаниях валидатора (диалог окна `_confirm_validation`).
             False — сгенерировать молча (тесты, повторная генерация).
         :param output_dir: корень вывода; None — общая папка договоров
             (внутри неё документ ложится в папку рейса).
+        :param unique_name: True — если файл с таким именем уже есть, взять
+            свободное имя `..._v2.docx` (второе зеркало того же типа не
+            затирает первое). Передаётся в `BaseContractGenerator.generate`.
         :return: путь готового файла или None, если генерация отменена
             оператором.
         """
@@ -1060,7 +1064,13 @@ class BaseContractWindow(LayoutCustomizationMixin, DiagnosticsMenuMixin, QMainWi
                 return None
 
         generator = GeneratorFactory.get_generator(self.CONTRACT_TYPE)
-        path = generator.generate(data, output_dir)
+        if unique_name:
+            # Не все генераторы (частные типы вроде аренды) принимают новый
+            # аргумент; unique_name приходит только зеркалам, а они на
+            # базовом generate(). Явная ветка не ломает прежний вызов.
+            path = generator.generate(data, output_dir, unique_name=True)
+        else:
+            path = generator.generate(data, output_dir)
         logger.info(
             "Связанные договоры: документ типа %r создан (%s)",
             self.CONTRACT_TYPE, os.path.basename(str(path)),

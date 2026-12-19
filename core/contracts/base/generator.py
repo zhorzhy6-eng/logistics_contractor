@@ -55,7 +55,9 @@ from core.contracts.base.postprocess import (
     set_paragraph_text,
 )
 from core.contracts.base.render import TemplateRenderer
-from core.contracts.base.output_file import OutputFileBusyError, pick_writable_path
+from core.contracts.base.output_file import (
+    OutputFileBusyError, free_output_path, pick_writable_path,
+)
 from core.contracts.base.tables import TableBuilder
 from core.contracts.paths import contract_output_path
 from core.trace import trace
@@ -245,12 +247,19 @@ class BaseContractGenerator(ABC):
     # УНИВЕРСАЛЬНЫЙ МЕТОД ГЕНЕРАЦИИ
     # ─────────────────────────────────────────────────────────
 
-    def generate(self, data: Dict[str, Any], output_dir: Optional[str] = None) -> str:
+    def generate(self, data: Dict[str, Any], output_dir: Optional[str] = None,
+                 *, unique_name: bool = False) -> str:
         """
         Универсальный метод генерации договора.
         Формирует имя файла, вызывает generate_docx() и возвращает путь.
 
         Принимает ContractData или совместимый dict (см. ContractData.coerce).
+
+        :param unique_name: True — не затирать существующий файл с тем же
+            именем, а занять свободное имя `..._v2.docx`. Нужно только для
+            нескольких зеркал одного типа в одном прогоне (задача «несколько
+            договоров с китайцами»); повторная генерация того же договора
+            по-прежнему обновляет файл.
         """
         contract_data = self.preprocess(ContractData.coerce(data))
         filename = self.get_filename(contract_data)
@@ -267,6 +276,11 @@ class BaseContractGenerator(ABC):
         # Зеркалённая заявка другого типа получит то же имя папки — данные-то
         # те же, — и ляжет рядом с договором, а не в общий output/.
         output_path = contract_output_path(output_dir, filename, contract_data)
+
+        # Несколько зеркал одного типа в одном прогоне: второе не затирает
+        # первое, а берёт свободное имя `..._v2.docx` (unique_name=True).
+        if unique_name:
+            output_path = free_output_path(output_path)
 
         # Файл, открытый в Word, перезаписать нельзя: PermissionError
         # прерывал генерацию (5 случаев за октябрь–ноябрь 2026). Занятый

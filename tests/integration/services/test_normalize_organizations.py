@@ -146,9 +146,11 @@ def test_dadata_normalizes_position(monkeypatch):
         def json():
             return payload
 
+    # HTTP-клиент после PLAN-A S3.4 ходит через HttpClient, а не напрямую
+    # в requests.post: подменяем именно его (сеть и ключ не нужны).
     monkeypatch.setattr(
-        dadata_client.requests, "post",
-        lambda *args, **kwargs: StubResponse(),
+        dadata_client.HttpClient, "post",
+        lambda self, url, **kwargs: StubResponse(),
     )
 
     data = DadataClient(api_key="test-key").find_party_by_inn("7701234567")
@@ -186,8 +188,8 @@ def test_dadata_keeps_ip_position(monkeypatch):
             return payload
 
     monkeypatch.setattr(
-        dadata_client.requests, "post",
-        lambda *args, **kwargs: StubResponse(),
+        dadata_client.HttpClient, "post",
+        lambda self, url, **kwargs: StubResponse(),
     )
 
     data = DadataClient(api_key="test-key").find_party_by_inn("770123456789")

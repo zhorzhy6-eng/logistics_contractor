@@ -243,7 +243,10 @@ REQUIRED_GROUPS = {
 #: (Session/Retry, единые таймауты, 429/500/таймаут, логгер) — unit 132 → 133.
 #: 19.12.2026, PLAN-A S4.1: добавлен слой `property` — 5 файлов (даты,
 #: реквизиты, price_block, num_to_words, address_utils; 168 property-кейсов).
-EXPECTED_FILES = {"unit": 133, "integration": 44, "ui": 98, "property": 5}
+#: 19.12.2026, задача «зеркало в Стоимости услуг»: добавлен
+#: `tests/ui/tabs/test_ui_contract_linked_zone.py` (зона зеркала: две колонки,
+#: несколько карточек, «как слева», проверка суммы) — ui 98 → 99.
+EXPECTED_FILES = {"unit": 133, "integration": 44, "ui": 99, "property": 5}
 
 #: Файлы, которым положено остаться в корне tests/.
 ROOT_KEEP = {"conftest.py", "test_tests_layout.py"}
