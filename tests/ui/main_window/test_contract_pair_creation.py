@@ -660,7 +660,11 @@ def test_one_failed_mirror_does_not_cancel_others(
     _expedition, linked_paths, failures = shown.calls[0][0]
     assert len(linked_paths) == 1
     assert len(failures) == 1
-    assert "Формика" in failures[0]
+    # Название — через picker_title: без приватной части «formika» не
+    # зарегистрирован, и заголовок честно остаётся ключом.
+    from core.contracts.picker_order import picker_title
+
+    assert picker_title("formika") in failures[0]
     assert windows["logistiks_rus"].generate_calls == 1
 
 
@@ -718,7 +722,9 @@ def test_main_window_builds_mirror_targets_from_registered_manager(
     fresh = MainWindow()
     try:
         panel = fresh.contract_tab.linked_panel
-        assert panel.target_titles() == [("formika", "Формика")]
+        from core.contracts.picker_order import picker_title
+
+        assert panel.target_titles() == [("formika", picker_title("formika"))]
         assert panel.add_button.isEnabled() is True
     finally:
         try:

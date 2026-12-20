@@ -1209,8 +1209,21 @@ def test_find_salon_inn_fills_requisites(dialog, quiet, monkeypatch):
 
 
 def test_find_salon_inn_not_found_warns(dialog, quiet, monkeypatch):
+    from infrastructure.api import dadata as dadata_module
     from services.etrn import salon_lookup
 
+    class EmptyDadata:
+        """Клиент без ключа/сети: подсказки по названию пусты."""
+
+        def __init__(self, *args, **kwargs):
+            pass
+
+        def suggest_parties(self, query, count=5):
+            return []
+
+    # В CI ключа DaData нет — подменяем клиент целиком (а не только метод),
+    # иначе DadataClient() упадёт с ValueError ещё до вызова.
+    monkeypatch.setattr(dadata_module, "DadataClient", EmptyDadata)
     monkeypatch.setattr(salon_lookup, "find_salon",
                         lambda name, city="", street="", **kwargs: None)
     dialog.consignee_name.setText("Неизвестный салон")
@@ -2723,11 +2736,17 @@ def test_inn_points_to_other_company_asks_before_substitute(
     from infrastructure.api import dadata as dadata_module
     from ui import etrn_dialog as module
 
-    monkeypatch.setattr(
-        dadata_module.DadataClient, "find_party_by_inn",
-        lambda self, inn: {"name": 'ООО "ЧУЖОЙ САЛОН"', "inn": inn,
-                           "kpp": "770701001"},
-    )
+    class FakeDadata:
+        """Клиент без ключа: find_party_by_inn отдаёт «чужую» организацию."""
+
+        def __init__(self, *args, **kwargs):
+            pass
+
+        def find_party_by_inn(self, inn):
+            return {"name": 'ООО "ЧУЖОЙ САЛОН"', "inn": inn, "kpp": "770701001"}
+
+    # В CI ключа DaData нет — подменяем клиент целиком (конструктор тоже).
+    monkeypatch.setattr(dadata_module, "DadataClient", FakeDadata)
     monkeypatch.setattr(
         module.QMessageBox, "question",
         staticmethod(lambda *args, **kwargs: module.QMessageBox.No),
@@ -2751,11 +2770,18 @@ def test_inn_points_to_other_company_yes_substitutes(
     from infrastructure.api import dadata as dadata_module
     from ui import etrn_dialog as module
 
-    monkeypatch.setattr(
-        dadata_module.DadataClient, "find_party_by_inn",
-        lambda self, inn: {"name": 'ООО "НАЙДЕННЫЙ САЛОН"', "inn": "7707083893",
-                           "kpp": "770701001"},
-    )
+    class FakeDadata:
+        """Клиент без ключа: find_party_by_inn отдаёт найденную организацию."""
+
+        def __init__(self, *args, **kwargs):
+            pass
+
+        def find_party_by_inn(self, inn):
+            return {"name": 'ООО "НАЙДЕННЫЙ САЛОН"', "inn": "7707083893",
+                    "kpp": "770701001"}
+
+    # В CI ключа DaData нет — подменяем клиент целиком (конструктор тоже).
+    monkeypatch.setattr(dadata_module, "DadataClient", FakeDadata)
     monkeypatch.setattr(
         module.QMessageBox, "question",
         staticmethod(lambda *args, **kwargs: module.QMessageBox.Yes),

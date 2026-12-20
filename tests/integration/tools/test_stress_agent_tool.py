@@ -679,10 +679,22 @@ def test_isolate_db_replaces_previous_copy(tmp_path, monkeypatch):
 
 
 def test_operator_db_path_points_at_project_database():
-    """Путь к базе оператора берётся у db.connection и файл существует."""
+    """
+    Путь к базе оператора берётся у db.connection — это не копия прогона.
+
+    Существование файла не проверяем: на чистом раннере (и в свежем
+    checkout) база в tests/_tmp/_appdata ещё не создана — её создаёт
+    приложение при старте. Проверяем сам путь: он ведёт в папку данных и
+    совпадает с путём db.connection/ data_paths.
+    """
+    from core import data_paths
+    from db.connection import DB_PATH
+
     path = operator_db_path()
+
     assert path.name == "contracts.db"
-    assert path.exists()
+    assert path == Path(str(DB_PATH)).resolve()
+    assert path == data_paths.db_path().resolve()
 
 
 # ─────────────────────────────────────────────────────────────

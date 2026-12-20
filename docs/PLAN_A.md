@@ -997,26 +997,32 @@ CI UI** — сейчас части запускают 1 600 из 1 995 тест
 покрытия unit+integration по `core/db/services/infrastructure` — unit
 сохраняет данные артефактом `coverage-unit-data`, integration скачивает их,
 дописывает свои через `--cov-append` и проверяет общий итог; область порога —
-ровно 4 пакета M4 (`ui`/`main` измеряет UI-job). M4: **79,12 % → 80,56 %**
-(26 909 statements, 5 231 непокрыто; +388 покрытых строк). Цель ≥ 80 %
-на входе не достигалась (79,12 %), порог не подгонялся: добавлены тесты на
-реальные пробелы — `tests/unit/utils/test_json_text.py` (19 % → 100 %),
+ровно 4 пакета M4 (`ui`/`main` измеряет UI-job). M4: **79,12 % → 80,82 %**
+локально (26 909 statements, 5 162 непокрыто; +473 покрытых строк); в CI без
+приватной части — **80,09 % → 80,34 %**. Цель ≥ 80 % на входе не достигалась
+(79,12 %), порог не подгонялся: добавлены тесты на реальные пробелы —
+`tests/unit/utils/test_json_text.py` (19 % → 100 %),
 `tests/unit/core/test_security.py` (58 % → 100 %),
 `tests/unit/agent/test_agent_tutorial.py` (27,5 % → 100 %),
-`tests/integration/db/test_db_counterparties.py` (11,5 % → 100 %).
+`tests/integration/db/test_db_counterparties.py` (11,5 % → 100 %),
+`tests/integration/db/test_db_legal_metadata.py` (67 % → 99 %).
 CI UI: 8 частей покрывают все **99 файлов / 2 054 тест-функции** `tests/ui`
 (0 пропущенных; было 20 файлов / 436 вне CI; добавлены `main_window_c` и
 `root`), `-Parts` и junit синхронизированы. В unit-job добавлен
 `tests/test_tests_layout.py`; ruff закреплён `0.16.8` (0.17.8 давал F402 в
 `tools/powerful_e2e.py`). Страж — `tests/unit/tools/test_ci_ui_parts.py`
 (6 тестов). Тест S7/Jolion перенесён из unit в integration (isolated_db) —
-CI-unit больше не зависит от порядка/рабочей базы. Тест-файлов 282 → 287,
-тест-функций 5 916 → 5 996 (+80), parametrize 372 → 374, `@given` 168;
+CI-unit больше не зависит от порядка/рабочей базы. Тест-файлов 282 → 288,
+тест-функций 5 916 → 6 009 (+93), parametrize 372 → 374, `@given` 168;
 M1–M3, M6 без изменений. Локально: unit+раскладка — 4 854 passed / 6 skipped,
-integration — 1 457 passed + 1 известное падение таймингового FTS-теста под
-xdist (в одиночном прогоне passed; порог покрытия — 80,56 % reached);
-`tests/ui` новые части — 152 + 313 passed; ruff 0. CI GitHub Actions —
-см. `docs/STATE.md`.
+integration — 1 457 passed + 1 падение таймингового FTS-теста под xdist
+(одиночно и на раннере CI passed); новые части `tests/ui` — 152 + 313 passed;
+ruff 0. Первый CI-прогон (`50613731817`) вскрыл 8 падений в ранее не
+запускавшихся файлах (7 UI + 1 integration; все тест-онли) — исправлены:
+DaData-клиент подменяется целиком (без ключа конструктор падает),
+`picker_title("formika")` без приватной части = «formika», `DEMO_TYPE` на CI
+= «perevozka», ручная дата = `currentDate().addDays(1)`, путь БД не требует
+существования файла. CI GitHub Actions — см. `docs/STATE.md`.
 
 **S4.3. Контрактные тесты вместо стражей внутренностей.**
 Файлы: `tests/test_*_layout.py` (16 файлов), точечно тесты с

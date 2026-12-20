@@ -252,8 +252,8 @@ REQUIRED_GROUPS = {
 #: число файлов слоёв не изменилось. Для добивки порога M4 до 80 % добавлены
 #: unit-тесты `test_json_text.py`, `test_security.py` (unit 134 → 136),
 #: `test_agent_tutorial.py` (136 → 137) и integration
-#: `test_db_counterparties.py` (44 → 45).
-EXPECTED_FILES = {"unit": 137, "integration": 45, "ui": 99, "property": 5}
+#: `test_db_counterparties.py` (44 → 45), `test_db_legal_metadata.py` (45 → 46).
+EXPECTED_FILES = {"unit": 137, "integration": 46, "ui": 99, "property": 5}
 
 #: Файлы, которым положено остаться в корне tests/.
 ROOT_KEEP = {"conftest.py", "test_tests_layout.py"}

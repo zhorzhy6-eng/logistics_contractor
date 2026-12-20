@@ -584,7 +584,11 @@ def test_find_source_window_prefers_visible_window(qt_app):
     register_source_window(visible)
     try:
         assert find_source_window("demo_source") is visible
-        assert find_source_window("perevozka") is None
+        # Чужой тип не находится. Не «perevozka»: на CI без приватной части
+        # DEMO_TYPE == "perevozka", и DemoWindow из прошлых тестов этого же
+        # процесса — законный кандидат такого типа (topLevelWidgets).
+        other_type = "formika" if DEMO_TYPE != "formika" else "perevozka"
+        assert find_source_window(other_type) is None
     finally:
         clear_source_windows()
 

@@ -184,10 +184,14 @@ def test_manual_plan_date_is_kept(tab):
     """Дата, поставленная руками, автозаполнение не перетирает."""
     from PyQt5.QtCore import QDate
 
-    tab.loading_plan_date.setDate(QDate(2026, 12, 20))
+    # Дата заведомо отличается от сегодняшней: иначе setDate не шлёт
+    # dateChanged (поле уже стоит на «сегодня»), и тест ломается в тот день,
+    # когда зашитое «20.12.2026» само становится сегодняшним числом.
+    manual = QDate.currentDate().addDays(1)
+    tab.loading_plan_date.setDate(manual)
     _fill_points(tab, loading_date="05.12.2026")
 
-    assert tab.loading_plan_date.date().toString("dd.MM.yyyy") == "20.12.2026"
+    assert tab.loading_plan_date.date() == manual
     assert tab.plan_loading_note.text() == "дата задана вручную"
 
 
