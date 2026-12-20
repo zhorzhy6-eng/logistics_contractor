@@ -87,19 +87,6 @@ def test_builtin_csv_contains_popular_models():
     assert "gs8 gt" in models
 
 
-def test_builtin_specs_find_s7_and_jolion():
-    """Поиск по справочнику находит S7 и Jolion и отдаёт массу и габариты."""
-    from services.etrn.model_specs import KIND_CARGO, get_spec
-
-    s7 = get_spec(KIND_CARGO, "S7 SX Premium")
-    jolion = get_spec(KIND_CARGO, "HAVAL JOLION")
-
-    assert s7 and s7.get("mass_kg") == "2310"
-    assert s7.get("length_m") == "4.9"
-    assert jolion and jolion.get("mass_kg") == "1420"
-    assert jolion.get("width_m") == "1.874"
-
-
 def test_builtin_csv_has_soueast_s07():
     """
     В CSV есть SOUEAST S07 (дефект 11.12.2026: «не находит характеристики»).

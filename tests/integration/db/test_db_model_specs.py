@@ -181,6 +181,28 @@ def test_builtin_specs_are_loaded(isolated_db):
     assert get_spec("truck", "VOLVO")["capacity_t"] == "18"
 
 
+def test_builtin_specs_find_s7_and_jolion(isolated_db):
+    """
+    Поиск по встроенному справочнику находит S7 и Jolion и отдаёт массу.
+
+    Перенесено из unit (S4.2): там тест ходил в общую базу по умолчанию —
+    локально проходил, а в CI падал «no such table: model_specs» (таблицы в
+    пустой базе ещё нет). Здесь база изолированная, справочник грузится
+    явно — результат не зависит от порядка тестов.
+    """
+    from services.etrn.model_specs import load_builtin_specs
+
+    assert load_builtin_specs() > 0
+
+    s7 = get_spec(KIND_CARGO, "S7 SX Premium")
+    jolion = get_spec(KIND_CARGO, "HAVAL JOLION")
+
+    assert s7 and s7.get("mass_kg") == "2310"
+    assert s7.get("length_m") == "4.9"
+    assert jolion and jolion.get("mass_kg") == "1420"
+    assert jolion.get("width_m") == "1.874"
+
+
 def test_builtin_specs_do_not_overwrite_manual(isolated_db):
     """Ручные и подтверждённые значения встроенный справочник не трогает."""
     from services.etrn.model_specs import load_builtin_specs

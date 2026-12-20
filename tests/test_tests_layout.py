@@ -246,7 +246,14 @@ REQUIRED_GROUPS = {
 #: 19.12.2026, задача «зеркало в Стоимости услуг»: добавлен
 #: `tests/ui/tabs/test_ui_contract_linked_zone.py` (зона зеркала: две колонки,
 #: несколько карточек, «как слева», проверка суммы) — ui 98 → 99.
-EXPECTED_FILES = {"unit": 133, "integration": 44, "ui": 99, "property": 5}
+#: 20.12.2026, PLAN-A S4.2: добавлен `tests/unit/tools/test_ci_ui_parts.py`
+#: (страж CI: все 99 файлов tests/ui в частях workflow, порог 80 %, -Parts);
+#: тест поиска S7/Jolion перенесён из unit в integration (isolated_db) —
+#: число файлов слоёв не изменилось. Для добивки порога M4 до 80 % добавлены
+#: unit-тесты `test_json_text.py`, `test_security.py` (unit 134 → 136),
+#: `test_agent_tutorial.py` (136 → 137) и integration
+#: `test_db_counterparties.py` (44 → 45).
+EXPECTED_FILES = {"unit": 137, "integration": 45, "ui": 99, "property": 5}
 
 #: Файлы, которым положено остаться в корне tests/.
 ROOT_KEEP = {"conftest.py", "test_tests_layout.py"}

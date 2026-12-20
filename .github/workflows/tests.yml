@@ -43,6 +43,26 @@
 # Actions доступны только владельцу репозитория, а check-run annotations —
 # публично.
 
+# ─────────────────────────────────────────────────────────────
+# S4.2 «ПОРОГ ПОКРЫТИЯ И CI UI» (20.12.2026)
+# ─────────────────────────────────────────────────────────────
+# 1. M4: `--cov-fail-under=80` для ОБЪЕДИНЁННОГО покрытия unit + integration
+#    по `core/db/services/infrastructure`. Unit сохраняет данные покрытия
+#    артефактом `coverage-unit-data`; integration скачивает их, дописывает
+#    свои через `--cov-append` и проверяет общий итог. Поэтому unit,
+#    integration и их XML-отчёты измеряют ровно четыре пакета M4
+#    (`ui` и `main` измеряет UI-job).
+# 2. Дыра CI UI закрыта: части покрывают ВСЕ файлы `tests/ui` (99) —
+#    добавлены `main_window_c` (10 оставшихся файлов `main_window`) и
+#    `root` (10 корневых файлов tests/ui, включая окно ЭТрН, раскладку,
+#    импорт таблиц и связанные договоры). Страж —
+#    `tests/unit/tools/test_ci_ui_parts.py`.
+# 3. В unit-job добавлен корневой страж раскладки `tests/test_tests_layout.py`
+#    (раньше в CI не входил).
+# 4. ruff в job lint закреплён на 0.16.8 (версия baseline/локальная):
+#    плавающий `pip install ruff` привёз 0.17.8 с новым F402 в
+#    `tools/powerful_e2e.py` — к S4.2 отношения не имеет.
+
 name: Tests
 
 on:
@@ -84,11 +104,14 @@ jobs:
         shell: pwsh
         run: |
           New-Item -ItemType Directory -Force -Path tests/_tmp | Out-Null
-          python -m pytest tests/unit/ -o addopts="" -q -rf --tb=line -n auto `
+          # Данные покрытия unit понадобятся integration-job: он допишет свои
+          # и проверит общий порог M4 (--cov-fail-under=80).
+          $env:COVERAGE_FILE = "tests/_tmp/coverage-unit.data"
+          python -m pytest tests/unit/ tests/test_tests_layout.py -o addopts="" -q -rf --tb=line -n auto `
             --dist loadfile --basetemp=tests/_tmp/_ci_unit `
             --junitxml=tests/_tmp/junit-unit.xml `
-            --cov=core --cov=db --cov=services --cov=infrastructure --cov=ui `
-            --cov=main --cov-report=xml:tests/_tmp/coverage-unit.xml `
+            --cov=core --cov=db --cov=services --cov=infrastructure `
+            --cov-report=xml:tests/_tmp/coverage-unit.xml `
             2>&1 | Tee-Object -FilePath tests/_tmp/unit-output.txt
           $code = $LASTEXITCODE
           Write-Output "pytest вернул: $code"
@@ -116,6 +139,14 @@ jobs:
           path: tests/_tmp/coverage-unit.xml
           if-no-files-found: ignore
 
+      - name: Upload unit coverage data
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: coverage-unit-data
+          path: tests/_tmp/coverage-unit.data
+          if-no-files-found: error
+
   test-integration:
     name: Integration tests
     runs-on: windows-latest
@@ -137,15 +168,26 @@ jobs:
           pip install --no-deps -r requirements-git.txt
           pip install pytest pytest-cov pytest-xdist
 
+      - name: Download unit coverage data
+        uses: actions/download-artifact@v4
+        with:
+          name: coverage-unit-data
+          path: tests/_tmp
+
       - name: Run integration tests
         shell: pwsh
         run: |
           New-Item -ItemType Directory -Force -Path tests/_tmp | Out-Null
+          # Покрытие integration ДОПИСЫВАЕТСЯ к данным unit (--cov-append), и
+          # --cov-fail-under=80 проверяет уже ОБЪЕДИНЁННОЕ покрытие M4:
+          # core/db/services/infrastructure. Область — ровно эти 4 пакета.
+          $env:COVERAGE_FILE = "tests/_tmp/coverage-unit.data"
           python -m pytest tests/integration/ -o addopts="" -q -rf --tb=line -n auto `
             --dist loadfile --basetemp=tests/_tmp/_ci_integration `
             --junitxml=tests/_tmp/junit-integration.xml `
-            --cov=core --cov=db --cov=services --cov=infrastructure --cov=ui `
-            --cov=main --cov-report=xml:tests/_tmp/coverage-integration.xml `
+            --cov=core --cov=db --cov=services --cov=infrastructure --cov-append `
+            --cov-fail-under=80 --cov-report=term `
+            --cov-report=xml:tests/_tmp/coverage-integration.xml `
             2>&1 | Tee-Object -FilePath tests/_tmp/integration-output.txt
           $code = $LASTEXITCODE
           Write-Output "pytest вернул: $code"
@@ -224,9 +266,34 @@ jobs:
                                 'tests/ui/main_window/test_ui_main_window_save_organizations.py',
                                 'tests/ui/main_window/test_ui_theme.py',
                                 'tests/ui/main_window/test_vehicle_recognition_list.py')
+            # S4.2: остальные 10 файлов main_window (раньше в CI не шли:
+            # связанные договоры, журнал, автосохранение, импорт реквизитов,
+            # распознавание VIN, кнопка папки, повтор замечаний, readonly).
+            'main_window_c' = @('tests/ui/main_window/test_contract_pair_creation.py',
+                                'tests/ui/main_window/test_contract_pair_dialog.py',
+                                'tests/ui/main_window/test_contract_pair_price_terms.py',
+                                'tests/ui/main_window/test_ui_autosave_draft.py',
+                                'tests/ui/main_window/test_ui_db_readonly_save.py',
+                                'tests/ui/main_window/test_ui_journal_restore.py',
+                                'tests/ui/main_window/test_ui_output_folder_button.py',
+                                'tests/ui/main_window/test_ui_requisites_import.py',
+                                'tests/ui/main_window/test_ui_validation_repeat.py',
+                                'tests/ui/main_window/test_vehicle_recognition_vin_first.py')
             'tabs'          = @('tests/ui/tabs')
             'widgets'       = @('tests/ui/widgets')
             'windows'       = @('tests/ui/windows')
+            # S4.2: 10 корневых файлов tests/ui (окно ЭТрН и характеризация,
+            # раскладка, импорт таблиц, справочник моделей, раннер и фабрика).
+            'root'          = @('tests/ui/test_gigachat_factory.py',
+                                'tests/ui/test_recognition_runner.py',
+                                'tests/ui/test_ui_etrn_dialog.py',
+                                'tests/ui/test_ui_etrn_dialog_characterization.py',
+                                'tests/ui/test_ui_layout_apply.py',
+                                'tests/ui/test_ui_layout_dialog.py',
+                                'tests/ui/test_ui_layout_wiring.py',
+                                'tests/ui/test_ui_model_specs_dialog.py',
+                                'tests/ui/test_ui_table_import_apply.py',
+                                'tests/ui/test_ui_table_import_dialog.py')
           }
           $failed = 0
           foreach ($part in $parts.Keys) {
@@ -250,14 +317,14 @@ jobs:
         run: |
           # ОДИН вызов на все части: GitHub принимает не больше 10 аннотаций
           # на шаг, а скрипт печатает по одной на часть плюс общую сводку.
-          . ./.ci/publish_failures.ps1 -Parts ui-agent_widget,ui-main_window_a,ui-main_window_b,ui-tabs,ui-widgets,ui-windows
+          . ./.ci/publish_failures.ps1 -Parts ui-agent_widget,ui-main_window_a,ui-main_window_b,ui-main_window_c,ui-tabs,ui-widgets,ui-windows,ui-root
 
       - name: Upload test report
         if: always()
         uses: actions/upload-artifact@v4
         with:
           name: junit-ui
-          # Частей пять (по папкам) — отчётов тоже пять.
+          # Частей восемь (папки + main_window_c + root) — отчётов столько же.
           path: tests/_tmp/junit-ui-*.xml
           if-no-files-found: ignore
 
@@ -281,7 +348,7 @@ jobs:
           python-version: '3.14.4'
 
       - name: Install ruff
-        run: pip install ruff
+        run: pip install ruff==0.16.8
 
       - name: Run ruff
         run: ruff check .

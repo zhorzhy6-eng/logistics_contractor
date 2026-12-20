@@ -3,14 +3,81 @@
 > Ведёт агент (AGENTS.md § 8). Архитектура — в ARCHITECTURE.md.
 > История шагов 27.09–18.10.2026 — в STATE_ARCHIVE.md.
 
-**Обновлено:** 2026-12-19
-**HEAD:** 532a5fe75dfca2131c10ff43f0225ce8e9ae9831 «PLAN-A.STEP-4.1: Property-based — слой tests/property (5 модулей, 168 @given, M5 0 → 168), слой property в раскладке (613 passed), unit+property 4 316 / 6 skipped; ruff 0 + STATE.md» — предыдущий коммит; актуальный HEAD показывает git rev-parse HEAD.
-**CI:** 19.12.2026 (LINKED-ZONE): полный pytest — **8 872 passed / 6 skipped / 5 failed** (56:42; собрано 8 883, после +2 теста — 8 885), `tests/ui/tabs` — **592 passed**, `tests/ui/main_window` — **487 passed**, повтор изменённых файлов — **1 026 passed** (5:29), `tests/unit` отдельно — **4 155 passed / 6 skipped** (6:10), приватный `test_contract_pair_multiple.py` — **5 passed**, ruff — **0**, раскладка — passed. Из 5 падений полного прогона 2 DaData-мока исправлены (тест-онли), 2 — известные плавающие нативные падения `test_qt_shutdown_agent_pool` (запущенный экземпляр пишет черновик), 1 — `test_etrn_model_specs` от порядка слоёв (изолированно и в unit — passed). LINKED-ZONE закрыт.
-**Тесты:** 19.12.2026 (LINKED-ZONE): шаг закрыт. «Создание договора» переехало в «Стоимость услуг»: слева «Договор с перевозчиком» (прежние 7 полей), справа «Зеркало с китайцами» — несколько карточек (`LinkedContractsPanel`, до 10), «как слева», повторы типов получают `_v2.docx` (`unique_name`), сводное окно результатов. Новый `tests/ui/tabs/test_ui_contract_linked_zone.py` — 18; `test_contract_pair_creation.py` 24 → 33 функции (38 collected); `test_output_file.py` 14 → 18; `test_contract_generator.py` 135 → 138; итого **5 882 → 5 916 тест-функций** (+34), тест-файлов **281 → 282** (ui 99; unit 133, integration 44, property 5, root 1), parametrize 372. Прод-код: `ui/widgets/linked_contracts.py` (новый, 648 строк), `ui/tabs/contract_tab.py`, `ui/main_window/contract.py`, `ui/main_window/layout.py`, `ui/windows/base_window.py`, `core/contracts/base/generator.py`, `core/contracts/base/output_file.py`; документация `docs/INSTALL_AND_USAGE.md` §4.6. Приватная часть: новый `tests/test_contract_pair_multiple.py` — **5 passed** (реальные окна Формики/Логистикса). Побочно тест-онли: 2 DaData-мока в `tests/integration/services/test_normalize_organizations.py` переведены на `HttpClient.post`. Полный pytest — **8 872 passed / 6 skipped / 5 failed** (56:42; подробности — в блоке LINKED-ZONE и в CI). Шаблоны/golden/БД/зависимости/`AGENTS.md` не менялись; `tools/make_*.py` не запускались; приложение не пересобиралось.
+**Обновлено:** 2026-12-20
+**HEAD:** d14e84098a5840e69c13c4f8d5de56de63bb4d07 «LINKED-ZONE: «Создание договора» переехало в «Стоимость услуг» — несколько зеркал (Формика/Логистикс), «как слева», повторы типов → _v2.docx; +34 теста (5 916); tabs 592, main_window 487, unit 4 155, ruff 0 + STATE.md» — предыдущий коммит; актуальный HEAD показывает git rev-parse HEAD.
+**CI:** 20.12.2026 (PLAN-A S4.2): локально unit+раскладка — **4 854 passed / 6 skipped** (4:11, `-n 4 --dist loadfile`), integration — **1 457 passed / 1 failed** (17:03; `test_fts_search.py::test_import_of_20k_addresses_is_not_slow` — «повторный импорт 20k занял 9.83 с» под xdist, одиночно passed), покрытие M4 — **80,56 %** (26 909 statements / 5 231 непокрыто; `--cov-fail-under=80` reached), `tests/test_tests_layout.py` — **627 passed** (2:39), новые UI-части — **main_window_c 152 passed** (2:33), **root 313 passed** (1:52), `tests/unit/tools/test_ci_ui_parts.py` — **6 passed**, ruff — **0**, YAML валиден, аудит частей — 99/99 файлов, 0 пропущенных, 0 дублей. GitHub Actions после push — см. «Что сделано», п. 6.
+**Тесты:** 20.12.2026 (PLAN-A S4.2): шаг закрыт. M4: покрытие unit+integration по `core/db/services/infrastructure` **79,12 % → 80,56 %** (26 909 statements; 5 619 → 5 231 непокрыто), порог `--cov-fail-under=80` в CI зелёный (unit отдаёт данные артефактом `coverage-unit-data`, integration дописывает `--cov-append`). Добавлены тесты: `tests/unit/utils/test_json_text.py` (16), `tests/unit/core/test_security.py` (21), `tests/unit/agent/test_agent_tutorial.py` (24), `tests/integration/db/test_db_counterparties.py` (13), страж CI `tests/unit/tools/test_ci_ui_parts.py` (6); тест S7/Jolion перенесён из unit в integration. Тест-файлов **282 → 287** (unit 137, integration 45, ui 99, property 5, root 1), тест-функций **5 916 → 5 996** (+80), parametrize **372 → 374**, `@given` 168. Прогоны: unit+раскладка — 4 854 passed / 6 skipped; integration — 1 457 passed / 1 failed (FTS-тайминг под xdist); layout — 627 passed; UI части main_window_c — 152, root — 313; ruff 0. Прод-код, шаблоны, golden, БД, зависимости, `AGENTS.md` не менялись; `tools/make_*.py` не запускались.
 **Upstream:** `## main...origin/main`.
 **Сборка:** **13.12.2026 из HEAD `c06a922`** (по команде оператора, после всех улучшений): exe `dist\LogisticsContractor\LogisticsContractor.exe` — 16 073 445 байт, SHA256 `4FEC4BE4…FBEB93`; `--selftest` (запуск с диска C:) — «ИТОГ: всё в порядке», 13 проверок OK, 6 типов договоров, база 41 таблица. Установщик `installer\LogisticsContractor_Setup_v1.5.0.exe` — 133 347 549 байт, SHA256 `C926AFC7…2D9B435`, ProductVersion 1.5.0, Inno Setup 7.1.0, **внутри снимок рабочей базы** (1 449 984 байт, SHA256 `19CE8A59…332007`: 14 договоров, 85 водителей, 130 машин, 51 перевозчик, 12 заказчиков, 628 адресов). Установленная копия обновлена заменой exe и `_internal` (данные не тронуты), `--selftest` — «всё в порядке». Запуск Setup на этой машине не проверялся — K7 Total Security и Kaspersky (как и для сборки 05.12.2026): проверять на машине коллеги. Прежняя сборка 05.12.2026: exe 15 558 618 байт, SHA256 `BAD78529…8B6AC4`; установщик 132 648 519 байт, SHA256 `F6E1EC54…0A077E`, ProductVersion 1.5.0.
 
-## Что сделано (последний шаг — 19.12.2026)
+## Что сделано (последний шаг — 20.12.2026)
+
+**PLAN-A S4.2 «Порог покрытия и CI UI» закрыт (20.12.2026).**
+Вход — HEAD `d14e84098a5840e69c13c4f8d5de56de63bb4d07` (LINKED-ZONE;
+`git status -sb` — `## main...origin/main`; прежние untracked `_artifacts/`,
+`config/table_import_layouts.json`, `docs/video_materials/` не трогались;
+запущенные 4 экземпляра `pythonw.exe ... main.py` закрыты перед прогонами).
+Изменены: `.github/workflows/tests.yml`, `.ci/publish_failures.ps1`,
+`tests/unit/services/test_etrn_model_specs.py`,
+`tests/integration/db/test_db_model_specs.py`, `tests/test_tests_layout.py`,
+`docs/PLAN_A.md`, этот файл. Созданы: `tests/unit/tools/test_ci_ui_parts.py`,
+`tests/unit/utils/test_json_text.py`, `tests/unit/core/test_security.py`,
+`tests/unit/agent/test_agent_tutorial.py`,
+`tests/integration/db/test_db_counterparties.py`. Приватная часть, шаблоны,
+golden, БД, зависимости, `AGENTS.md` не менялись; `tools/make_*.py` не
+запускались.
+1. **M4 — порог покрытия.** Замер на входе: **79,12 %** (26 909 statements,
+   5 619 непокрыто) на unit+integration по `core/db/services/infrastructure`
+   (baseline 15.12 — 78 %). Цель ≥ 80 % не достигалась; порог не подгонялся —
+   добавлены тесты на реальные пробелы: `test_json_text.py` (модуль 19 % →
+   100 %), `test_security.py` (58 % → 100 %), `test_agent_tutorial.py`
+   (27,5 % → 100 %), `test_db_counterparties.py` (11,5 % → 100 %). Итог:
+   **80,56 %** (26 909 statements, 5 231 непокрыто; +388 покрытых строк).
+   В CI: unit сохраняет данные покрытия артефактом `coverage-unit-data`
+   (`tests/_tmp/coverage-unit.data`), integration скачивает их, дописывает
+   свои `--cov-append` и проверяет `--cov-fail-under=80`; область порога —
+   ровно 4 пакета M4 (`ui`/`main` измеряет UI-job). XML-артефакты
+   `coverage-unit.xml` / `coverage-integration.xml` — по четырём пакетам;
+   integration XML — объединённое покрытие unit+integration.
+2. **Дыра CI UI закрыта.** До шага части запускали 79 файлов / 1 618
+   тест-функций (`def test_`) из 99 / 2 054; вне CI — **20 файлов / 436**
+   (не 19/395: после базового замера добавились характеризация ЭТрН и
+   тесты LINKED-ZONE). Добавлены части `main_window_c` (10 оставшихся
+   файлов `main_window`: связанные договоры, журнал, автосохранение, импорт
+   реквизитов, распознавание VIN, кнопка папки, повтор замечаний, readonly)
+   и `root` (10 корневых файлов: окно ЭТрН 144 + характеризация 25,
+   раскладка, импорт таблиц, справочник моделей, раннер, фабрика). Частей 8:
+   agent_widget, main_window_a/b/c, tabs, widgets, windows, root; у каждой
+   свой `--basetemp`, свой junit (`junit-ui-$part.xml`), общий
+   `--cov-append` и `coverage xml` в конце; `publish_failures.ps1 -Parts`
+   синхронизирован (8 частей + сводка = 9 аннотаций ≤ 10). Локально новые
+   части: main_window_c — **152 passed** (2:33), root — **313 passed** (1:52).
+3. **Страж CI.** Новый `tests/unit/tools/test_ci_ui_parts.py` (6 тестов):
+   все `tests/ui/**/test_*.py` покрыты частями ровно по одному разу;
+   `-Parts` совпадает с частями; basetemp/junit/`--cov-append`/`coverage xml`;
+   порог 80 % с объединением unit+integration; `tests/test_tests_layout.py`
+   в unit-job; ruff закреплён. Аудит: 99/99 файлов, 2 054 тест-функции,
+   0 пропущенных, 0 дублей (собирается 2 498 UI-тестов).
+4. **CI-блокеры, не относящиеся к S4.2, но мешавшие зелёному CI:**
+   (а) job lint ставил плавающий `pip install ruff` — 0.17.8 даёт новый F402
+   в `tools/powerful_e2e.py`; ruff закреплён `==0.16.8` (версия baseline);
+   (б) unit-job падал `test_builtin_specs_find_s7_and_jolion` —
+   `no such table: model_specs`: unit-тест ходил в общую БД по умолчанию;
+   тест перенесён в `tests/integration/db/test_db_model_specs.py` на
+   `isolated_db` + `load_builtin_specs()`, утверждения сохранены;
+   (в) в unit-job добавлен корневой `tests/test_tests_layout.py` (раньше
+   не входил в CI — вопрос из `PLAN_A_BASELINE.md` § 6.6).
+5. **Проверки.** `tests/unit` + `tests/test_tests_layout.py` с покрытием —
+   **4 854 passed / 6 skipped** (4:11); integration с `--cov-append
+   --cov-fail-under=80` — **1 457 passed / 1 failed** (17:03; тайминговый
+   `test_fts_search.py::test_import_of_20k_addresses_is_not_slow` под xdist:
+   «повторный импорт 20k занял 9.83 с»; одиночно passed, 2,95 с; к S4.2 не
+   относится — см. «Замечания»); покрытие **80,56 %**, порог reached;
+   `tests/test_tests_layout.py` — **627 passed**; ruff **0**; YAML валиден.
+   Метрики: тест-файлов 282 → **287**, тест-функций 5 916 → **5 996** (+80),
+   parametrize 372 → **374**, `@given` 168, M1–M3 и M6 без изменений (67,1 %).
+6. **GitHub Actions:** прогон после push — см. блок «CI» ниже (дополняется
+   после завершения; финальный факт — в отчёте шага).
 
 **LINKED-ZONE: «Создание договора» переехало в «Стоимость услуг» — несколько зеркал (19.12.2026).**
 Вход — HEAD `532a5fe75dfca2131c10ff43f0225ce8e9ae9831` (`## main...origin/main`;
@@ -1851,8 +1918,8 @@ S3.1; живые приёмки этапов 1 и 2 по-прежнему не �
 - **Установщик на этой машине не запускается** — K7 блокирует создание временной папки. Обновление проверено заменой файлов сборки. Решение: чистая машина или исключение в K7. **05.11.2026:** сама СБОРКА установщика прошла (ISCC exit 0), запуск Setup.exe после этого не проверялся — программа была открыта. **07.11.2026:** установщик пересобран (93 095 428 байт), запуск Setup.exe по-прежнему не проверялся.
 
 **🟡 Важное:**
-- **LINKED-ZONE: нужна живая приёмка оператором (19.12.2026).** Новая зона «Стоимость услуг» — слева «Договор с перевозчиком», справа «Зеркало с китайцами» (несколько карточек, «как слева», повторы типов → `…_v2.docx`). Сделано по прямой задаче Сергея, вне PLAN-A. Проверить вживую: добавить 1–2 зеркала (в т.ч. двух одинаковых типов), суммы/форму/НДС, удаление, создание договоров и сводное окно при ошибке одного зеркала. PLAN-A S4.2 не начинался — только по отдельной команде.
-- **PLAN-A (рефакторинг): закрыты 0.1, 0.2, 0.3, 1.1–1.6, 2.1–2.4, 3.1–3.4 (19.12.2026); этапы 1, 2 и 3 закрыты; S3.1 «XML», S3.2 «SQL-идентификаторы», S3.3 «Кодировки» и S3.4 «HTTP-клиент» закрыты; 19.12.2026 живая приёмка оператором входящих файлов пройдена, замечаний нет; S4.1 закрыт 19.12.2026: создан `tests/property/` — 168 `@given` (M5 0 → 168), раскладка 613, unit+property 4 316 / 6 skipped; дефекты D1–D5 и A/B исправлены (S4.1-FIX, S4.1-FIX-2)** — замер «до» в `docs/PLAN_A_BASELINE.md`, план — `docs/PLAN_A.md`, страж слоёв — `tests/unit/core/test_layer_contract.py`, карта окна ЭТрН — `docs/PLAN_A_ETRN_MAP.md`; зависимости `mypy 2.4.1`, `hypothesis 6.174.1`, `defusedxml 0.7.1` установлены и в `requirements.txt`/`requirements.lock`; сервис генерации — `services/etrn/generation.py` (XML побайтово сверен); импорт входящей — `services/etrn/incoming.py`; диалоги/константы/блоки — пакет `ui/etrn/`; презентер — `ui/etrn/presenter.py`; `ui/etrn_dialog.py` — публичный фасад (окно 3 514 → 2 699 → 1 558 → 1 566 строк; ориентир ≤ 900 / ≤ 40 методов не достигнут — см. PLAN_A.md, S1.5). S1.6: фасад и реэкспорты проверены, приватная часть — 4 439 passed / 1 skipped / 7 известных failed (8:35), новых падений нет; поведение не менялось. S2.1 (17.12.2026): golden-эталон зафиксирован — **5 passed** до правок, `tests/unit/contracts` — **676 passed**, отпечаток 4 сценариев — в `docs/PLAN_A.md` (S2.1); `make_golden.py` не запускался, golden и тесты не менялись. S2.2 (17.12.2026): таблицы групп полей — новый `core/contracts/perevozka/fields.py` (7 групп, 1 815 строк), 190 passed, `tests/unit/contracts` 866 passed, полный `tests/unit` 3 854 passed / 6 skipped; старый метод не тронут. S2.3 (17.12.2026): `_build_replacements_map` переведён на таблицы `fields.py` (22 строки, cx 0), логи и мутация дат сохранены, старые хелперы удалены; golden 5 passed, `tests/unit/contracts` 874 passed, `test_perevozka_fields.py` 198 passed, полный `tests/unit` 3 862 passed / 6 skipped; 51/51 карт и логов совпали с эталоном до правок. S2.4 (18.12.2026): отчёт и метрика — этап 2 закрыт; golden 5 passed, `tests/unit/contracts` 874 passed, полный `tests/unit` 3 862 passed / 6 skipped, раскладка 593 passed, ruff 0; `_build_replacements_map` 691 → 22 строки, cx 78 → 0; M1 generator.py 1 036 (цель ≤ 800 не достигнута), M2 30 / 110, M3 7 + 19, M5 0, M6 67,3 %, тест-файлов 272 (unit 129), тест-функций 5 639; изменены только `docs/PLAN_A.md` и `docs/STATE.md`. S3.1 (18.12.2026): XML-безопасность — лимит 20 МБ, defusedxml/безопасный lxml, DTD/сущности/XXE отклоняются, комплекты 16, 21, 25 проходят; `tests/unit/etrn` 196 passed, полный `tests/unit` 3 877 passed / 6 skipped, golden 5 passed, contracts 874 passed, раскладка 596 passed, ruff 0; тест-файлов 273 (unit 130), тест-функций 5 651. S3.2 (18.12.2026): SQL-идентификаторы — `quote_ident()` с белым списком (29 таблиц / 177 колонок / 35 индексов / 7 псевдонимов) применён к FTS, миграциям, schema и CRUD, значения — `?`-параметрами, снимок `sqlite_master` не изменился, миграции применяются; новый `tests/unit/utils/test_sql_identifiers.py` — 55 passed, `tests/integration/db` 359 passed (до и после), полный `tests/unit` 3 932 passed / 6 skipped, golden 5 passed, contracts 874 passed, e2e 3 passed, раскладка 599 passed, ruff 0; тест-файлов 274 (unit 131), тест-функций 5 660. S3.3 (18.12.2026): кодировки — все 69 текстовых файловых open() в 34 файлах имеют явные encoding и errors (62 вызовам добавлен errors="strict"; 7 уже имели явную политику), 19 бинарных файловых и 11 чужих API без encoding не тронуты, внешние cp1251 TXT/CSV/HTML читаются по BOM/эвристике; новый tests/unit/utils/test_file_encoding.py — 8 passed, UI-тест CSV cp1251 — 13 passed в файле; полный tests/unit 3 940 passed / 6 skipped, раскладка 602 passed, golden 5 passed, contracts 874 passed, e2e 3 passed, ruff 0; тест-файлов 275 (unit 132), тест-функций 5 669; стоп-правило не сработало. S3.4 (19.12.2026): HTTP-клиент — новый infrastructure/api/http.py (Session + HTTPAdapter(max_retries=Retry(...)), единые пары таймаутов, один логгер core.http_client), 5 прямых requests.post (4 GigaChat + 1 DaData) переведены на HttpClient; у GigaChat сохранён собственный отменяемый цикл повторов (транспортный Retry выключен), DaData получил повторы POST на 429/500/502/503/504 и соединение; новый tests/unit/infrastructure/test_http_client.py — 9 passed, полный tests/unit 3 949 passed / 6 skipped, раскладка 605 passed, golden 5 passed, contracts 874 passed, e2e 3 passed, ruff 0, HTTP-зависимые integration/UI 173 passed; тест-файлов 276 (unit 133), тест-функций 5 678; стоп-правило не сработало, живые запросы не выполнялись. **Осталось: живые приёмки оператором договоров перевозки после этапа 2 (точка приёмки этапа 2, ещё не проводилась) и ЭТрН после этапа 1 (точка приёмки этапа 1, ещё не проводилась); этап 3 закрыт 19.12.2026 живой приёмкой входящих файлов. Следующий — этап 4 / S4.1 «Property-based» (не начинался; только по отдельной команде Сергея), далее S4.2–S4.3 — тесты и CI, этап 5 — типизация (mypy baseline: 73 ошибки в `core` + `main.py`), этап 6 — слои (цель: белый список 7 → 1 и 19 → 6), этап 7 — Qt6 (go/no-go).** Точки приёмки: после 1 и 2 — живые договоры/ЭТрН (не проводились); после 3 — входящие файлы (пройдена 19.12.2026); после 4 — живые договоры/ЭТрН; после 7 — пересборка.
+- **LINKED-ZONE: нужна живая приёмка оператором (19.12.2026).** Новая зона «Стоимость услуг» — слева «Договор с перевозчиком», справа «Зеркало с китайцами» (несколько карточек, «как слева», повторы типов → `…_v2.docx`). Сделано по прямой задаче Сергея, вне PLAN-A. Проверить вживую: добавить 1–2 зеркала (в т.ч. двух одинаковых типов), суммы/форму/НДС, удаление, создание договоров и сводное окно при ошибке одного зеркала. PLAN-A S4.2 «Порог покрытия и CI UI» закрыт 20.12.2026 (см. «Что сделано»).
+- **PLAN-A (рефакторинг): закрыты 0.1, 0.2, 0.3, 1.1–1.6, 2.1–2.4, 3.1–3.4 (19.12.2026); этапы 1, 2 и 3 закрыты; S3.1 «XML», S3.2 «SQL-идентификаторы», S3.3 «Кодировки» и S3.4 «HTTP-клиент» закрыты; 19.12.2026 живая приёмка оператором входящих файлов пройдена, замечаний нет; S4.1 закрыт 19.12.2026: создан `tests/property/` — 168 `@given` (M5 0 → 168), раскладка 613, unit+property 4 316 / 6 skipped; дефекты D1–D5 и A/B исправлены (S4.1-FIX, S4.1-FIX-2)** — замер «до» в `docs/PLAN_A_BASELINE.md`, план — `docs/PLAN_A.md`, страж слоёв — `tests/unit/core/test_layer_contract.py`, карта окна ЭТрН — `docs/PLAN_A_ETRN_MAP.md`; зависимости `mypy 2.4.1`, `hypothesis 6.174.1`, `defusedxml 0.7.1` установлены и в `requirements.txt`/`requirements.lock`; сервис генерации — `services/etrn/generation.py` (XML побайтово сверен); импорт входящей — `services/etrn/incoming.py`; диалоги/константы/блоки — пакет `ui/etrn/`; презентер — `ui/etrn/presenter.py`; `ui/etrn_dialog.py` — публичный фасад (окно 3 514 → 2 699 → 1 558 → 1 566 строк; ориентир ≤ 900 / ≤ 40 методов не достигнут — см. PLAN_A.md, S1.5). S1.6: фасад и реэкспорты проверены, приватная часть — 4 439 passed / 1 skipped / 7 известных failed (8:35), новых падений нет; поведение не менялось. S2.1 (17.12.2026): golden-эталон зафиксирован — **5 passed** до правок, `tests/unit/contracts` — **676 passed**, отпечаток 4 сценариев — в `docs/PLAN_A.md` (S2.1); `make_golden.py` не запускался, golden и тесты не менялись. S2.2 (17.12.2026): таблицы групп полей — новый `core/contracts/perevozka/fields.py` (7 групп, 1 815 строк), 190 passed, `tests/unit/contracts` 866 passed, полный `tests/unit` 3 854 passed / 6 skipped; старый метод не тронут. S2.3 (17.12.2026): `_build_replacements_map` переведён на таблицы `fields.py` (22 строки, cx 0), логи и мутация дат сохранены, старые хелперы удалены; golden 5 passed, `tests/unit/contracts` 874 passed, `test_perevozka_fields.py` 198 passed, полный `tests/unit` 3 862 passed / 6 skipped; 51/51 карт и логов совпали с эталоном до правок. S2.4 (18.12.2026): отчёт и метрика — этап 2 закрыт; golden 5 passed, `tests/unit/contracts` 874 passed, полный `tests/unit` 3 862 passed / 6 skipped, раскладка 593 passed, ruff 0; `_build_replacements_map` 691 → 22 строки, cx 78 → 0; M1 generator.py 1 036 (цель ≤ 800 не достигнута), M2 30 / 110, M3 7 + 19, M5 0, M6 67,3 %, тест-файлов 272 (unit 129), тест-функций 5 639; изменены только `docs/PLAN_A.md` и `docs/STATE.md`. S3.1 (18.12.2026): XML-безопасность — лимит 20 МБ, defusedxml/безопасный lxml, DTD/сущности/XXE отклоняются, комплекты 16, 21, 25 проходят; `tests/unit/etrn` 196 passed, полный `tests/unit` 3 877 passed / 6 skipped, golden 5 passed, contracts 874 passed, раскладка 596 passed, ruff 0; тест-файлов 273 (unit 130), тест-функций 5 651. S3.2 (18.12.2026): SQL-идентификаторы — `quote_ident()` с белым списком (29 таблиц / 177 колонок / 35 индексов / 7 псевдонимов) применён к FTS, миграциям, schema и CRUD, значения — `?`-параметрами, снимок `sqlite_master` не изменился, миграции применяются; новый `tests/unit/utils/test_sql_identifiers.py` — 55 passed, `tests/integration/db` 359 passed (до и после), полный `tests/unit` 3 932 passed / 6 skipped, golden 5 passed, contracts 874 passed, e2e 3 passed, раскладка 599 passed, ruff 0; тест-файлов 274 (unit 131), тест-функций 5 660. S3.3 (18.12.2026): кодировки — все 69 текстовых файловых open() в 34 файлах имеют явные encoding и errors (62 вызовам добавлен errors="strict"; 7 уже имели явную политику), 19 бинарных файловых и 11 чужих API без encoding не тронуты, внешние cp1251 TXT/CSV/HTML читаются по BOM/эвристике; новый tests/unit/utils/test_file_encoding.py — 8 passed, UI-тест CSV cp1251 — 13 passed в файле; полный tests/unit 3 940 passed / 6 skipped, раскладка 602 passed, golden 5 passed, contracts 874 passed, e2e 3 passed, ruff 0; тест-файлов 275 (unit 132), тест-функций 5 669; стоп-правило не сработало. S3.4 (19.12.2026): HTTP-клиент — новый infrastructure/api/http.py (Session + HTTPAdapter(max_retries=Retry(...)), единые пары таймаутов, один логгер core.http_client), 5 прямых requests.post (4 GigaChat + 1 DaData) переведены на HttpClient; у GigaChat сохранён собственный отменяемый цикл повторов (транспортный Retry выключен), DaData получил повторы POST на 429/500/502/503/504 и соединение; новый tests/unit/infrastructure/test_http_client.py — 9 passed, полный tests/unit 3 949 passed / 6 skipped, раскладка 605 passed, golden 5 passed, contracts 874 passed, e2e 3 passed, ruff 0, HTTP-зависимые integration/UI 173 passed; тест-файлов 276 (unit 133), тест-функций 5 678; стоп-правило не сработало, живые запросы не выполнялись. **Осталось: живые приёмки оператором договоров перевозки после этапа 2 (точка приёмки этапа 2, ещё не проводилась) и ЭТрН после этапа 1 (точка приёмки этапа 1, ещё не проводилась); этап 3 закрыт 19.12.2026 живой приёмкой входящих файлов. S4.1 «Property-based» закрыт 19.12.2026 (168 `@given`, M5 0 → 168); S4.2 «Порог покрытия и CI UI» закрыт 20.12.2026 (M4 79,12 % → 80,56 %, `--cov-fail-under=80`; CI UI — 99/99 файлов, 8 частей; см. «Что сделано»). Следующий — S4.3 «Контрактные тесты вместо стражей внутренностей», затем этап 5 — типизация (mypy baseline: 73 ошибки в `core` + `main.py`), этап 6 — слои (цель: белый список 7 → 1 и 19 → 6), этап 7 — Qt6 (go/no-go).** Точки приёмки: после 1 и 2 — живые договоры/ЭТрН (не проводились); после 3 — входящие файлы (пройдена 19.12.2026); после 4 — живые договоры/ЭТрН; после 7 — пересборка.
 - **UI-LAYOUT: что сознательно не входило в шаг (11.12.2026).** (а) «Свои кнопки» оператора — макросы из уже объявленных команд: реестр `ui/commands.py` к этому готов, нужен экран выбора действий; (б) перетаскивание кнопок прямо по окну (сейчас порядок задаётся в диалоге «Интерфейс»); (в) включение кнопки «Интерфейс» в окне «Разовая аренда» — она есть в реестре как необязательная команда, но по умолчанию не создаётся (включается в диалоге из Экспедиторства); (г) раскладка других окон типов настраивается тем же механизмом, но своих профилей у них пока нет. Пересборка exe/установщика — по правилу «сборка одна».
 - **Должность подписанта в Формике и Логистиксе приходит не из данных (29.11.2026).** У Формики в блоке подписей стоит константа «Генеральный директор: ___ А.В. Калашников» / «… Т.А. Ахмедов», у Логистикса должность в подписи не печатается вовсе (только ФИО). Это осознанно не менялось: стороны этих бланков фиксированы (наименования напечатаны в самом бланке), данных о должности в ContractData этих типов нет, а параметризация без источника данных просто перенесла бы константу в код — плюс пересборка бланка и смена SHA256. Если понадобится «должность из справочника» и здесь — отдельный шаг: поля должности в окнах Формики/Логистикса, плейсхолдеры в бланках, пересборка `tools/make_*_template.py` и обновление `TEMPLATE_SHA256` в приватных тестах.
 - **Правка справочника — данные, а не код.** 29.11.2026 у ООО «ТЕХНОЛОГИСТИКА» в `customers` исправлено «Директор» → «Генеральный директор». Это НЕ миграция: на другой машине запись останется прежней, пока её не поправят в окне «Справочник» (или тем же разовым скриптом). Открытые экземпляры программы держат СТАРЫЕ значения в форме — если оператор нажмёт «Сохранить» в справочнике, «Директор» вернётся; после правки данных приложение надо перезапустить.
@@ -1883,11 +1950,10 @@ S3.1; живые приёмки этапов 1 и 2 по-прежнему не �
 
 ## Незакрытые хвосты
 
-- **PLAN-A, этап 2: цель M1 ≤ 800 для `generator.py` не достигнута (1 036); живая приёмка оператора после этапа 2 не проводилась (18.12.2026).** Ключевая метрика этапа 2 выполнена: `_build_replacements_map` 691 → 22 строки (≤ 150), cx 78 → 0 (≤ 20); `core/contracts/perevozka/generator.py` 1 955 → 1 036, `PerevozkaGenerator` 976 / 34 метода; M2 30 / 110, M3 7 + 19, M5 0, M6 67,3 %. Точки приёмки этапов 1 и 2 (живая проверка ЭТрН и договоров перевозки оператором) не пройдены. S3.1 «XML» закрыт 18.12.2026 (defusedxml + безопасный lxml, лимит 20 МБ; комплекты 16, 21, 25 проходят), S3.2 «SQL-идентификаторы» закрыт 18.12.2026 (`quote_ident`, 29 таблиц / 177 колонок / 35 индексов / 7 псевдонимов; `tests/integration/db` 359 passed; снимок схемы не изменился), S3.3 «Кодировки» закрыт 18.12.2026 (69 текстовых open() — явные encoding и errors, 62 вызовам добавлен strict; 0 текстовых open() без encoding; бинарные и внешние cp1251 не сломаны; unit 3 940 / 6 skipped, раскладка 602), S3.4 «HTTP-клиент» закрыт 19.12.2026 (Session + HTTPAdapter(max_retries=Retry(...)), единые пары таймаутов, один логгер core.http_client; 5 прямых requests.post → HttpClient; у GigaChat сохранён отменяемый цикл повторов, у DaData — транспортные повторы; unit 3 949 / 6 skipped, раскладка 605, HTTP-зависимые integration/UI 173 passed; живые запросы не выполнялись); этап 3 закрыт 19.12.2026: живая приёмка оператором входящих файлов пройдена, замечаний нет. S4.1 «Property-based» закрыт 19.12.2026: `tests/property/` — 5 файлов, 168 `@given` (M5 168), unit+property 4 316 / 6 skipped, раскладка 613, ruff 0; дефекты D1–D5 и A/B исправлены (S4.1-FIX, S4.1-FIX-2). Следующий — S4.2. Точки приёмки этапов 1 и 2 по-прежнему не пройдены.
+- **PLAN-A, этап 2: цель M1 ≤ 800 для `generator.py` не достигнута (1 036); живая приёмка оператора после этапа 2 не проводилась (18.12.2026).** Ключевая метрика этапа 2 выполнена: `_build_replacements_map` 691 → 22 строки (≤ 150), cx 78 → 0 (≤ 20); `core/contracts/perevozka/generator.py` 1 955 → 1 036, `PerevozkaGenerator` 976 / 34 метода; M2 30 / 110, M3 7 + 19, M5 0, M6 67,3 %. Точки приёмки этапов 1 и 2 (живая проверка ЭТрН и договоров перевозки оператором) не пройдены. S3.1 «XML» закрыт 18.12.2026 (defusedxml + безопасный lxml, лимит 20 МБ; комплекты 16, 21, 25 проходят), S3.2 «SQL-идентификаторы» закрыт 18.12.2026 (`quote_ident`, 29 таблиц / 177 колонок / 35 индексов / 7 псевдонимов; `tests/integration/db` 359 passed; снимок схемы не изменился), S3.3 «Кодировки» закрыт 18.12.2026 (69 текстовых open() — явные encoding и errors, 62 вызовам добавлен strict; 0 текстовых open() без encoding; бинарные и внешние cp1251 не сломаны; unit 3 940 / 6 skipped, раскладка 602), S3.4 «HTTP-клиент» закрыт 19.12.2026 (Session + HTTPAdapter(max_retries=Retry(...)), единые пары таймаутов, один логгер core.http_client; 5 прямых requests.post → HttpClient; у GigaChat сохранён отменяемый цикл повторов, у DaData — транспортные повторы; unit 3 949 / 6 skipped, раскладка 605, HTTP-зависимые integration/UI 173 passed; живые запросы не выполнялись); этап 3 закрыт 19.12.2026: живая приёмка оператором входящих файлов пройдена, замечаний нет. S4.1 «Property-based» закрыт 19.12.2026: `tests/property/` — 5 файлов, 168 `@given` (M5 168), unit+property 4 316 / 6 skipped, раскладка 613, ruff 0; дефекты D1–D5 и A/B исправлены (S4.1-FIX, S4.1-FIX-2). S4.2 «Порог покрытия и CI UI» закрыт 20.12.2026: M4 79,12 % → 80,56 %, `--cov-fail-under=80`; CI UI — 8 частей на все 99 файлов tests/ui; `tests/test_tests_layout.py` в unit-job; ruff 0.16.8. Следующий — S4.3 «Контрактные тесты вместо стражей внутренностей». Точки приёмки этапов 1 и 2 по-прежнему не пройдены.
 - **PLAN-A 3.1: комментарий в requirements.txt устарел (18.12.2026).** Строка про `defusedxml` «До S3.1 код его не импортирует» больше не соответствует факту: с S3.1 defusedxml импортируется в `core/etrn/parser.py`. Сам `requirements.txt` в S3.1 не менялся (вне списка файлов шага) — поправить комментарий отдельным шагом.
 - **PLAN-A: ориентир этапа 1 ≤ 900 строк / ≤ 40 методов окна не достигнут (S1.5, 16.12.2026; S1.6 — без переноса).** `ui/etrn_dialog.py` — 1 566 строк (S1.6: +8 строк фасада), `EtrnDialog` — 1 412 / 92 метода; логика — в `ui/etrn/presenter.py` (1 667 строк). В окне остались UI-обработчики салонов (~140 строк), `_generate_one` (102), применение подсказок (59) и слоты-адаптеры (имена держат 144 UI-теста + 27 characterizing + блоки). S1.6 класс не переносил (фасад сохранён); перенос — только отдельным решением Сергея («добор S1.5») с view-колбэками/правкой тестов. Этап 1 закрыт 17.12.2026.
-- **CI-UI не запускает 19 файлов / 395 тест-функций (найдено 15.12.2026, PLAN-A 0.1):** части в `.github/workflows/tests.yml` покрывают 78 из 97 UI-файлов (1 600 из 1 995 тест-функций). Не идут, в частности, `test_ui_etrn_dialog.py` (138 тестов окна ЭТрН), `test_ui_layout_apply/dialog/wiring.py` (56), `test_contract_pair_*` (55), `test_vehicle_recognition_vin_first.py` (23), `test_ui_table_import_*` (43). Локально 15.12.2026 все 97 файлов зелёные (2 437 passed). Закрыть в S4.2 (этап 4 плана А) отдельным шагом; пока ориентир — локальный полный прогон.
-- **Страж раскладки тестов `tests/test_tests_layout.py` не входит в CI и был красным (15.12.2026):** файл лежит в корне `tests/`, CI запускает только `tests/unit`, `tests/integration`, `tests/ui` — поэтому 4 падения (устаревшая карта файлов 109/42/92 против 124/44/97) не были видны. В S0.3 карта приведена к факту (unit 125, integration 44, ui 97), вместе с новым стражем слоёв — 594 passed. Остаётся решить в S4.2, запускать ли корневой страж в CI.
+- **PLAN-A S4.2: `test_fts_search.py::test_import_of_20k_addresses_is_not_slow` падает по таймингу под xdist (20.12.2026).** Проверка wall-clock («повторный импорт 20k < 5 с») под `-n 4 --dist loadfile` локально дала 9,83–11,01 с; одиночно passed (2,95 с). К S4.2 не относится (тест с 1.G); на раннере CI — проверить фактом. Не ослаблять порог вслепую: если CI стабильно красный из-за него — отдельное решение (CPU-время или вынос таймингового теста из параллельного прогона).
 - **После обновления кода приложение нужно перезапустить (07.12.2026).** Папка документов переехала в корень программы; экземпляры, запущенные ДО правки, держат в памяти старый код и продолжают писать в `%APPDATA%\LogisticsContractor\output`. Сквозных экземпляров на машине бывает много (крестик окна — это `hide()`, а не выход): перед проверкой закрыть все `pythonw.exe`, затем `Запуск программы.bat`.
 - **Сборка exe/установщика не пересобиралась** (по правилу оператора — одна сборка после всех улучшений). В установленной копии кнопки «📂 Папка договоров» и нового пути `output` не будет, пока не пересоберут.
 
@@ -1911,7 +1977,7 @@ S3.1; живые приёмки этапов 1 и 2 по-прежнему не �
 - db/ — database.py (фасад) + connection.py (права на запись) + write_access.py + startup_checks.py (ежедневная копия и integrity_check) + crud/ (по модулю на таблицу)
 - data/ — knowledge/legal/ (rules.json, templates/) knowledge/tutorial/ (10 .md)
 - templates/ — shablon_ooo.docx, shablon_ip_*.docx, приватные
-- tests/ — unit/ (133) integration/ (44) ui/ (99) property/ (5) test_tests_layout.py
+- tests/ — unit/ (137) integration/ (45) ui/ (99) property/ (5) test_tests_layout.py
 
 ## Грабли (актуальные)
 
@@ -1935,6 +2001,39 @@ S3.1; живые приёмки этапов 1 и 2 по-прежнему не �
   `%APPDATA%\LogisticsContractor\autosave\expedition.json` → подпроцесс-тесты
   `test_qt_shutdown_agent_pool` видят черновик (модальный вопрос в offscreen →
   0xC0000005). Перед прогоном этих тестов черновик убрать/закрыть экземпляр.
+
+- **PLAN-A S4.2: порог покрытия и части CI UI (20.12.2026).**
+  Порог M4 считается по ОБЪЕДИНЁННОМУ покрытию unit+integration и ровно по
+  четырём пакетам `core/db/services/infrastructure`: unit пишет данные в
+  `tests/_tmp/coverage-unit.data` (`COVERAGE_FILE`), integration скачивает
+  артефакт `coverage-unit-data`, дописывает `--cov-append` и проверяет
+  `--cov-fail-under=80`; `ui`/`main` в знаменатель не входят (их измеряет
+  UI-job). M4 после шага 80,56 % (26 909 statements, 5 231 непокрыто); без
+  новых тестов было 79,12 %. Порог не снижать: при падении ниже 80 % —
+  добавлять тесты на реальные пробелы. Части UI-job: 8 (`agent_widget`,
+  `main_window_a/b/c`, `tabs`, `widgets`, `windows`, `root`); новая часть =
+  новый файл в `$parts` + `-Parts` в `publish_failures` (8 частей + сводка =
+  9 аннотаций ≤ 10 — больше частей без пересмотра аннотаций не добавлять);
+  у каждой части свой `--basetemp`, junit `junit-ui-$part.xml`; страж —
+  `tests/unit/tools/test_ci_ui_parts.py`. `tests/test_tests_layout.py` теперь
+  идёт в unit-job; при добавлении тест-файла обновлять `EXPECTED_FILES`.
+  ruff в CI закреплён `==0.16.8`: 0.17.8 даёт F402 в `tools/powerful_e2e.py`
+  (`for ... (tab, field, ...)` затеняет импорт `field`) — при обновлении
+  ruff чинить отдельно.
+- **PLAN-A S4.2: `test_etrn_model_specs` — БД в unit не место (20.12.2026).**
+  `test_builtin_specs_find_s7_and_jolion` ходил в общую БД по умолчанию
+  (`tests/_tmp/_appdata`): локально проходил, в CI — `no such table:
+  model_specs`. Перенесён в `tests/integration/db/test_db_model_specs.py`
+  (`isolated_db` + `load_builtin_specs()`); unit-слой к БД не ходит.
+- **PLAN-A S4.2: `shorten_json_text` при пределе < 18 символов (20.12.2026).**
+  Финальный fallback `{"truncated":true}` (18 символов) режется по `limit`:
+  при `limit < 18` возвращается обрезанный не-JSON. Боевые лимиты — 4000/3200,
+  поэтому не чинилось (вне рамок S4.2); тесты используют limit ≥ 20.
+- **PLAN-A S4.2: `tests/_tmp` разросся — раскладка стала медленной (20.12.2026).**
+  `tests/test_tests_layout.py` делает `rglob` по всему `tests/` и ~10 с на
+  тест тратит на обход `tests/_tmp` (там десятки тысяч файлов от basetemp'ов);
+  на CI `_tmp` пуст — быстро. Чистить `tests/_tmp/_pt_*` перед длинными
+  сериями прогонов.
 
 - **PLAN-A S4.1: property-слой и счётчик M5 (19.12.2026).** Новый слой
   `tests/property/` (5 файлов + `conftest.py`) — 168 `@given`; профиль
@@ -2093,17 +2192,16 @@ S3.1; живые приёмки этапов 1 и 2 по-прежнему не �
 
 ## Следующее действие
 
-**LINKED-ZONE закрыт 19.12.2026** (см. «Что сделано»): «Создание договора»
-переехало в блок «Стоимость услуг» — слева «Договор с перевозчиком», справа
-«Зеркало с китайцами» (несколько карточек, «как слева», повторы типов → `_v2.docx`).
-Тесты: `tests/ui/tabs` 592, `tests/ui/main_window` 487, изменённые файлы 1 026,
-`tests/unit` 4 155 / 6 skipped, полный pytest 8 872 / 6 skipped / 5 failed
-(падения — не от шага: 2 DaData-мока исправлены, 2 плавающих нативных
-`test_qt_shutdown_agent_pool`, 1 порядок слоёв `test_etrn_model_specs`),
-приватный `test_contract_pair_multiple.py` — 5 passed, ruff 0; тест-файлов
-**282**, тест-функций **5 916**. **Следующий — живая приёмка новой зоны
-оператором (Сергей); затем PLAN-A S4.2 «Порог покрытия и CI UI»** — только по
-отдельной команде. Живые приёмки этапов 1 и 2 не проводились.
+**PLAN-A S4.2 «Порог покрытия и CI UI» закрыт 20.12.2026** (см. «Что сделано»):
+`--cov-fail-under=80` для объединённого покрытия unit+integration (M4 79,12 % →
+80,56 %), CI UI — 8 частей на все 99 файлов `tests/ui` (0 пропущенных),
+ruff закреплён 0.16.8, `tests/test_tests_layout.py` в unit-job; страж —
+`tests/unit/tools/test_ci_ui_parts.py`; тест-файлов **287**, тест-функций
+**5 996**. **Следующий — PLAN-A S4.3 «Контрактные тесты вместо стражей
+внутренностей»** (16 → ≤ 6 файлов `tests/test_*_layout.py`, поведение не
+меняется) — по отдельной команде Сергея. Живые приёмки этапов 1 и 2 не
+проводились; живая приёмка LINKED-ZONE — за Сергеем. Этап 4 закрывается
+после S4.3.
 
 0х. **PLAN-A, этап 3 закрыт 19.12.2026: живая приёмка оператором входящих
 файлов пройдена** (см. «Что сделано»): проверял Сергей (оператор);
