@@ -360,32 +360,40 @@ def test_import_of_20k_addresses_is_not_slow(db):
     Индекс намеренно не обновляется внутри импорта: он догоняется при первом
     поиске. Поэтому здесь проверяется и скорость импорта, и то, что поиск
     после него всё равно находит данные.
+
+    Время — ПРОЦЕССОРНОЕ (`time.process_time`), а не wall-clock: под
+    pytest-xdist воркеры делят диск и CPU, и один и тот же импорт локально
+    идёт 2,95 с одиночно против 9,8–11 с под нагрузкой; на раннере CI — то же
+    самое (1:20 на весь integration в одном прогоне и 9,81 с на этот тест в
+    другом). Работы при этом столько же, а алгоритмический регресс
+    (построение FTS внутри импорта) виден по процессорному времени.
+    Пороги оставлены прежними.
     """
     items = [
         {"address": f"{100000 + i}, г.Мурманск, ул. Складская, д.{i}"}
         for i in range(20000)
     ]
 
-    started = time.perf_counter()
+    started = time.process_time()
     added = db.import_addresses_from_list("loading", items)
-    first_import = time.perf_counter() - started
+    first_import = time.process_time() - started
 
     assert added == 20000
     # запас намеренно большой: тест ловит регресс «в разы», а не микросекунды
-    assert first_import < 10.0, f"первый импорт 20k занял {first_import:.2f} с"
+    assert first_import < 10.0, f"первый импорт 20k занял {first_import:.2f} с CPU"
 
     # повторный импорт тех же адресов — тоже без работы с индексом
-    started = time.perf_counter()
+    started = time.process_time()
     assert db.import_addresses_from_list("loading", items) == 0
-    second_import = time.perf_counter() - started
-    assert second_import < 5.0, f"повторный импорт 20k занял {second_import:.2f} с"
+    second_import = time.process_time() - started
+    assert second_import < 5.0, f"повторный импорт 20k занял {second_import:.2f} с CPU"
 
     # первый поиск догоняет индекс (+20k строк) и находит всё
-    started = time.perf_counter()
+    started = time.process_time()
     total = db.count_addresses("loading", "складская")
-    elapsed = time.perf_counter() - started
+    elapsed = time.process_time() - started
     assert total == 20000
-    assert elapsed < 3.0, f"первый FTS-поиск по 20k занял {elapsed:.2f} с"
+    assert elapsed < 3.0, f"первый FTS-поиск по 20k занял {elapsed:.2f} с CPU"
 
 
 def test_search_finds_case_variants_faster_than_like(db):
