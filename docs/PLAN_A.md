@@ -1025,7 +1025,10 @@ integration — 1 457 passed + 1 падение таймингового FTS-т�
 Второй прогон (`50615673491`): Ruff ✅, Unit ✅, UI ✅ (все 8 частей,
 2 482 passed / 16 skipped), Integration ❌ — только FTS-тайминг (9,81 с
 wall-clock; покрытие 80,34 % reached). Тест переведён на CPU-время
-(`time.process_time`), пороги 10/5/3 с те же. CI GitHub Actions — см.
+(`time.process_time`), пороги 10/5/3 с те же. Финальный прогон
+(`50617087340`, `1abcb8b`) — ✅ success: Ruff ✅, Unit ✅, Integration ✅
+(1 452 passed / 19 skipped, 69 с, 80,34 %), UI ✅ (8 частей — 2 482 passed /
+16 skipped, 0 отказов), Build skipped. CI GitHub Actions — см.
 `docs/STATE.md`.
 
 **S4.3. Контрактные тесты вместо стражей внутренностей.**

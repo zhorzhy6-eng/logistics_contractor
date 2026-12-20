@@ -5,7 +5,7 @@
 
 **Обновлено:** 2026-12-20
 **HEAD:** d14e84098a5840e69c13c4f8d5de56de63bb4d07 «LINKED-ZONE: «Создание договора» переехало в «Стоимость услуг» — несколько зеркал (Формика/Логистикс), «как слева», повторы типов → _v2.docx; +34 теста (5 916); tabs 592, main_window 487, unit 4 155, ruff 0 + STATE.md» — предыдущий коммит; актуальный HEAD показывает git rev-parse HEAD.
-**CI:** 20.12.2026 (PLAN-A S4.2): локально unit+раскладка — **4 854 passed / 6 skipped** (4:11, `-n 4 --dist loadfile`), integration — **1 457 passed / 1 failed** (17:03; `test_fts_search.py::test_import_of_20k_addresses_is_not_slow` — «повторный импорт 20k занял 9.83 с» под xdist, одиночно passed), покрытие M4 — **80,82 %** (26 909 statements / 5 162 непокрыто; `--cov-fail-under=80` reached), `tests/test_tests_layout.py` — **628 passed** (2:23), новые UI-части — **main_window_c 152 passed** (2:33), **root 313 passed** (1:52), `tests/unit/tools/test_ci_ui_parts.py` — **6 passed**, ruff — **0**, YAML валиден, аудит частей — 99/99 файлов, 0 пропущенных, 0 дублей. GitHub Actions: run `50613731817` (`bc81c23`) — Ruff ✅, Unit ✅, Integration ❌ (1), UI ❌ (7); run `50615673491` (`cc11cc1`) — Ruff ✅, Unit ✅, UI ✅ (8 частей: 2 482 passed / 16 skipped), Integration ❌ — только плавающий FTS-тайминг (9,81 с); тест переведён на CPU-время; финальный прогон — см. «Что сделано», п. 7, и финальный блок «CI».
+**CI:** 20.12.2026 (PLAN-A S4.2): локально unit+раскладка — **4 854 passed / 6 skipped** (4:11, `-n 4 --dist loadfile`), integration — **1 457 passed / 1 failed** (17:03; `test_fts_search.py::test_import_of_20k_addresses_is_not_slow` — «повторный импорт 20k занял 9.83 с» под xdist, одиночно passed), покрытие M4 — **80,82 %** (26 909 statements / 5 162 непокрыто; `--cov-fail-under=80` reached), `tests/test_tests_layout.py` — **628 passed** (2:23), новые UI-части — **main_window_c 152 passed** (2:33), **root 313 passed** (1:52), `tests/unit/tools/test_ci_ui_parts.py` — **6 passed**, ruff — **0**, YAML валиден, аудит частей — 99/99 файлов, 0 пропущенных, 0 дублей. GitHub Actions: run `50613731817` (`bc81c23`) — Ruff ✅, Unit ✅, Integration ❌ (1), UI ❌ (7); run `50615673491` (`cc11cc1`) — Ruff ✅, Unit ✅, UI ✅ (8 частей: 2 482 passed / 16 skipped), Integration ❌ — только плавающий FTS-тайминг (9,81 с); тест переведён на CPU-время. **Финальный run `50617087340` (`1abcb8b`) — ✅ success: Ruff ✅, Unit ✅, Integration ✅ (1 452 passed / 19 skipped, 69 с, покрытие 80,34 % reached), UI ✅ (8 частей: 2 482 passed / 16 skipped, 0 отказов), Build skipped.**
 **Тесты:** 20.12.2026 (PLAN-A S4.2): шаг закрыт. M4: покрытие unit+integration по `core/db/services/infrastructure` **79,12 % → 80,82 %** локально (26 909 statements; 5 619 → 5 162 непокрыто); в CI — **80,09 % → 80,34 %** (без приватной части, 19 skipped); порог `--cov-fail-under=80` зелёный (unit отдаёт данные артефактом `coverage-unit-data`, integration дописывает `--cov-append`). Добавлены тесты: `tests/unit/utils/test_json_text.py` (16), `tests/unit/core/test_security.py` (21), `tests/unit/agent/test_agent_tutorial.py` (24), `tests/integration/db/test_db_counterparties.py` (13), `tests/integration/db/test_db_legal_metadata.py` (13), страж CI `tests/unit/tools/test_ci_ui_parts.py` (6); тест S7/Jolion перенесён из unit в integration. Тест-файлов **282 → 288** (unit 137, integration 46, ui 99, property 5, root 1), тест-функций **5 916 → 6 009** (+93), parametrize **372 → 374**, `@given` 168. Прогоны: unit+раскладка — 4 854 passed / 6 skipped; integration — 1 457 passed / 1 failed (FTS-тайминг под xdist; на раннере CI прошёл); layout — 628 passed; UI части main_window_c — 152, root — 313; ruff 0. CI-прогон вскрыл 8 падений в ранее не запускавшихся файлах (7 UI + 1 integration; все тест-онли) — исправлены. Прод-код, шаблоны, golden, БД, зависимости, `AGENTS.md` не менялись; `tools/make_*.py` не запускались.
 **Upstream:** `## main...origin/main`.
 **Сборка:** **13.12.2026 из HEAD `c06a922`** (по команде оператора, после всех улучшений): exe `dist\LogisticsContractor\LogisticsContractor.exe` — 16 073 445 байт, SHA256 `4FEC4BE4…FBEB93`; `--selftest` (запуск с диска C:) — «ИТОГ: всё в порядке», 13 проверок OK, 6 типов договоров, база 41 таблица. Установщик `installer\LogisticsContractor_Setup_v1.5.0.exe` — 133 347 549 байт, SHA256 `C926AFC7…2D9B435`, ProductVersion 1.5.0, Inno Setup 7.1.0, **внутри снимок рабочей базы** (1 449 984 байт, SHA256 `19CE8A59…332007`: 14 договоров, 85 водителей, 130 машин, 51 перевозчик, 12 заказчиков, 628 адресов). Установленная копия обновлена заменой exe и `_internal` (данные не тронуты), `--selftest` — «всё в порядке». Запуск Setup на этой машине не проверялся — K7 Total Security и Kaspersky (как и для сборки 05.12.2026): проверять на машине коллеги. Прежняя сборка 05.12.2026: exe 15 558 618 байт, SHA256 `BAD78529…8B6AC4`; установщик 132 648 519 байт, SHA256 `F6E1EC54…0A077E`, ProductVersion 1.5.0.
@@ -128,8 +128,10 @@ golden, БД, зависимости, `AGENTS.md` не менялись; `tools/
    `test_fts_search.py::test_import_of_20k_addresses_is_not_slow`
    (9,81 с wall-clock; покрытие 80,34 % reached, 1 451 passed / 19 skipped).
    FTS-тест переведён на `time.process_time()` (CPU-время), пороги 10/5/3 с
-   те же; 4 параллельных процесса — 4 passed. Финальный прогон — см. блок
-   «CI» шапки.
+   те же; 4 параллельных процесса — 4 passed. **Финальный run `50617087340`
+   (`1abcb8b`) — ✅ success:** Ruff ✅; Unit ✅; Integration ✅ — 1 452 passed
+   / 19 skipped (69,17 с), покрытие 80,34 % reached; UI ✅ — 8 частей,
+   2 482 passed / 16 skipped, 0 отказов; Build skipped. CI зелёный.
 
 **LINKED-ZONE: «Создание договора» переехало в «Стоимость услуг» — несколько зеркал (19.12.2026).**
 Вход — HEAD `532a5fe75dfca2131c10ff43f0225ce8e9ae9831` (`## main...origin/main`;
@@ -2059,8 +2061,9 @@ S3.1; живые приёмки этапов 1 и 2 по-прежнему не �
   `tests/_tmp/coverage-unit.data` (`COVERAGE_FILE`), integration скачивает
   артефакт `coverage-unit-data`, дописывает `--cov-append` и проверяет
   `--cov-fail-under=80`; `ui`/`main` в знаменатель не входят (их измеряет
-  UI-job). M4 после шага 80,56 % (26 909 statements, 5 231 непокрыто); без
-  новых тестов было 79,12 %. Порог не снижать: при падении ниже 80 % —
+  UI-job). M4 после шага 80,82 % (26 909 statements, 5 162 непокрыто; в CI
+  без приватной части — 80,34 %); без новых тестов было 79,12 %. Порог не
+  снижать: при падении ниже 80 % —
   добавлять тесты на реальные пробелы. Части UI-job: 8 (`agent_widget`,
   `main_window_a/b/c`, `tabs`, `widgets`, `windows`, `root`); новая часть =
   новый файл в `$parts` + `-Parts` в `publish_failures` (8 частей + сводка =
@@ -2260,10 +2263,11 @@ S3.1; живые приёмки этапов 1 и 2 по-прежнему не �
 
 **PLAN-A S4.2 «Порог покрытия и CI UI» закрыт 20.12.2026** (см. «Что сделано»):
 `--cov-fail-under=80` для объединённого покрытия unit+integration (M4 79,12 % →
-80,56 %), CI UI — 8 частей на все 99 файлов `tests/ui` (0 пропущенных),
-ruff закреплён 0.16.8, `tests/test_tests_layout.py` в unit-job; страж —
-`tests/unit/tools/test_ci_ui_parts.py`; тест-файлов **287**, тест-функций
-**5 996**. **Следующий — PLAN-A S4.3 «Контрактные тесты вместо стражей
+80,82 % локально, 80,34 % в CI), CI UI — 8 частей на все 99 файлов `tests/ui`
+(0 пропущенных), ruff закреплён 0.16.8, `tests/test_tests_layout.py` в unit-job;
+страж — `tests/unit/tools/test_ci_ui_parts.py`; тест-файлов **288**,
+тест-функций **6 009**; GitHub Actions run `50617087340` — ✅ все jobs.
+**Следующий — PLAN-A S4.3 «Контрактные тесты вместо стражей
 внутренностей»** (16 → ≤ 6 файлов `tests/test_*_layout.py`, поведение не
 меняется) — по отдельной команде Сергея. Живые приёмки этапов 1 и 2 не
 проводились; живая приёмка LINKED-ZONE — за Сергеем. Этап 4 закрывается
