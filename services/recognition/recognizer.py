@@ -83,9 +83,12 @@ class DataMapper:
         "full_name": "full_name",
         "birth_date": "birth_date",
         "birth_place": "birth_place",
+        "document_type": "document_type",
+        "document_country": "document_country",
         "passport_series": "passport_series",
         "passport_number": "passport_number",
         "passport_issue_date": "passport_issue_date",
+        "document_expiry_date": "document_expiry_date",
         "passport_issuer": "passport_issuer",
         "passport_code": "passport_code",
         "registration_address": "registration_address",
@@ -761,6 +764,9 @@ class DataMapper:
 
         result["birth_date"] = cls._parse_date(result.get("birth_date"))
         result["passport_issue_date"] = cls._parse_date(result.get("passport_issue_date"))
+        result["document_expiry_date"] = cls._parse_date(
+            result.get("document_expiry_date")
+        )
         result["license_issue_date"] = cls._parse_date(result.get("license_issue_date"))
         result["license_expiry_date"] = cls._parse_date(result.get("license_expiry_date"))
         result["license_categories"] = cls._clean_value(driver_data.get("license_categories"))

@@ -1309,9 +1309,43 @@ def _driver_birth_place(ctx: FieldContext) -> Any:
 
 
 def _driver_passport(ctx: FieldContext) -> str:
-    series = ctx.driver.get("passport_series", "")
-    number = ctx.driver.get("passport_number", "")
-    return f"{series} {number}".strip()
+    """
+    Документ, удостоверяющий личность, одной строкой.
+
+    Старые данные и паспорт РФ (вид и страна пусты) — как раньше:
+    «18 22 926830». Для иностранного документа добавляем вид и страну,
+    которые вернуло распознавание: «удостоверение личности Республики
+    Казахстан № 000000000». Без вида/страны модель не выдумывает.
+    """
+    series = str(ctx.driver.get("passport_series") or "").strip()
+    number = str(ctx.driver.get("passport_number") or "").strip()
+    base = f"{series} {number}".strip()
+    doc_type = str(ctx.driver.get("document_type") or "").strip()
+    country = str(ctx.driver.get("document_country") or "").strip()
+    if not _filled(doc_type):
+        doc_type = ""
+    if not _filled(country):
+        country = ""
+    if not doc_type and not country:
+        return base
+    # Паспорт РФ (в том числе если распознавание заполнило вид/страну)
+    # печатаем по-прежнему: «18 22 926830», без «Российская Федерация».
+    country_l = country.lower()
+    type_l = doc_type.lower()
+    if (
+        (not country_l or "росси" in country_l or "рф" in country_l
+         or "russia" in country_l)
+        and (not type_l or ("паспорт" in type_l and "загран" not in type_l))
+    ):
+        return base
+    head = f"{doc_type} {country}".strip()
+    if series and number:
+        return f"{head} серия {series} № {number}"
+    if number:
+        return f"{head} № {number}"
+    if series:
+        return f"{head} серия {series}"
+    return head
 
 
 def _driver_passport_date(ctx: FieldContext) -> str:
@@ -1320,6 +1354,19 @@ def _driver_passport_date(ctx: FieldContext) -> str:
 
 def _driver_passport_issuer(ctx: FieldContext) -> Any:
     return ctx.driver.get("passport_issuer", "")
+
+
+def _driver_passport_issue(ctx: FieldContext) -> str:
+    """Дата выдачи и орган одной строкой; хвостовая запятая не печатается."""
+    date = _driver_passport_date(ctx)
+    issuer = str(_driver_passport_issuer(ctx) or "").strip()
+    if not _filled(issuer):
+        issuer = ""
+    return ", ".join(part for part in (date, issuer) if _filled(part))
+
+
+def _driver_document_expiry(ctx: FieldContext) -> str:
+    return format_date_full(ctx.driver.get("document_expiry_date", ""))
 
 
 def _driver_address(ctx: FieldContext) -> Any:
@@ -1356,6 +1403,14 @@ def _has_driver_passport_code(ctx: FieldContext) -> bool:
     return _filled(ctx.driver.get("passport_code"))
 
 
+def _has_driver_passport_issue(ctx: FieldContext) -> bool:
+    return bool(_driver_passport_issue(ctx))
+
+
+def _has_driver_document_expiry(ctx: FieldContext) -> bool:
+    return _filled(ctx.driver.get("document_expiry_date"))
+
+
 def _has_driver_license_categories(ctx: FieldContext) -> bool:
     return _filled(ctx.driver.get("license_categories"))
 
@@ -1375,6 +1430,8 @@ DRIVER_FIELDS: FieldTable = (
     ("driver_passport", _driver_passport),
     ("driver_passport_date", _driver_passport_date),
     ("driver_passport_issuer", _driver_passport_issuer),
+    ("driver_passport_issue", _driver_passport_issue),
+    ("driver_document_expiry", _driver_document_expiry),
     ("driver_address", _driver_address),
     ("driver_license", _driver_license),
     ("driver_license_date", _driver_license_date),
@@ -1383,6 +1440,8 @@ DRIVER_FIELDS: FieldTable = (
     ("driver_phone", _driver_phone),
     ("has_driver_birth_place", _has_driver_birth_place),
     ("has_driver_passport_code", _has_driver_passport_code),
+    ("has_driver_passport_issue", _has_driver_passport_issue),
+    ("has_driver_document_expiry", _has_driver_document_expiry),
     ("has_driver_license_categories", _has_driver_license_categories),
     ("has_driver_license_expiry", _has_driver_license_expiry),
     ("has_driver_phone", _has_driver_phone),

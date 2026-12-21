@@ -134,9 +134,11 @@ LABELS = {
     "bik": "БИК", "bank_name": "Банк", "director_name": "Руководитель",
     "director_position": "Должность", "phone": "Телефон", "email": "Электронная почта",
     "birth_date": "Дата рождения", "birth_place": "Место рождения",
-    "passport_series": "Серия паспорта", "passport_number": "Номер паспорта",
-    "passport_issue_date": "Дата выдачи паспорта", "passport_issuer": "Кем выдан паспорт",
-    "passport_code": "Код подразделения", "registration_address": "Адрес регистрации",
+    "document_type": "Вид документа", "document_country": "Страна документа",
+    "passport_series": "Серия документа", "passport_number": "Номер документа",
+    "passport_issue_date": "Дата выдачи", "document_expiry_date": "Срок действия",
+    "passport_issuer": "Кем выдан документ",
+    "passport_code": "Код подразделения (РФ)", "registration_address": "Адрес регистрации",
     "license_series": "Серия ВУ", "license_number": "Номер ВУ", "license_date": "Дата лицензии",
     "license_issue_date": "Дата выдачи ВУ", "license_expiry_date": "ВУ действует до",
     "license_categories": "Категории ВУ", "vin": "VIN", "brand_model": "Марка / модель",
@@ -849,4 +851,3 @@ class _ReadyFuture:
 
     def result(self):
         return self._value
-

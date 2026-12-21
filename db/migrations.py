@@ -459,6 +459,17 @@ def run(
         except Exception as e:
             logger.warning(f"Не удалось добавить vehicle_sizes.mass: {e}")
 
+    # ── Документ, удостоверяющий личность: паспорта и ID-карты СНГ ──
+    # Вид, страна и срок действия — только у новых водителей; у старых
+    # колонки пустые (поведение прежнее: паспорт РФ, вид не печатается).
+    for column in ("document_type", "document_country", "document_expiry_date"):
+        if not _column_exists(cursor, "drivers", column):
+            try:
+                cursor.execute(f"ALTER TABLE drivers ADD COLUMN {column} TEXT")
+                logger.info(f"Добавлена колонка drivers.{column}")
+            except Exception as e:
+                logger.warning(f"Не удалось добавить drivers.{column}: {e}")
+
     conn.commit()
 
     # ── Миграция: заполняем city для существующих записей ──

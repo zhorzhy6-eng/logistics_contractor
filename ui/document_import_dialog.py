@@ -241,8 +241,10 @@ CARD_NOT_FOUND = "— не найдено —"
 #: Водитель показывается тремя группами — как в паспорте и ВУ по отдельности.
 DRIVER_CARD_GROUPS = (
     ("Водитель", ("full_name", "birth_date", "birth_place", "phone")),
-    ("Паспорт РФ", ("passport_series", "passport_number", "passport_issue_date",
-                    "passport_code", "passport_issuer", "registration_address")),
+    ("Документ, удостоверяющий личность",
+     ("document_type", "document_country", "passport_series", "passport_number",
+      "passport_issue_date", "document_expiry_date", "passport_code",
+      "passport_issuer", "registration_address")),
     ("Водительское удостоверение", ("license_series", "license_number",
                                     "license_issue_date", "license_expiry_date",
                                     "license_categories")),

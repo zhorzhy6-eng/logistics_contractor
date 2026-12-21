@@ -43,53 +43,53 @@ FIXED_NOW = datetime(2026, 12, 17, 12, 0, 0)
 #: переписывания метода это настоящий эталон эквивалентности, а не
 #: сравнение `fields` с самим собой.
 _PRE_S23_SHA256 = {
-    "golden_ooo": "d29d5eb8b8146f96ed14a4ebc2e32b3ba26ec8a88a3f0bf14b37e6729f686c88",
-    "golden_ip_with_vat": "76875e6c3f453e6d74dd723529471c4a36a92c8ed46f6e946f26557db32770f4",
-    "golden_ip_without_vat": "5eb4575ae15e94ff16c01cb4cfa1ac4d77d36fae4902edb24241abf526f64ec0",
-    "golden_gap": "83abc45d29940c4f4135058f30a56f6e5875999e9fded8e58ff5684f7099a958",
-    "empty_dict": "0f571a9677b64d8ea17611808d8bdc6c355ecfddbd3f261fb0acd123231774db",
-    "contract_only": "0f571a9677b64d8ea17611808d8bdc6c355ecfddbd3f261fb0acd123231774db",
-    "base_ooo": "d29d5eb8b8146f96ed14a4ebc2e32b3ba26ec8a88a3f0bf14b37e6729f686c88",
-    "fixed_now_irrelevant": "d29d5eb8b8146f96ed14a4ebc2e32b3ba26ec8a88a3f0bf14b37e6729f686c88",
-    "non_iso_dates": "005244e36a2603b291a6158d9ac09ea5866460c17c956a75783426f86aafc3da",
-    "missing_date": "2312bdbd43f4e544a615b87bb7311bf3aa30314e9c718e5c1ceccbe8b61ea626",
-    "garbage_date": "aebcfa65326f1c765b09c3cbf3ea80ada4aba3f443d7e5b1184bcf74dff1ed7a",
-    "customer_ip_female": "9be4fb728c492a5dbc7d85cffdf57a0af18f1ee865ce9da3a7645072afa0a494",
-    "customer_ip_male": "e2dea8db51269e6577d3224039a11ace90c9f9a08649d06ae61cc5cde35ba1ac",
-    "customer_ip_with_kpp": "44382c4205560644d129ce7e1d5d704acc54098f9c5160563baba76b29ef6329",
-    "empty_customer_city": "5e3ba1bf941535c747ddcad18e8289e2ccb8b76373f8490daa91d12370016370",
-    "empty_customer_loading_city": "89395f24a1aaaad4a569b20d7ad99a1b713205e8807491c274f79b31940544e9",
-    "carrier_ip_female": "7d99941f27cf0a917114f86f62b54842a8daf633a2f9ea7d5765c06fd367ca0c",
-    "carrier_ip_male": "2aa1b625e506cffcb8077d90fb1beb3f7b34baf1beb868102029be5a430c8128",
-    "carrier_ip_fact_mismatch": "3c94305489456093f03a3562448c9e1392b5b138a6bd76df7956d1304b8cb0d7",
-    "carrier_type_from_party": "d29d5eb8b8146f96ed14a4ebc2e32b3ba26ec8a88a3f0bf14b37e6729f686c88",
-    "carrier_type_from_contract_entity": "96cd3d054d996477ca77124d6915b1e197bde412ecef35b660eedead8b0591a4",
-    "ooo_vat_free": "4e4850b88f5fa47695810760688f02084673d9124fdd6002df29c25737a41108",
-    "ooo_rate_0%": "a856b29d033716a5c2a67549af88c2a86773003259efe39fe8200dcfc857cbc6",
-    "ooo_rate_5%": "9d5f588bd9489038f9cfa3816c7d78b045db5c984c5e81f7d02adfd37d457895",
-    "ooo_rate_7%": "bab6cbe24ef7e52f86b5356897093a97c99aedf0607789a29b1dee99bc666327",
-    "only_base_22": "d29d5eb8b8146f96ed14a4ebc2e32b3ba26ec8a88a3f0bf14b37e6729f686c88",
-    "invalid_total": "d29d5eb8b8146f96ed14a4ebc2e32b3ba26ec8a88a3f0bf14b37e6729f686c88",
-    "empty_total": "d29d5eb8b8146f96ed14a4ebc2e32b3ba26ec8a88a3f0bf14b37e6729f686c88",
-    "custom_vat_rate_num": "ca4225f7edd721ad048d53fdd6356dcaf515f83a31171b34f96dd05dba9d6243",
-    "invalid_vat_rate_num": "d29d5eb8b8146f96ed14a4ebc2e32b3ba26ec8a88a3f0bf14b37e6729f686c88",
-    "prepayment_66000": "110cbcaf5d0d6a697ba4e80a977e584a3d2b3b62f8fb9228789ef389df786c21",
-    "prepayment_too_big": "d29d5eb8b8146f96ed14a4ebc2e32b3ba26ec8a88a3f0bf14b37e6729f686c88",
-    "payment_days_45": "87ea8b09c8688032779e6b02b28b373b36fc3c2b24c255ed3c18d93007b242f1",
-    "payment_days_none": "1c681d49ca4826c70a81be008b4e89949ea4206ce03a093dde37bea1705e086c",
-    "legacy_route": "60b0b8ab6975b24df542a5b5392bce8f83b3b4525323f51367c460dd236be5ff",
-    "no_points": "f3432d21e2c364f7c0917b8eccd1730de7940536a5adc1b907f6a5dfc82fa537",
-    "thirteen_cars": "f117172b6e2bf993d53f9f24b32bcf97dce83e3b102cb85f057a9c08fd879639",
-    "mixed_vehicle_types": "83abc45d29940c4f4135058f30a56f6e5875999e9fded8e58ff5684f7099a958",
-    "no_vehicles_gap": "847103a099b8409a4123099ab478788af3f049a38568528549daa338fa88993e",
-    "whitespace": "376db9147d9dba5c87ce9ea672002e2990b2f2118ee61e7a60f9c6425a034490",
-    "zero_filled": "f1bc4f91e041da78b35d33e1851ca90350a6d13fb4ff133e1f9b86b696e39ff0",
-    "digits_zero_dot": "8461a7bc4921dca047a1206957368d8097155b422df151a0537faaddbb135ce2",
-    "names_prefix": "ad01a99344de894e79dd04d92faf2dabf88de5cd56d8bb98636ca36d3bad60cb",
-    "female_directors": "ae59c6f6595c7cb79998fb979a7e974ade7eafce364ee0ea101bb69d11694d41",
-    "sparse": "0f571a9677b64d8ea17611808d8bdc6c355ecfddbd3f261fb0acd123231774db",
-    "nested_trailer_format": "d29d5eb8b8146f96ed14a4ebc2e32b3ba26ec8a88a3f0bf14b37e6729f686c88",
-    "free_mismatched_totals": "794e370aa1a889d0668dd89fd0b9b25d32dc2ffba41208feb160014f12649358",
+    "golden_ooo": "919be1598f9fac5caa76859b2cd2721a18daad2e5f030204dbdb86940e30666b",
+    "golden_ip_with_vat": "0edb7efcaa18218d26185b481511316dec377eefa96cca4f11c5cfa899d4f51e",
+    "golden_ip_without_vat": "6e1fef5cd07b9eb5acf623d19781736dac97538de18082b65e8d9afe78026efa",
+    "golden_gap": "b4089dafc9daa90f623ed6eaa4517fab8fef5f8ec1e3229244d9c696b1884e0e",
+    "empty_dict": "09521baa279b5da7d4cc5cc5463b1b46052f2750dfddf470095f19fea67a5ddc",
+    "contract_only": "09521baa279b5da7d4cc5cc5463b1b46052f2750dfddf470095f19fea67a5ddc",
+    "base_ooo": "919be1598f9fac5caa76859b2cd2721a18daad2e5f030204dbdb86940e30666b",
+    "fixed_now_irrelevant": "919be1598f9fac5caa76859b2cd2721a18daad2e5f030204dbdb86940e30666b",
+    "non_iso_dates": "6969818fd706383941b390e145b7498be7fc45b889596e35156c330b11be27dd",
+    "missing_date": "f13340aae6168a18590e8950a035e4c473b5c162daeac079687d6cdd39a4099a",
+    "garbage_date": "51229966ac8cbc3350a2e6ecdf9db1d5ef22c79952cef850210d0fabeeefbc87",
+    "customer_ip_female": "35a4c45e23ba6369aac7d2c9bfe0ff8741ea2c9c14b1f6173f433162f2f32264",
+    "customer_ip_male": "2ee90fc3705e4ab61339512c98ae4ecb282f0e09f9dd99fc41b42b732215eb3f",
+    "customer_ip_with_kpp": "bffc27113623db44ad5f553c26ac59430368048e389224a52263934bc5dd6d67",
+    "empty_customer_city": "8baa72be69776478dca115657eee2c75b98d836e140f9af831c894febdfbdf32",
+    "empty_customer_loading_city": "12bf6d482651b88d01df68333e523f35a8d720315c338e2ee6a2fb4be3dabfa9",
+    "carrier_ip_female": "63acc6651dd60d8a645c00214ee5b1f4103ea3615040dbef2972457f1a84f8cb",
+    "carrier_ip_male": "2e49b5c670896b4c717bc80281c6a1d72bc6495991eaab300b4407cf35296a80",
+    "carrier_ip_fact_mismatch": "3e85d8ac6acae4b4b94e5c791b59ff324ccacd492b204013eaf7bbd0281c3d7b",
+    "carrier_type_from_party": "919be1598f9fac5caa76859b2cd2721a18daad2e5f030204dbdb86940e30666b",
+    "carrier_type_from_contract_entity": "a39f7e7152783417cada6d9d284dadaf3ce12770fdc16d9d0d6a0929f6525136",
+    "ooo_vat_free": "b818b65e21551d9a67bd33bb9be17172e4caee81f8415290db5ef906573f0f08",
+    "ooo_rate_0%": "ed9fca888a9bb3c1767d6bd9110b71d315e80b4d2c9f73a5d072c0ac5f94dc7b",
+    "ooo_rate_5%": "894a1e028e4aadcbb36b67d704555ad3a666069ec9029d7d62f68deb8cf4455d",
+    "ooo_rate_7%": "4161ea0fe8ab17e9e6042e859700c7a90c02b55f74411284a2e7b3f50ca9bb30",
+    "only_base_22": "919be1598f9fac5caa76859b2cd2721a18daad2e5f030204dbdb86940e30666b",
+    "invalid_total": "919be1598f9fac5caa76859b2cd2721a18daad2e5f030204dbdb86940e30666b",
+    "empty_total": "919be1598f9fac5caa76859b2cd2721a18daad2e5f030204dbdb86940e30666b",
+    "custom_vat_rate_num": "2b023d70faf4fbdd27029f503d5b81e5af0a001ba446767ff890781bdf5914ae",
+    "invalid_vat_rate_num": "919be1598f9fac5caa76859b2cd2721a18daad2e5f030204dbdb86940e30666b",
+    "prepayment_66000": "19c717b904f3266a499a8b9964091d25d20302900395801bb50d3c51b497d9f4",
+    "prepayment_too_big": "919be1598f9fac5caa76859b2cd2721a18daad2e5f030204dbdb86940e30666b",
+    "payment_days_45": "d8ac5aaf9f82545a56a6ba17ed967a3e3091a65cda5a1a96a7651b82a8c8e39e",
+    "payment_days_none": "3982f3dd36482dcf24b9367d929ea982c6cb44d5d519bb43424189a4cb25f57a",
+    "legacy_route": "c9b4ea8fbbb35275ea4c03df918069862a659702576cf0db2e52c02213ec1e21",
+    "no_points": "881594162d9cf7742002e21f2f1d3f7dfe470974150960dc798f6db178bd801c",
+    "thirteen_cars": "8e31d45563a5866657ea6a18388ff0d3e65ca7caffa693a6c7ae6bbf3a6898d1",
+    "mixed_vehicle_types": "b4089dafc9daa90f623ed6eaa4517fab8fef5f8ec1e3229244d9c696b1884e0e",
+    "no_vehicles_gap": "6dbb1731ea4e97c79150f8e669c99a12a92cfebde300466666264c501e5e8da8",
+    "whitespace": "0bc717f06a648108eccf0ebb4671369e3e29b6deff7dacef31fa1d25df76787b",
+    "zero_filled": "aed85231e78e3315829e3a246219bd442287a280d8bdf6160b53259804207693",
+    "digits_zero_dot": "8993da3e21403520c8ceab09f661549d2a608bfd24d453b4aff1bfc0d70f39ac",
+    "names_prefix": "cb5cc7164e3c6721bc7f404b3a2d6fe97d88dafb8caf56a3e7322f336c98b27f",
+    "female_directors": "9bef19374d9e231c7de1dc83ae1599bd3f6805228acb9e952f763a8328e106c0",
+    "sparse": "09521baa279b5da7d4cc5cc5463b1b46052f2750dfddf470095f19fea67a5ddc",
+    "nested_trailer_format": "919be1598f9fac5caa76859b2cd2721a18daad2e5f030204dbdb86940e30666b",
+    "free_mismatched_totals": "e293ee793e94d338cd527b9bc9b586146a8e3cba3fbada3828b5e08d65c8b1d4",
 }
 
 #: Корень проекта — по маркеру pytest.ini (не по числу parents).
@@ -182,9 +182,9 @@ def test_every_group_is_tuple_of_key_function_pairs():
 
 
 def test_group_sizes_are_fixed():
-    """Размер групп зафиксирован: 5 + 38 + 36 + 17 + 14 + 17 + 26."""
+    """Размер групп зафиксирован: 5 + 38 + 36 + 21 + 14 + 17 + 26."""
     assert [len(table) for table in fields.FIELD_GROUPS] == [
-        5, 38, 36, 17, 14, 17, 26,
+        5, 38, 36, 21, 14, 17, 26,
     ]
 
 
@@ -194,7 +194,7 @@ def test_static_keys_are_unique_across_groups():
         key for table in fields.FIELD_GROUPS for key, _ in table
         if key != "cars"
     ]
-    assert len(keys) == len(set(keys)) == 152
+    assert len(keys) == len(set(keys)) == 156
 
 
 def test_every_table_entry_is_callable_on_reference_context():
@@ -810,6 +810,8 @@ def test_driver_fields_baseline():
         "driver_passport": "18 22 926830",
         "driver_passport_date": "30.01.2023",
         "driver_passport_issuer": "Отделом УФМС России по г. Москве",
+        "driver_passport_issue": "30.01.2023, Отделом УФМС России по г. Москве",
+        "driver_document_expiry": "",
         "driver_address": "г. Москва, ул. Тестовая, д. 1",
         "driver_license": "99 36 123456",
         "driver_license_date": "01.01.2020",
@@ -818,6 +820,8 @@ def test_driver_fields_baseline():
         "driver_phone": "+7 (999) 123-45-67",
         "has_driver_birth_place": True,
         "has_driver_passport_code": True,
+        "has_driver_passport_issue": True,
+        "has_driver_document_expiry": False,
         "has_driver_license_categories": True,
         "has_driver_license_expiry": True,
         "has_driver_phone": True,
@@ -868,6 +872,94 @@ def test_driver_dates_are_formatted():
     assert values["driver_passport_date"] == "03.02.2020"
     assert values["driver_license_date"] == "05.04.2011"
     assert values["driver_license_expiry"] == "07.06.2031"
+
+
+def test_foreign_kazakhstan_id_card_is_printed_with_type_country_and_expiry():
+    """Удостоверение личности РК печатается как документ, а не «паспорт РФ»."""
+    payload = _payload()
+    payload["driver"].update(
+        document_type="удостоверение личности",
+        document_country="Республики Казахстан",
+        passport_series="",
+        passport_number="000000000",
+        passport_issue_date="2025-01-15",
+        passport_issuer="МВД Республики Казахстан",
+        passport_code="",
+        document_expiry_date="2035-01-15",
+    )
+    values = _group(fields.DRIVER_FIELDS, payload)
+
+    assert values["driver_passport"] == (
+        "удостоверение личности Республики Казахстан № 000000000"
+    )
+    assert values["driver_passport_issue"] == (
+        "15.01.2025, МВД Республики Казахстан"
+    )
+    assert values["driver_document_expiry"] == "15.01.2035"
+    assert values["has_driver_passport_issue"] is True
+    assert values["has_driver_document_expiry"] is True
+
+
+def test_foreign_id_card_without_issue_date_does_not_print_dash_tail():
+    """ID-карта без видимой даты/органа выдачи: строки «Выдан» нет."""
+    payload = _payload()
+    payload["driver"].update(
+        document_type="ID-карта",
+        document_country="Кыргызской Республики",
+        passport_series="",
+        passport_number="ID0000001",
+        passport_issue_date="",
+        passport_issuer="",
+        passport_code="",
+        document_expiry_date="2031-12-31",
+    )
+    values = _group(fields.DRIVER_FIELDS, payload)
+
+    assert values["driver_passport"] == (
+        "ID-карта Кыргызской Республики № ID0000001"
+    )
+    assert values["driver_passport_date"] == ""
+    assert values["driver_passport_issuer"] == ""
+    assert values["driver_passport_issue"] == ""
+    assert values["has_driver_passport_issue"] is False
+    assert values["driver_document_expiry"] == "31.12.2031"
+    assert values["has_driver_document_expiry"] is True
+
+
+def test_foreign_document_with_series_prints_series_and_number():
+    payload = _payload()
+    payload["driver"].update(
+        document_type="паспорт",
+        document_country="Республики Беларусь",
+        passport_series="AB",
+        passport_number="1234567",
+        passport_issue_date="",
+        passport_issuer="",
+        passport_code="",
+        document_expiry_date="",
+    )
+    values = _group(fields.DRIVER_FIELDS, payload)
+
+    assert values["driver_passport"] == (
+        "паспорт Республики Беларусь серия AB № 1234567"
+    )
+    assert values["driver_document_expiry"] == ""
+    assert values["has_driver_document_expiry"] is False
+
+
+def test_russian_passport_with_explicit_type_and_country_is_printed_as_before():
+    """Если модель заполнила «паспорт РФ», печать остаётся прежней: серия+номер."""
+    payload = _payload()
+    payload["driver"].update(
+        document_type="паспорт",
+        document_country="Российская Федерация",
+        passport_series="18 22",
+        passport_number="926830",
+        document_expiry_date="",
+    )
+    values = _group(fields.DRIVER_FIELDS, payload)
+
+    assert values["driver_passport"] == "18 22 926830"
 
 
 def test_driver_optional_zeros_are_empty_for_flags():
@@ -1755,11 +1847,11 @@ def test_generator_does_not_mutate_plain_dict(generator):
     assert payload == snapshot
 
 
-def test_build_replacements_map_returns_200_keys(generator):
-    """Новый метод отдаёт ту же полную карту: 200 ключей и типы значений."""
+def test_build_replacements_map_returns_204_keys(generator):
+    """Новый метод отдаёт полную карту: 204 ключа (+4 поля документа) и типы."""
     replacements = generator._build_replacements_map(_payload())
-    assert len(replacements) == 200
-    assert sum(isinstance(v, bool) for v in replacements.values()) == 31
+    assert len(replacements) == 204
+    assert sum(isinstance(v, bool) for v in replacements.values()) == 33
     assert replacements["sum_total"] == "219966.00"
     assert replacements["carrier_name"] == "ООО «Ромашка»"
     assert replacements["loading_block"].startswith("Погрузка: ООО «Салон Погрузки»")
@@ -1823,7 +1915,7 @@ def test_logs_keep_texts_levels_and_order(generator, caplog):
         (logging.INFO,
          "Итоговые суммы: без НДС=180300.00, НДС=39666.00 (22%), "
          "итого=219966.00"),
-        (logging.DEBUG, "Сформировано 200 плейсхолдеров"),
+        (logging.DEBUG, "Сформировано 204 плейсхолдеров"),
     ]
 
 

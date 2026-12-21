@@ -142,6 +142,59 @@ def test_broken_passport_series_is_error(valid_payload):
 
 
 # ─────────────────────────────────────────────────────────────
+# Сценарий 4а: документы граждан СНГ (ID-карта, паспорт с буквами)
+# ─────────────────────────────────────────────────────────────
+
+def test_foreign_id_card_does_not_require_russian_formats(valid_payload):
+    payload = dict(valid_payload)
+    payload["driver"] = dict(
+        valid_payload["driver"],
+        document_type="ID-карта",
+        document_country="Кыргызской Республики",
+        passport_series="",
+        passport_number="ID0000001",
+        passport_issue_date="",
+        passport_issuer="",
+        passport_code="",
+        document_expiry_date="2031-12-31",
+    )
+    report = Validator().check(payload)
+
+    assert report.errors == []
+    assert not any("код подразделения" in w.lower() for w in report.warnings)
+
+
+def test_foreign_passport_with_letter_series_and_long_number_is_valid(
+    valid_payload,
+):
+    payload = dict(valid_payload)
+    payload["driver"] = dict(
+        valid_payload["driver"],
+        document_type="паспорт",
+        document_country="Республика Беларусь",
+        passport_series="AB",
+        passport_number="1234567",
+        passport_code="",
+    )
+    report = Validator().check(payload)
+
+    assert report.errors == []
+
+
+def test_russian_passport_checks_still_apply_for_explicit_rf_type(valid_payload):
+    payload = dict(valid_payload)
+    payload["driver"] = dict(
+        valid_payload["driver"],
+        document_type="паспорт",
+        document_country="Российская Федерация",
+        passport_number="123",
+    )
+    report = Validator().check(payload)
+
+    assert any("6 цифр" in e for e in report.errors)
+
+
+# ─────────────────────────────────────────────────────────────
 # Сценарий 5: пустой заказчик
 # ─────────────────────────────────────────────────────────────
 

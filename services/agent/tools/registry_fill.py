@@ -64,9 +64,10 @@ def _fill_from_entity(context: AgentContext, entity_type: str = "",
         fields = {
             key: record.get(key)
             for key in (
-                "full_name", "birth_date", "birth_place", "passport_series",
-                "passport_number", "passport_issue_date", "passport_issuer",
-                "passport_code", "registration_address", "license_series",
+                "full_name", "birth_date", "birth_place", "document_type",
+                "document_country", "passport_series", "passport_number",
+                "passport_issue_date", "document_expiry_date",
+                "passport_issuer", "passport_code", "registration_address", "license_series",
                 "license_number", "license_issue_date", "license_expiry_date",
                 "license_categories", "phone",
             )
@@ -442,5 +443,4 @@ def _parse_and_fill(context: AgentContext, text: str = "",
     """
     return _fill_parsed(context, text=text, items=items, vehicles=vehicles,
                         use_dadata=use_dadata)
-
 

@@ -380,15 +380,20 @@ class EditDriverDialog(QDialog):
         content = QWidget()
         content_layout = QVBoxLayout(content)
 
-        # ── Паспорт ──
-        g1 = QGroupBox("Паспортные данные")
+        # ── Документ, удостоверяющий личность (РФ и СНГ) ──
+        g1 = QGroupBox("Документ, удостоверяющий личность")
         f1 = QFormLayout(g1)
         self.full_name = QLineEdit(driver.get("full_name", ""))
         self.birth_date = QLineEdit(driver.get("birth_date", ""))
         self.birth_place = QLineEdit(driver.get("birth_place", ""))
+        self.document_type = QLineEdit(driver.get("document_type", ""))
+        self.document_country = QLineEdit(driver.get("document_country", ""))
         self.passport_series = QLineEdit(driver.get("passport_series", ""))
         self.passport_number = QLineEdit(driver.get("passport_number", ""))
         self.passport_issue_date = QLineEdit(driver.get("passport_issue_date", ""))
+        self.document_expiry_date = QLineEdit(
+            driver.get("document_expiry_date", "")
+        )
         self.passport_issuer = QLineEdit(driver.get("passport_issuer", ""))
         self.passport_code = QLineEdit(driver.get("passport_code", ""))
         self.registration_address = QTextEdit(driver.get("registration_address", ""))
@@ -397,11 +402,14 @@ class EditDriverDialog(QDialog):
         f1.addRow("ФИО:", self.full_name)
         f1.addRow("Дата рождения:", self.birth_date)
         f1.addRow("Место рождения:", self.birth_place)
-        f1.addRow("Серия паспорта:", self.passport_series)
-        f1.addRow("Номер паспорта:", self.passport_number)
+        f1.addRow("Вид документа:", self.document_type)
+        f1.addRow("Страна документа:", self.document_country)
+        f1.addRow("Серия:", self.passport_series)
+        f1.addRow("Номер:", self.passport_number)
         f1.addRow("Дата выдачи:", self.passport_issue_date)
+        f1.addRow("Срок действия:", self.document_expiry_date)
         f1.addRow("Кем выдан:", self.passport_issuer)
-        f1.addRow("Код подразделения:", self.passport_code)
+        f1.addRow("Код подразделения (РФ):", self.passport_code)
         f1.addRow("Адрес регистрации:", self.registration_address)
         content_layout.addWidget(g1)
 
@@ -593,9 +601,12 @@ class EditDriverDialog(QDialog):
             "full_name": self.full_name.text().strip(),
             "birth_date": self.birth_date.text().strip(),
             "birth_place": self.birth_place.text().strip(),
+            "document_type": self.document_type.text().strip(),
+            "document_country": self.document_country.text().strip(),
             "passport_series": self.passport_series.text().strip(),
             "passport_number": self.passport_number.text().strip(),
             "passport_issue_date": self.passport_issue_date.text().strip(),
+            "document_expiry_date": self.document_expiry_date.text().strip(),
             "passport_issuer": self.passport_issuer.text().strip(),
             "passport_code": self.passport_code.text().strip(),
             "registration_address": self.registration_address.toPlainText().strip(),
@@ -843,4 +854,3 @@ class DriverCarrierHistoryDialog(QDialog):
 # ═════════════════════════════════════════════════════════════
 # Основной диалог
 # ═════════════════════════════════════════════════════════════
-

@@ -228,3 +228,45 @@ def test_prompt_explains_label_without_colon():
     prompt = GigaChatClient.SYSTEM_PROMPT
     assert "Руководитель Иванов Иван Иванович" in prompt
     assert "director_position" in prompt
+
+
+def test_prompt_explains_foreign_identity_document_and_omissions():
+    """Промпт требует вид/страну/срок документа СНГ и пустые поля при оговорках."""
+    prompt = GigaChatClient.SYSTEM_PROMPT
+
+    for key in ("document_type", "document_country", "document_expiry_date"):
+        assert key in prompt, f"в промпте нет поля {key}"
+    assert "ID-карта" in prompt
+    assert "требует сверки" in prompt
+    assert "не угадывай" in prompt
+
+
+def test_gigachat_returns_foreign_identity_document_fields(client):
+    """Ответ модели с новыми полями доходит до вкладки без потерь."""
+    giga, sent = client
+    sent["answer"] = json.dumps(
+        {
+            "driver": {
+                "document_type": "ID-карта",
+                "document_country": "Кыргызской Республики",
+                "passport_number": "ID0000001",
+                "document_expiry_date": "2031-12-31",
+                "license_series": "ZI",
+                "license_number": "DL0000002",
+            }
+        },
+        ensure_ascii=False,
+    )
+
+    result = giga.recognize_text(
+        "ID-карта Кыргызской Республики: ID0000001, действует до 31.12.2031. "
+        "Водительское удостоверение: DL0000002."
+    )
+    driver = result["driver"]
+
+    assert driver["document_type"] == "ID-карта"
+    assert driver["document_country"] == "Кыргызской Республики"
+    assert driver["passport_number"] == "ID0000001"
+    assert driver["document_expiry_date"] == "2031-12-31"
+    assert driver["license_series"] == "ZI"
+    assert driver["license_number"] == "DL0000002"

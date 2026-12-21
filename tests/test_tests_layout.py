@@ -253,7 +253,7 @@ REQUIRED_GROUPS = {
 #: unit-тесты `test_json_text.py`, `test_security.py` (unit 134 → 136),
 #: `test_agent_tutorial.py` (136 → 137) и integration
 #: `test_db_counterparties.py` (44 → 45), `test_db_legal_metadata.py` (45 → 46).
-EXPECTED_FILES = {"unit": 137, "integration": 46, "ui": 99, "property": 5}
+EXPECTED_FILES = {"unit": 137, "integration": 47, "ui": 100, "property": 5}
 
 #: Файлы, которым положено остаться в корне tests/.
 ROOT_KEEP = {"conftest.py", "test_tests_layout.py"}

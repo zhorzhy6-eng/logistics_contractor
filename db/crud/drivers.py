@@ -109,11 +109,12 @@ def save_driver(driver_data: Dict[str, Any]) -> int:
             full_name, birth_date, birth_place,
             passport_series, passport_number,
             passport_issue_date, passport_issuer, passport_code,
+            document_type, document_country, document_expiry_date,
             registration_address,
             license_series, license_number,
             license_issue_date, license_expiry_date, license_categories,
             phone, inn, default_carrier_id
-        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
     """, (
         driver_data.get("full_name", ""),
         driver_data.get("birth_date", ""),
@@ -123,6 +124,9 @@ def save_driver(driver_data: Dict[str, Any]) -> int:
         driver_data.get("passport_issue_date", ""),
         driver_data.get("passport_issuer", ""),
         driver_data.get("passport_code", ""),
+        driver_data.get("document_type", ""),
+        driver_data.get("document_country", ""),
+        driver_data.get("document_expiry_date", ""),
         driver_data.get("registration_address", ""),
         driver_data.get("license_series", ""),
         driver_data.get("license_number", ""),
@@ -164,6 +168,7 @@ def update_driver(driver_id: int, driver_data: Dict[str, Any]) -> bool:
                 full_name = ?, birth_date = ?, birth_place = ?,
                 passport_series = ?, passport_number = ?,
                 passport_issue_date = ?, passport_issuer = ?, passport_code = ?,
+                document_type = ?, document_country = ?, document_expiry_date = ?,
                 registration_address = ?,
                 license_series = ?, license_number = ?,
                 license_issue_date = ?, license_expiry_date = ?, license_categories = ?,
@@ -178,6 +183,9 @@ def update_driver(driver_id: int, driver_data: Dict[str, Any]) -> bool:
             driver_data.get("passport_issue_date", ""),
             driver_data.get("passport_issuer", ""),
             driver_data.get("passport_code", ""),
+            driver_data.get("document_type", ""),
+            driver_data.get("document_country", ""),
+            driver_data.get("document_expiry_date", ""),
             driver_data.get("registration_address", ""),
             driver_data.get("license_series", ""),
             driver_data.get("license_number", ""),
@@ -263,8 +271,8 @@ def find_driver_id(
     if not name:
         return None
     target = normalize_term(name)
-    number = _digits_only(passport_number)
-    series = _digits_only(passport_series)
+    number = _doc_key(passport_number)
+    series = _doc_key(passport_series)
 
     first_word = target.split()[0]
     patterns = [first_word, *case_variants(first_word)]
@@ -285,8 +293,8 @@ def find_driver_id(
     matches = [
         {
             "id": int(row[0]),
-            "series": _digits_only(row[2]),
-            "number": _digits_only(row[3]),
+            "series": _doc_key(row[2]),
+            "number": _doc_key(row[3]),
             "deleted": int(row[4] or 0),
         }
         for row in candidates
@@ -321,6 +329,19 @@ def find_driver_id(
 def _digits_only(value: Any) -> str:
     """Только цифры: «96 11» → «9611», «341836» → «341836»."""
     return "".join(char for char in str(value or "") if char.isdigit())
+
+
+def _doc_key(value: Any) -> str:
+    """
+    Ключ сравнения документа: буквы и цифры без пробелов/дефисов.
+
+    Российские «60 26» и «6026» дают одно значение, как и раньше; у
+    иностранных документов буквы (ID0000001, DL0000002, AB 1234567)
+    больше не отбрасываются — иначе разные документы совпали бы по цифрам.
+    """
+    return "".join(
+        char for char in str(value or "").upper() if char.isalnum()
+    )
 
 
 def load_driver(driver_id: int) -> Optional[Dict[str, Any]]:

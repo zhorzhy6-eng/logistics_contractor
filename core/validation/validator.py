@@ -203,17 +203,34 @@ class Validator:
         if not cls._text(driver.get("full_name")):
             report.errors.append("Не заполнено ФИО водителя")
 
-        # Серия паспорта в интерфейсе хранится как «18 22», поэтому
-        # сравниваем только цифры (иначе проверка всегда падала бы).
-        series = cls._digits(driver.get("passport_series"))
-        if series and not cls.PASSPORT_SERIES_PATTERN.match(series):
-            report.errors.append("Серия паспорта водителя должна содержать 4 цифры")
+        # Жёсткие «4 цифры + 6 цифр» — только для внутреннего паспорта РФ.
+        # У паспортов, ID-карт и ВУ стран СНГ форматы разные (буквы, 7–9
+        # цифр), поэтому их проверяем без подгонки под российский шаблон.
+        russian_passport = cls._is_russian_internal_passport(driver)
+        if russian_passport:
+            # Серия паспорта в интерфейсе хранится как «18 22», поэтому
+            # сравниваем только цифры (иначе проверка всегда падала бы).
+            series = cls._digits(driver.get("passport_series"))
+            if series and not cls.PASSPORT_SERIES_PATTERN.match(series):
+                report.errors.append(
+                    "Серия паспорта водителя должна содержать 4 цифры"
+                )
 
-        number = cls._digits(driver.get("passport_number"))
-        if number and not cls.PASSPORT_NUMBER_PATTERN.match(number):
-            report.errors.append("Номер паспорта водителя должен содержать 6 цифр")
+            number = cls._digits(driver.get("passport_number"))
+            if number and not cls.PASSPORT_NUMBER_PATTERN.match(number):
+                report.errors.append(
+                    "Номер паспорта водителя должен содержать 6 цифр"
+                )
 
-        missing = cls._missing(driver, cls.DRIVER_OPTIONAL_FIELDS)
+        optional_fields = cls.DRIVER_OPTIONAL_FIELDS
+        if not russian_passport:
+            # Код подразделения — реквизит только российского паспорта; у
+            # иностранного документа его не требуем даже в предупреждениях.
+            optional_fields = tuple(
+                (key, label) for key, label in optional_fields
+                if key != "passport_code"
+            )
+        missing = cls._missing(driver, optional_fields)
         if missing:
             report.warnings.append(
                 "Не заполнены данные водителя: " + ", ".join(missing)
@@ -222,6 +239,30 @@ class Validator:
         phone = cls._text(driver.get("phone"))
         if phone and not cls.PHONE_PATTERN.match(phone):
             report.warnings.append(f"Телефон водителя выглядит нестандартно: {phone}")
+
+    @staticmethod
+    def _is_russian_internal_passport(driver: Dict[str, Any]) -> bool:
+        """
+        Внутренний паспорт РФ? Старые данные без вида/страны — да.
+
+        Вид и страну заполняет распознавание/оператор. Заграничный паспорт
+        РФ и документы других стран к российскому шаблону не приводим.
+        """
+        doc_type = str(driver.get("document_type") or "").strip().lower()
+        country = str(driver.get("document_country") or "").strip().lower()
+        if not doc_type and not country:
+            return True
+        russian_country = (
+            not country
+            or "росси" in country
+            or "рф" in country
+            or "russia" in country
+        )
+        if not russian_country:
+            return False
+        if not doc_type:
+            return True
+        return "паспорт" in doc_type and "загран" not in doc_type
 
     @classmethod
     def _check_organization(

@@ -261,6 +261,57 @@ def test_driver_optional_fields_printed_when_filled(generator, work_file):
     assert "Телефон: +7 (999) 123-45-67" in lines
 
 
+def test_foreign_id_card_printed_with_type_country_and_expiry(generator, work_file):
+    """Документ гражданина СНГ печатается своим видом, страной и сроком."""
+    driver = dict(
+        DRIVER_FULL,
+        document_type="удостоверение личности",
+        document_country="Республики Казахстан",
+        passport_series="",
+        passport_number="000000000",
+        passport_issue_date="2025-01-15",
+        passport_issuer="МВД Республики Казахстан",
+        passport_code="",
+        document_expiry_date="2035-01-15",
+    )
+    doc = _render(generator, work_file("foreign_kz.docx"), driver=driver)
+    lines = _cell_lines(doc, "ФИО:")
+
+    assert (
+        "Документ, удостоверяющий личность: удостоверение личности "
+        "Республики Казахстан № 000000000" in lines
+    )
+    assert "Выдан: 15.01.2025, МВД Республики Казахстан" in lines
+    assert "Срок действия: до 15.01.2035" in lines
+    assert not any(line.startswith("Паспорт:") for line in lines)
+    assert not any("{%p" in line for line in lines)
+
+
+def test_foreign_id_card_without_issue_hides_given_line(generator, work_file):
+    """ID-карта без видимой даты/органа выдачи: «Выдан: , » не печатается."""
+    driver = dict(
+        DRIVER_FULL,
+        document_type="ID-карта",
+        document_country="Кыргызской Республики",
+        passport_series="",
+        passport_number="ID0000001",
+        passport_issue_date="",
+        passport_issuer="",
+        passport_code="",
+        document_expiry_date="2031-12-31",
+    )
+    doc = _render(generator, work_file("foreign_kg.docx"), driver=driver)
+    lines = _cell_lines(doc, "ФИО:")
+
+    assert (
+        "Документ, удостоверяющий личность: ID-карта Кыргызской Республики "
+        "№ ID0000001" in lines
+    )
+    assert not any(line.startswith("Выдан:") for line in lines)
+    assert "Срок действия: до 31.12.2031" in lines
+    assert not any("{%p" in line for line in lines)
+
+
 # ─────────────────────────────────────────────────────────────
 # Перевозчик и заказчик
 # ─────────────────────────────────────────────────────────────

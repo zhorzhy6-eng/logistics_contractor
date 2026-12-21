@@ -1014,6 +1014,11 @@ def _find_person(text: str, out: List[_Candidate]) -> None:
         words = re.split(r"[\s\-]+", value)
         if any(word.casefold() in _PERSON_STOPWORDS for word in words if word):
             return False
+        # «Республики Казахстан» / «Кыргызской Республики» — название
+        # государства, а не ФИО: оно нужно модели для поля страны.
+        folded = value.casefold()
+        if "республик" in folded or folded.strip(" .,") in _COUNTRY_NAMES:
+            return False
         if _is_service_word(value):
             return False
         if words and _PATRONYMIC_RE.search(words[-1]):
@@ -1156,6 +1161,13 @@ def _find_person_natasha(text: str, out: List[_Candidate]) -> None:
         value = (span.text or "").strip()
         if not value:
             continue
+        # Название государства — не ФИО: иначе «Удостоверение личности
+        # Республики Казахстан» лишилось бы страны, и модель не смогла бы
+        # заполнить document_country. Natasha иногда помечает такие
+        # словосочетания как PER (проверено на сводке гражданина РК).
+        folded = value.casefold()
+        if "республик" in folded or folded.strip(" .,") in _COUNTRY_NAMES:
+            continue
         # NER иногда принимает за фамилию слово-метку («Водитель»,
         # «Директор»), название организации или КОМАНДУ оператора
         # («Удали Иванова»). Отсекаем их тем же списком стоп-слов, что и
@@ -1172,6 +1184,14 @@ def _find_person_natasha(text: str, out: List[_Candidate]) -> None:
                 out.append(tail)
             continue
         out.append(_Candidate(span.start, span.stop, "PERSON_NATASHA", value))
+
+
+#: Страны, которые Natasha может принять за фамилию; не маскируем их —
+#: country нужна модели для поля «Страна документа».
+_COUNTRY_NAMES = frozenset({
+    "казахстан", "кыргызстан", "беларусь", "азербайджан", "армения",
+    "узбекистан", "таджикистан", "туркменистан", "молдова", "россия",
+})
 
 
 def _find_address_natasha(text: str, out: List[_Candidate]) -> None:

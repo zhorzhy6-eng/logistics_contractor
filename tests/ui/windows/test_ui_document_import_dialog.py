@@ -250,8 +250,8 @@ def test_tree_shows_source_under_entity_and_fields_under_source(dialog):
     assert "📄 vu_01.jpg (OCR локально)" in sources
     passport = driver.child(sources.index("📄 passport_01.jpg (GigaChat Vision)"))
     fields = [passport.child(i).text(COL_WHAT) for i in range(passport.childCount())]
-    assert "Серия паспорта" in fields
-    assert "Номер паспорта" in fields
+    assert "Серия документа" in fields
+    assert "Номер документа" in fields
 
 
 def test_entity_node_lists_documents_in_tooltip(dialog):
@@ -504,7 +504,7 @@ def test_unreadable_fields_are_visible_as_not_found(dialog):
     driver = dialog.entity_item(entity_of(dialog, "driver").uid)
     labels = all_node_texts(driver)
     assert "📄 Не прочитано ни в одном документе" in labels
-    assert "Кем выдан паспорт" in labels
+    assert "Кем выдан документ" in labels
 
     item = dialog.field_item(entity_of(dialog, "driver").uid, "passport_issuer")
     assert item.text(COL_VALUE) == FIELD_NOT_FOUND_MARK
@@ -717,7 +717,7 @@ def test_hover_over_import_tree_does_not_crash(dialog):
 # ─────────────────────────────────────────────────────────────
 
 def card_groups(dialog):
-    """Заголовки групп карточки «Водитель», «Паспорт РФ», …"""
+    """Заголовки групп карточки «Водитель», «Документ, удостоверяющий личность», …"""
     return [dialog.card.topLevelItem(i).text(0)
             for i in range(dialog.card.topLevelItemCount())]
 
@@ -746,7 +746,7 @@ def card_item(dialog, label):
 
 
 def test_simple_card_is_the_default_view(dialog):
-    """Вид по умолчанию — карточка «Водитель / Паспорт РФ / …», а не дерево."""
+    """Вид по умолчанию — карточка «Водитель / Документ… / …», а не дерево."""
     from ui.document_import_dialog import CARD_PAGE
 
     load(dialog, driver_evidence())
@@ -757,9 +757,9 @@ def test_simple_card_is_the_default_view(dialog):
     assert "Водитель" in card_groups(dialog)
     assert "Наименование / ФИО: " + FIO in lines
     assert "Дата рождения: " + BIRTH in lines
-    assert "Паспорт РФ" in card_groups(dialog)
-    assert "Серия паспорта: " + PASSPORT_SERIES in lines
-    assert "Номер паспорта: " + PASSPORT_NUMBER in lines
+    assert "Документ, удостоверяющий личность" in card_groups(dialog)
+    assert "Серия документа: " + PASSPORT_SERIES in lines
+    assert "Номер документа: " + PASSPORT_NUMBER in lines
     assert "Полуприцеп" in card_groups(dialog)
     assert "Цвет: красный" in lines
     assert "Перевозчик" in card_groups(dialog)
@@ -882,7 +882,6 @@ def test_card_rows_are_grouped_without_qt():
               for _title, rows in groups for entity, key, _label, value in rows}
 
     assert "Водитель" in titles
-    assert "Паспорт РФ" in titles
+    assert "Документ, удостоверяющий личность" in titles
     assert "Полуприцеп" in titles
     assert values[("driver", "full_name")] == FIO
-

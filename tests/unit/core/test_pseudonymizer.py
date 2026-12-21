@@ -1378,5 +1378,7 @@ def test_kazakhstan_id_and_plate_are_masked_in_recognition_profile():
     assert "AA № 000000" not in safe
     assert "000AA00" not in safe
     assert "01.01.1990" not in safe
+    # Название страны не маскируется: оно нужно модели для document_country.
+    assert "Республики Казахстан" in safe
     assert {"PASSPORT", "LICENSE", "GOSNOMER", "DATE"} <= _token_families(mapping)
     assert profile.restore(safe, mapping) == text

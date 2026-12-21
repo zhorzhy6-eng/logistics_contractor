@@ -33,11 +33,11 @@ CARRIER_NONE_TITLE = "— не указан —"
 
 
 # ============================================================
-# ХЕЛПЕР: нормализация серии паспорта / ВУ
+# ХЕЛПЕРЫ: серия, пустая дата, вид документа
 # ============================================================
 def _normalize_series(value: str) -> str:
     """
-    Приводит серию к виду «XX XX» (2 цифры, пробел, 2 цифры).
+    Приводит ЧИСЛОВУЮ серию к виду «XX XX» (2 цифры, пробел, 2 цифры).
 
     Примеры:
       "6024"   → "60 24"
@@ -45,12 +45,19 @@ def _normalize_series(value: str) -> str:
       "60-24"  → "60 24"
       "60 2"   → "60 2"   (неполную не трогаем)
       ""       → ""
+
+    Серия/номер иностранного документа может быть буквенно-цифровым
+    («AB 1234», «ZI», «DL0000003»): такие значения НЕ чистим от букв и
+    возвращаем как ввели — иначе «AB12» превратилось бы в «12».
     """
-    if not value:
+    text = str(value or "").strip()
+    if not text:
         return ""
+    if re.search(r"[^\d\s\-–—]", text):
+        return text
 
     # Оставляем только цифры
-    digits = re.sub(r"\D", "", str(value))
+    digits = re.sub(r"\D", "", text)
 
     if len(digits) == 4:
         return f"{digits[:2]} {digits[2:]}"
@@ -61,6 +68,29 @@ def _normalize_series(value: str) -> str:
 
     # Если цифр больше 4 (или меньше 2) — возвращаем как было (без мусора)
     return str(value).strip()
+
+
+#: Пустая дата в QDateEdit: min-дата показывает прочерк (setSpecialValueText).
+_EMPTY_DATE = QDate(1900, 1, 1)
+
+
+def _optional_date_widget() -> PasteableDateEdit:
+    """Дата, которую можно не указывать: «—» вместо сегодняшнего числа."""
+    date_edit = QDateEdit()
+    date_edit.setDisplayFormat("dd.MM.yyyy")
+    date_edit.setCalendarPopup(True)
+    date_edit.setMinimumDate(_EMPTY_DATE)
+    date_edit.setSpecialValueText("—")
+    date_edit.setDate(_EMPTY_DATE)
+    return PasteableDateEdit(date_edit)
+
+
+def _optional_date_iso(widget: PasteableDateEdit) -> str:
+    """ISO-дата или пустая строка, если оператор оставил прочерк."""
+    value = widget.date()
+    if not value.isValid() or value == _EMPTY_DATE:
+        return ""
+    return value.toString("yyyy-MM-dd")
 
 
 class DriverTab(DadataDriverMixin, QWidget):
@@ -134,8 +164,11 @@ class DriverTab(DadataDriverMixin, QWidget):
         # Список перевозчиков — из общего справочника (таблица carriers).
         self.fill_carriers()
 
-        # ── Группа «Паспортные данные» ──
-        passport_group = QGroupBox("Паспортные данные")
+        # ── Группа «Документ, удостоверяющий личность» ──
+        # У водителей из стран СНГ это паспорт, ID-карта или удостоверение
+        # личности (форматы разные). Прежние ключи passport_* оставлены для
+        # совместимости: серия, номер, дата выдачи, орган, код подразделения.
+        passport_group = QGroupBox("Документ, удостоверяющий личность")
         passport_layout = QFormLayout(passport_group)
 
         # ФИО
@@ -154,24 +187,33 @@ class DriverTab(DadataDriverMixin, QWidget):
         self.birth_place = PasteableLineEdit("г. Москва")
         passport_layout.addRow("Место рождения", self.birth_place)
 
-        # Серия паспорта
-        # ВАЖНО: 5 символов — 4 цифры + пробел («60 24»)
-        self.passport_series = PasteableLineEdit("XX XX")
-        self.passport_series.setMaxLength(5)
-        passport_layout.addRow("Серия паспорта *", self.passport_series)
+        # Вид и страна документа (для иностранных паспортов/ID-карт).
+        self.document_type = PasteableLineEdit(
+            "паспорт / ID-карта / удостоверение личности"
+        )
+        self.document_type.setMaxLength(80)
+        passport_layout.addRow("Вид документа", self.document_type)
 
-        # Номер паспорта
-        self.passport_number = PasteableLineEdit("XXXXXX")
-        self.passport_number.setMaxLength(6)
-        passport_layout.addRow("Номер паспорта *", self.passport_number)
+        self.document_country = PasteableLineEdit("Российская Федерация")
+        self.document_country.setMaxLength(80)
+        passport_layout.addRow("Страна документа", self.document_country)
 
-        # Дата выдачи паспорта
-        date_edit = QDateEdit()
-        date_edit.setDisplayFormat("dd.MM.yyyy")
-        date_edit.setCalendarPopup(True)
-        date_edit.setDate(QDate.currentDate())
-        self.passport_issue_date = PasteableDateEdit(date_edit)
-        passport_layout.addRow("Дата выдачи паспорта", self.passport_issue_date)
+        # Серия: у паспорта РФ — 4 цифры («60 24»), у иностранных документов
+        # бывает буквенной/отсутствует. Лимита длины больше нет.
+        self.passport_series = PasteableLineEdit("Серия (если есть)")
+        passport_layout.addRow("Серия", self.passport_series)
+
+        # Номер: буквенно-цифровой, длина у стран СНГ разная.
+        self.passport_number = PasteableLineEdit("Номер документа")
+        passport_layout.addRow("Номер", self.passport_number)
+
+        # Дата выдачи: у ID-карты может быть не видна — тогда прочерк.
+        self.passport_issue_date = _optional_date_widget()
+        passport_layout.addRow("Дата выдачи", self.passport_issue_date)
+
+        # Срок действия документа (у паспорта РФ не заполняется).
+        self.document_expiry_date = _optional_date_widget()
+        passport_layout.addRow("Срок действия", self.document_expiry_date)
 
         # Код подразделения — создаётся ДО кнопки ФМС: кнопка берёт значение
         # именно из этого поля (DADATA_CHANNELS["fms"]["query_field"]), и при
@@ -180,16 +222,16 @@ class DriverTab(DadataDriverMixin, QWidget):
         self.passport_code = PasteableLineEdit("XXX-XXX")
         self.passport_code.setMaxLength(7)
 
-        # Кем выдан паспорт
+        # Кем выдан документ
         self.passport_issuer = PasteableLineEdit("Отделом УФМС России по г. Москве")
         # Кнопка «🔎» — подразделение ФМС по коду подразделения (DaData).
         # Запрос уходит только по нажатию, автозаполнения при вводе нет.
         passport_layout.addRow(
-            "Кем выдан паспорт", self._setup_dadata_fms_fill(self.passport_issuer)
+            "Кем выдан", self._setup_dadata_fms_fill(self.passport_issuer)
         )
 
-        # Код подразделения
-        passport_layout.addRow("Код подразделения *", self.passport_code)
+        # Код подразделения — только российский реквизит.
+        passport_layout.addRow("Код подразделения (РФ)", self.passport_code)
 
         # Адрес регистрации
         self.registration_address = PasteableTextEdit("Полный адрес регистрации", max_height=60)
@@ -220,15 +262,12 @@ class DriverTab(DadataDriverMixin, QWidget):
         license_group = QGroupBox("Водительское удостоверение")
         license_layout = QFormLayout(license_group)
 
-        # Серия ВУ
-        # ВАЖНО: 5 символов — 4 цифры + пробел («99 36»)
-        self.license_series = PasteableLineEdit("XX XX")
-        self.license_series.setMaxLength(5)
+        # Серия ВУ: у иностранных ВУ может быть буквенной/отсутствовать.
+        self.license_series = PasteableLineEdit("Серия (если есть)")
         license_layout.addRow("Серия ВУ", self.license_series)
 
-        # Номер ВУ
-        self.license_number = PasteableLineEdit("XXXXXX")
-        self.license_number.setMaxLength(6)
+        # Номер ВУ: у иностранных ВУ бывает единым номером (DL0000003).
+        self.license_number = PasteableLineEdit("Номер ВУ")
         license_layout.addRow("Номер ВУ", self.license_number)
 
         # Дата выдачи ВУ
@@ -443,9 +482,12 @@ class DriverTab(DadataDriverMixin, QWidget):
             "full_name": self.full_name.text().strip(),
             "birth_date": self.birth_date.date().toString("yyyy-MM-dd"),
             "birth_place": self.birth_place.text().strip(),
+            "document_type": self.document_type.text().strip(),
+            "document_country": self.document_country.text().strip(),
             "passport_series": _normalize_series(self.passport_series.text()),
             "passport_number": self.passport_number.text().strip(),
-            "passport_issue_date": self.passport_issue_date.date().toString("yyyy-MM-dd"),
+            "passport_issue_date": _optional_date_iso(self.passport_issue_date),
+            "document_expiry_date": _optional_date_iso(self.document_expiry_date),
             "passport_issuer": self.passport_issuer.text().strip(),
             "passport_code": self.passport_code.text().strip(),
             "registration_address": self.registration_address.toPlainText().strip(),
@@ -473,15 +515,23 @@ class DriverTab(DadataDriverMixin, QWidget):
             self._set_date(self.birth_date, data["birth_date"])
         if data.get("birth_place"):
             self.birth_place.setText(data["birth_place"])
+        if data.get("document_type"):
+            self.document_type.setText(str(data["document_type"]))
+        if data.get("document_country"):
+            self.document_country.setText(str(data["document_country"]))
 
         # Серию нормализуем: "6024" → "60 24"
         if data.get("passport_series"):
             self.passport_series.setText(_normalize_series(data["passport_series"]))
 
         if data.get("passport_number"):
-            self.passport_number.setText(data["passport_number"])
+            self.passport_number.setText(str(data["passport_number"]))
         if data.get("passport_issue_date"):
             self._set_date(self.passport_issue_date, data["passport_issue_date"])
+        if data.get("document_expiry_date"):
+            self._set_date(
+                self.document_expiry_date, data["document_expiry_date"]
+            )
         if data.get("passport_issuer"):
             self.passport_issuer.setText(data["passport_issuer"])
         if data.get("passport_code"):
@@ -494,7 +544,7 @@ class DriverTab(DadataDriverMixin, QWidget):
             self.license_series.setText(_normalize_series(data["license_series"]))
 
         if data.get("license_number"):
-            self.license_number.setText(data["license_number"])
+            self.license_number.setText(str(data["license_number"]))
         if data.get("license_issue_date"):
             self._set_date(self.license_issue_date, data["license_issue_date"])
         if data.get("license_expiry_date"):
@@ -518,9 +568,12 @@ class DriverTab(DadataDriverMixin, QWidget):
         self.full_name.clear()
         self.birth_date.setDate(QDate.currentDate().addYears(-30))
         self.birth_place.clear()
+        self.document_type.clear()
+        self.document_country.clear()
         self.passport_series.clear()
         self.passport_number.clear()
-        self.passport_issue_date.setDate(QDate.currentDate())
+        self.passport_issue_date.setDate(_EMPTY_DATE)
+        self.document_expiry_date.setDate(_EMPTY_DATE)
         self.passport_issuer.clear()
         self.passport_code.clear()
         self.registration_address.clear()
