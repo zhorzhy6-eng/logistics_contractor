@@ -214,10 +214,12 @@ def test_mapping_is_not_stored_in_instance(pseudo, caplog):
     with caplog.at_level(logging.DEBUG, logger="core.pseudonymizer"):
         safe, mapping = pseudo.anonymize(FULL_TEXT)
         pseudo.restore(safe, mapping)
-    # Маппинг живёт только у вызывающей стороны. В объекте допустима ровно
-    # одна запись — настройка mask_addresses (она задаётся при создании и
-    # не меняется); никаких найденных значений там быть не должно.
-    assert set(vars(pseudo)) <= {"mask_addresses"}
+    # Маппинг живёт только у вызывающей стороны. В объекте допустимы только
+    # настройки, заданные при создании (меняются только флагами профиля);
+    # никаких найденных значений там быть не должно.
+    assert set(vars(pseudo)) <= {
+        "mask_addresses", "mask_dates", "mask_foreign_documents",
+    }
     assert mapping, "маппинг должен был получиться — иначе проверка пустая"
     for token, value in mapping.items():
         assert value not in caplog.text
@@ -309,7 +311,7 @@ def test_person_initials_are_replaced(pseudo):
 
 def test_token_types_cover_all_documented_kinds():
     assert set(TOKEN_TYPES) == {
-        "EMAIL", "SNILS", "VIN", "PASSPORT", "PASSPORT_SERIES",
+        "EMAIL", "SNILS", "VIN", "DATE", "PASSPORT", "PASSPORT_SERIES",
         "PASSPORT_NUMBER", "LICENSE",
         "GOSNOMER", "INN", "PHONE", "PERSON", "ADDRESS",
     }
@@ -339,9 +341,11 @@ def test_single_instance_is_safe_for_parallel_use(pseudo):
     for thread in threads:
         thread.join()
     assert results == texts
-    # Параллельные вызовы ничего не оставили в объекте: единственная
-    # допустимая запись — настройка mask_addresses, заданная при создании.
-    assert set(vars(pseudo)) <= {"mask_addresses"}
+    # Параллельные вызовы ничего не оставили в объекте: допустимы только
+    # настройки профиля, заданные при создании.
+    assert set(vars(pseudo)) <= {
+        "mask_addresses", "mask_dates", "mask_foreign_documents",
+    }
 
 
 def test_describe_reports_kinds_without_values(pseudo):
@@ -1238,3 +1242,141 @@ def test_apostrophe_in_person_name_with_natasha(pseudo, natasha_layer):
     assert fio not in safe
     assert list(mapping.values())[0] == fio
     assert len([key for key in mapping if key.startswith("<<PERSON")]) == 1
+
+
+# ─────────────────────────────────────────────────────────────
+# Профиль распознавания вставленного текста: паспорта и ВУ СНГ
+# ─────────────────────────────────────────────────────────────
+# Сводка написана синтетическими значениями в форме реальных сообщений
+# граждан СНГ: ID-карта Кыргызстана, ВУ DL..., автовоз и полуприцеп.
+CIS_SUMMARY = (
+    "Водитель: Иванов Иван Иванович, д. р. 01.02.1990. "
+    "Место рождения — Кыргызская Республика.\n\n"
+    "ID-карта Кыргызской Республики: ID0000001, действительна до 02.03.2031. "
+    "Дата и орган выдачи на превью не видны.\n\n"
+    "Адрес регистрации: полный адрес не указан.\n\n"
+    "Водительское удостоверение: DL0000002, выдано 03.04.2022, "
+    "действительно до 04.04.2032. Категории — A, B, BE, C, C1E, CE, D, D1.\n\n"
+    "Автовоз: Volvo FM, лимонно-жёлтый, 2010 г. Тип по СТС — грузовой "
+    "автомобиль / автовоз. Госномер на превью читается как 01KG000AAA, "
+    "последняя цифра перед AAA требует сверки.\n\n"
+    "Полуприцеп: LOHR C2H92S, госномер 01KG000BBB, синий, 2004 г. "
+    "Тип по СТС — полуприцеп-автовоз.\n\n"
+    "Данные сняты с превью в чате. Оригиналы недоступны."
+)
+
+#: Что обязано исчезнуть из текста, уходящего в GigaChat.
+CIS_RAW_VALUES = (
+    "Иванов Иван Иванович",
+    "ID0000001",
+    "DL0000002",
+    "01KG000AAA",
+    "01KG000BBB",
+    "01.02.1990",
+    "02.03.2031",
+    "03.04.2022",
+    "04.04.2032",
+)
+
+
+def _token_families(mapping):
+    return {token.strip("<>").rsplit("_", 1)[0] for token in mapping}
+
+
+def test_recognition_profile_masks_cis_summary():
+    """Профиль распознавания скрывает имя, ID-карту, ВУ, госномера и даты."""
+    profile = Pseudonymizer(mask_dates=True, mask_foreign_documents=True)
+    safe, mapping = profile.anonymize(CIS_SUMMARY)
+
+    for raw in CIS_RAW_VALUES:
+        assert raw not in safe, f"в безопасном тексте осталось: {raw}"
+
+    assert {"PERSON", "PASSPORT", "LICENSE", "GOSNOMER", "DATE"} <= _token_families(mapping)
+    # Оригиналы возвращаются ровно теми же строками — маскирование обратимо.
+    assert profile.restore(safe, mapping) == CIS_SUMMARY
+    assert set(CIS_RAW_VALUES) <= set(mapping.values())
+
+
+def test_recognition_profile_does_not_mask_models_without_context():
+    """Марка и модель не трогаются: буквы с цифрами без метки — не номер."""
+    profile = Pseudonymizer(mask_dates=True, mask_foreign_documents=True)
+    text = "Автовоз: Volvo FM, 2010 г. Полуприцеп: LOHR C2H92S, 2004 г."
+    safe, mapping = profile.anonymize(text)
+
+    assert safe == text
+    assert mapping == {}
+
+
+def test_default_profile_keeps_dates_and_foreign_numbers_untouched():
+    """Без явного профиля прежнее поведение сохраняется: даты не трогаем."""
+    safe, mapping = Pseudonymizer().anonymize(
+        "Водитель: Иванов Иван Иванович, д. р. 01.02.1990. "
+        "ID-карта: ID0000001, госномер 01KG000BBB."
+    )
+
+    assert "01.02.1990" in safe
+    assert "ID0000001" in safe
+    assert "01KG000BBB" in safe
+    assert "Иванов Иван Иванович" not in safe
+    assert mapping
+
+
+def test_gigachat_sends_only_placeholders_for_cis_summary(gigachat_client):
+    """В запросе к GigaChat нет ни одного сырого значения из сводки СНГ."""
+    import json
+
+    client, sent = gigachat_client
+    profile = Pseudonymizer(mask_dates=True, mask_foreign_documents=True)
+    _safe, mapping = profile.anonymize(CIS_SUMMARY)
+    token_of = {value: token for token, value in mapping.items()}
+    sent["answer"] = json.dumps(
+        {
+            "driver": {
+                "full_name": token_of["Иванов Иван Иванович"],
+                "birth_date": token_of["01.02.1990"],
+                "passport_number": token_of["ID0000001"],
+                "passport_issue_date": token_of["03.04.2022"],
+                "license_number": token_of["DL0000002"],
+                "license_issue_date": token_of["03.04.2022"],
+            }
+        },
+        ensure_ascii=False,
+    )
+
+    parsed = client.recognize_text(CIS_SUMMARY)
+
+    payload = sent["payloads"][-1]
+    user_content = payload["messages"][1]["content"]
+    for raw in CIS_RAW_VALUES:
+        assert raw not in user_content, f"в запрос ушло сырое значение: {raw}"
+    for value in ("ID0000001", "DL0000002", "01KG000AAA", "01KG000BBB",
+                  "01.02.1990", "03.04.2022"):
+        assert token_of[value] in user_content
+
+    # Оригиналы возвращаются в поля только локально, уже после ответа модели.
+    driver = parsed["driver"]
+    assert driver["full_name"] == "Иванов Иван Иванович"
+    assert driver["passport_number"] == "ID0000001"
+    assert driver["license_number"] == "DL0000002"
+    assert driver["birth_date"] == "01.02.1990"
+    assert driver["passport_issue_date"] == "03.04.2022"
+
+
+def test_kazakhstan_id_and_plate_are_masked_in_recognition_profile():
+    """Девятизначное удостоверение личности РК и буквенно-цифровой номер."""
+    text = (
+        "Водитель: Петров Пётр Петрович, д. р. 01.01.1990.\n"
+        "Удостоверение личности Республики Казахстан: № 000000000, "
+        "выдано 01.01.2025, действительно до 01.01.2035.\n"
+        "Водительское удостоверение: AA № 000000, выдано 01.01.2025.\n"
+        "Тягач: IVECO AT440S40, госномер 000AA00 (Казахстан), красный, 2007 г."
+    )
+    profile = Pseudonymizer(mask_dates=True, mask_foreign_documents=True)
+    safe, mapping = profile.anonymize(text)
+
+    assert "000000000" not in safe
+    assert "AA № 000000" not in safe
+    assert "000AA00" not in safe
+    assert "01.01.1990" not in safe
+    assert {"PASSPORT", "LICENSE", "GOSNOMER", "DATE"} <= _token_families(mapping)
+    assert profile.restore(safe, mapping) == text

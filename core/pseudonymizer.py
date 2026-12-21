@@ -69,6 +69,7 @@ TOKEN_TYPES = (
     "EMAIL",
     "SNILS",
     "VIN",
+    "DATE",
     "PASSPORT",
     "PASSPORT_SERIES",
     "PASSPORT_NUMBER",
@@ -90,6 +91,7 @@ _PRIORITY = {
     "EMAIL": 100,
     "SNILS": 90,
     "VIN": 85,
+    "DATE": 82,
     "PASSPORT": 80,
     "PASSPORT_SERIES": 80,
     "PASSPORT_NUMBER": 80,
@@ -379,6 +381,53 @@ _PLATE_MIXED_RE = re.compile(
 #: Контекст, при котором смешанный формат считается госномером.
 _PLATE_CONTEXT_RE = re.compile(
     r"гос|номер|прицеп|полуприцеп|тягач|автомобил|авто|машин|тс\b", re.IGNORECASE
+)
+
+# ── Документы СНГ и даты (профиль распознавания вставленного текста) ──
+# Форматы удостоверений личности и ВУ в странах СНГ разные, поэтому номер
+# ищется не шаблоном страны, а по метке документа: после неё до слов
+# «выдан / действителен / категории». Буквенно-цифровой номер (ID..., DL...,
+# AB...) закрывается ОДНИМ плейсхолдером и восстанавливается целиком.
+# Профиль включается флагами Pseudonymizer(mask_dates=True,
+# mask_foreign_documents=True): обычные режимы ведут себя как раньше.
+_DATE_RE = re.compile(
+    r"(?<!\d)(?:\d{1,2}[./-]\d{1,2}[./-](?:19|20)\d{2}"
+    r"|(?:19|20)\d{2}-\d{2}-\d{2})(?!\d)"
+)
+#: Дата в персональном контексте: рождения, выдачи, окончания срока.
+#: Обычные даты договора («дата 24.09.2026») не трогаем — иначе меняется
+#: прежний контракт «текст без ПДн уходит без изменений».
+_DATE_CONTEXT_RE = re.compile(
+    r"(?i)(?:д\.\s?р\.?|д/р|дата\s+рождения|родил(?:ся|ась)|"
+    r"дата\s+выдачи|выдан[оа]?|выдач[аи]|"
+    r"действительн[оа]\s+до|срок\s+действия|действует\s+до|"
+    r"годен\s+до|дата\s+окончания)"
+    r"[^\d\n]{0,40}?"
+    r"(\d{1,2}[./-]\d{1,2}[./-](?:19|20)\d{2}|(?:19|20)\d{2}-\d{2}-\d{2})"
+)
+_ALNUM_TOKEN_RE = re.compile(
+    r"(?<![A-Za-zА-Яа-яЁё0-9])"
+    r"([A-Za-zА-Яа-яЁё0-9][A-Za-zА-Яа-яЁё0-9-]{3,19})"
+    r"(?![A-Za-zА-Яа-яЁё0-9])"
+)
+_CIS_DOC_LABEL_RE = re.compile(
+    r"(?i)(?<![А-Яа-яЁёA-Za-z])(?:"
+    r"ID[-\s]?карт[а-яё]*|удостоверени[ея]\s+личности|"
+    r"загран(?:ичный|ичного)?\s*паспорт[а-яё]*|паспорт[а-яё]*|"
+    r"водительск(?:ое|ого)\s+удостоверени[яе]|"
+    r"вид\s+на\s+жительство|ВНЖ"
+    r")(?![А-Яа-яЁёA-Za-z])"
+)
+#: Конец значения документа: дальше идут даты, орган выдачи или категории.
+_DOC_TAIL_STOP_RE = re.compile(
+    r"(?i)\b(?:выдан[оа]?|выдач[аи]|действительн\w*|действует|срок|"
+    r"категори\w*|органом|кем\s+выдан)\b"
+)
+_PLATE_LABEL_RE = re.compile(
+    r"(?i)(?<![А-Яа-яЁёA-Za-z])(?:"
+    r"гос\.?\s*номер|государственный\s+регистрационный\s+знак|"
+    r"г/н|регистрационный\s+знак|номерной\s+знак"
+    r")"
 )
 
 #: Телефон: +7/8 + код + номер, либо городской в скобках.
@@ -724,6 +773,84 @@ def _find_plates(text: str, out: List[_Candidate]) -> None:
         context = _context(text, match.start(), match.end(), 40)
         if _PLATE_CONTEXT_RE.search(context):
             _add(out, match, "GOSNOMER")
+
+
+def _find_dates(text: str, out: List[_Candidate]) -> None:
+    """Даты в профиле распознавания: рождения, выдачи, окончания срока."""
+    for match in _DATE_CONTEXT_RE.finditer(text):
+        _add_span(out, text, match.start(1), match.end(1), "DATE")
+
+
+def _is_document_number_token(value: str) -> bool:
+    """
+    Похоже ли слово на номер документа (без привязки к стране).
+
+    Минимум одна цифра; длина 5–20; дата и год сюда не проходят (у даты
+    есть точки, а у года длина 4). Серия из одних букв номером не считается.
+    """
+    if not 5 <= len(value) <= 20:
+        return False
+    if not any(ch.isdigit() for ch in value):
+        return False
+    return not _DATE_RE.fullmatch(value)
+
+
+def _find_context_documents(text: str, out: List[_Candidate]) -> None:
+    """
+    Номера паспортов, ID-карт и водительских удостоверений стран СНГ.
+
+    Метка документа (в любом падеже из _CIS_DOC_LABEL_RE) задаёт начало,
+    «выдан / действителен / категории» — конец значения. Первое слово с
+    цифрой в этом окне считается номером: форматы стран СНГ разные
+    (ID0000001, DL0000002, 000000000, AB1234567), и перечислять их
+    шаблонами значило бы пропустить следующий формат. Отдельная серия
+    из букв (ZI) остаётся открытой: сама по себе она человека не называет,
+    а номер закрывается одним плейсхолдером и восстанавливается целиком.
+    """
+    for label in _CIS_DOC_LABEL_RE.finditer(text):
+        tail_start = label.end()
+        tail = text[tail_start:tail_start + 160].split("\n", 1)[0]
+        stop = _DOC_TAIL_STOP_RE.search(tail)
+        if stop:
+            tail = tail[:stop.start()]
+        kind = (
+            "LICENSE" if "водительск" in label.group(0).lower() else "PASSPORT"
+        )
+        for token in _ALNUM_TOKEN_RE.finditer(tail):
+            value = token.group(0)
+            if _is_document_number_token(value):
+                _add_span(
+                    out, text,
+                    tail_start + token.start(), tail_start + token.end(), kind,
+                )
+                break
+
+
+def _find_foreign_plates(text: str, out: List[_Candidate]) -> None:
+    """
+    Госномера СНГ после слов «госномер», «г/н», «регистрационный знак».
+
+    Российские формы ловит _find_plates; здесь — буквенно-цифровые номера
+    вида 01KG000AAA, 01KG000BBB, 000AA00, которых в его шаблонах нет.
+    """
+    for label in _PLATE_LABEL_RE.finditer(text):
+        tail_start = label.end()
+        tail = text[tail_start:tail_start + 90].split("\n", 1)[0]
+        for token in _ALNUM_TOKEN_RE.finditer(tail):
+            value = token.group(0)
+            if not 5 <= len(value) <= 15:
+                continue
+            if not any(ch.isdigit() for ch in value):
+                continue
+            if not any(ch.isalpha() for ch in value):
+                continue
+            if _DATE_RE.fullmatch(value):
+                continue
+            _add_span(
+                out, text,
+                tail_start + token.start(), tail_start + token.end(), "GOSNOMER",
+            )
+            break
 
 
 def _find_inn(text: str, out: List[_Candidate]) -> None:
@@ -1106,11 +1233,28 @@ _DETECTORS = (
 )
 
 
-def _detect(text: str) -> List[_Candidate]:
-    """Все совпадения в тексте, без пересечений, в порядке появления."""
+def _detect(
+    text: str,
+    *,
+    mask_dates: bool = False,
+    mask_foreign_documents: bool = False,
+) -> List[_Candidate]:
+    """
+    Все совпадения в тексте, без пересечений, в порядке появления.
+
+    Два необязательных флага — профиль распознавания вставленного текста:
+    даты и номера документов/госномера стран СНГ без привязки к формату
+    страны. По умолчанию выключены: остальные режимы (агент, отчёты)
+    работают как раньше.
+    """
     found: List[_Candidate] = []
     for detector in _DETECTORS:
         detector(text, found)
+    if mask_foreign_documents:
+        _find_context_documents(text, found)
+        _find_foreign_plates(text, found)
+    if mask_dates:
+        _find_dates(text, found)
 
     # При равном начале выигрывает более приоритетный тип, затем более
     # длинное совпадение; остальные отбрасываются как пересекающиеся.
@@ -1147,8 +1291,15 @@ class Pseudonymizer:
         маскируются и по умолчанию: они не идентифицируют человека.
     """
 
-    def __init__(self, mask_addresses: bool = True):
+    def __init__(self, mask_addresses: bool = True, *,
+                 mask_dates: bool = False,
+                 mask_foreign_documents: bool = False):
         self.mask_addresses = bool(mask_addresses)
+        # Профиль распознавания вставленного текста (вкладка «Распознавание
+        # данных»): даты и буквенно-цифровые номера документов/госномера СНГ.
+        # Включается явно, чтобы не менять поведение агента и отчётов.
+        self.mask_dates = bool(mask_dates)
+        self.mask_foreign_documents = bool(mask_foreign_documents)
 
     def anonymize(self, text: str) -> Tuple[str, Dict[str, str]]:
         """
@@ -1163,7 +1314,11 @@ class Pseudonymizer:
         if not original:
             return "", {}
 
-        candidates = _detect(original)
+        candidates = _detect(
+            original,
+            mask_dates=self.mask_dates,
+            mask_foreign_documents=self.mask_foreign_documents,
+        )
         if not self.mask_addresses:
             # Адрес оставляем открытым: с ним работает агент. Остальные
             # сущности (ФИО, паспорта, телефоны) маскируются как обычно.
