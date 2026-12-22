@@ -64,7 +64,7 @@ from PyQt5.QtCore import QEvent, Qt, pyqtSignal
 from PyQt5.QtGui import QBrush, QColor
 
 from core.mirror import address_link
-from core.utils.address_utils import short_place_label
+from core.utils.address_utils import normalize_salon_text, short_place_label
 from ui.tabs.base_tab import TabMixin
 from ui.widgets import RecognitionPanel
 from ui.widgets.columns import (
@@ -817,27 +817,57 @@ class VehiclesTab(TabMixin, QWidget):
         """
         Обновляет все QComboBox в указанной колонке.
 
-        Сохраняет текущий выбор пользователя, если такой пункт ещё
-        существует. Записи точек переезжают вместе с пунктами: ссылка на
-        справочник адресов не теряется при обновлении списка (например,
-        когда оператор добавил новую погрузку).
+        Сохраняет текущий выбор пользователя по АДРЕСУ выбранной точки, а не
+        по подписи пункта. Подпись содержит порядковый номер («Выгрузка 1 —
+        …»), поэтому после перестановки или замены точек она меняется у всех
+        строк — и прежний выбор терялся: машины молча становились «— (все)»
+        и в договоре печатались как «Машины без привязки к конкретной
+        выгрузке». Теперь машина остаётся привязана к той же точке, даже
+        если та переехала на другое место в списке или у неё сменилось
+        наименование. Если адреса в новом списке нет (точку удалили),
+        выбор сбрасывается: привязывать машину к чужой точке нельзя.
         """
         for row in range(self.table.rowCount()):
             combo = self.table.cellWidget(row, column)
             if not isinstance(combo, QComboBox):
                 continue
 
-            current_text = combo.currentText()
+            selected_key = ""
+            if combo.currentIndex() > 0:
+                selected_point = combo.currentData()
+                if isinstance(selected_point, dict):
+                    selected_key = self._point_identity(selected_point)
 
             combo.blockSignals(True)
-            combo.clear()
-            self._add_point_items(combo, entries)
+            try:
+                combo.clear()
+                self._add_point_items(combo, entries)
 
-            if combo.findText(current_text) >= 0:
-                combo.setCurrentText(current_text)
-            else:
-                combo.setCurrentIndex(0)
-            combo.blockSignals(False)
+                new_index = 0
+                if selected_key:
+                    for index in range(1, combo.count()):
+                        point = combo.itemData(index)
+                        if (isinstance(point, dict)
+                                and self._point_identity(point) == selected_key):
+                            new_index = index
+                            break
+                combo.setCurrentIndex(new_index)
+            finally:
+                combo.blockSignals(False)
+
+    @staticmethod
+    def _point_identity(point: Dict[str, Any]) -> str:
+        """
+        Адрес точки — её устойчивый признак для сохранения выбора в строке.
+
+        Номер пункта и подпись зависят от порядка списка, поэтому для
+        привязки машины не годятся. Сравнение — как у зеркала: без учёта
+        регистра, «ё», кавычек и лишних пробелов.
+        """
+        address = str(point.get("address") or "").strip()
+        if not address:
+            return ""
+        return " ".join(normalize_salon_text(address).split())
 
     # ─────────────────────────────────────────────────────────
     # Создание ячеек-виджетов

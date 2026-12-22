@@ -277,3 +277,87 @@ def test_selected_point_keeps_address_and_link(tab):
     vehicle = tab.get_data()[0]
     assert vehicle[FIELD_LOADING_ADDRESS] == LOADINGS[0]["address"]
     assert vehicle[FIELD_LOADING_ADDRESS_ID] == LOADINGS[0]["address_id"]
+
+
+# ─────────────────────────────────────────────────────────────
+# Привязка машины к точке переживает перестановку списка точек
+# ─────────────────────────────────────────────────────────────
+
+#: Две РАЗНЫЕ выгрузки: по ним видно, к какой точке привязана машина.
+DISTINCT_UNLOADINGS = [
+    {
+        "name": "ООО «Юг»",
+        "address": "г. Краснодар, ул. Ростовское шоссе, д. 33",
+        "address_id": 31,
+        "date": "",
+        "time_window": "",
+    },
+    {
+        "name": "ООО «Кавказ»",
+        "address": "357203, Ставропольский край, г. Минеральные Воды, "
+                   "ул. Автомобильная, д. 25",
+        "address_id": 32,
+        "date": "",
+        "time_window": "",
+    },
+]
+
+
+def test_reordering_points_keeps_vehicle_bindings(qt_app):
+    """
+    Точки переставили — машины привязаны к тем же адресам, а номера пунктов
+    обновились вместе с порядком.
+
+    Раньше выбор восстанавливался по подписи «Выгрузка 1 — …»: после
+    перестановки ни одна подпись не находилась, и все машины молча
+    сбрасывались на «— (все)» — в договоре появлялся блок «Машины без
+    привязки к конкретной выгрузке».
+    """
+    tab = VehiclesTab()
+    tab.update_loadings_list(LOADINGS)
+    tab.update_unloadings_list(DISTINCT_UNLOADINGS)
+    tab.fill_data([
+        {FIELD_VIN: VIN_1, FIELD_UNLOADING: 1},
+        {FIELD_VIN: VIN_2, FIELD_UNLOADING: 2},
+    ])
+
+    tab.update_unloadings_list([
+        DISTINCT_UNLOADINGS[1],
+        DISTINCT_UNLOADINGS[0],
+    ])
+
+    first, second = tab.get_data()
+    assert first[FIELD_UNLOADING] == 2
+    assert first[FIELD_UNLOADING_ADDRESS] == DISTINCT_UNLOADINGS[0]["address"]
+    assert first[FIELD_UNLOADING_ADDRESS_ID] == 31
+    assert second[FIELD_UNLOADING] == 1
+    assert second[FIELD_UNLOADING_ADDRESS] == DISTINCT_UNLOADINGS[1]["address"]
+    assert second[FIELD_UNLOADING_ADDRESS_ID] == 32
+
+
+def test_renamed_point_keeps_vehicle_binding(qt_app):
+    """Сменилось наименование точки — привязка к её адресу сохраняется."""
+    tab = VehiclesTab()
+    tab.update_unloadings_list(DISTINCT_UNLOADINGS[:1])
+    tab.fill_data([{FIELD_VIN: VIN_1, FIELD_UNLOADING: 1}])
+
+    renamed = dict(DISTINCT_UNLOADINGS[0], name="ООО «Новое имя»")
+    tab.update_unloadings_list([renamed])
+
+    vehicle = tab.get_data()[0]
+    assert vehicle[FIELD_UNLOADING] == 1
+    assert vehicle[FIELD_UNLOADING_ADDRESS] == DISTINCT_UNLOADINGS[0]["address"]
+    assert vehicle[FIELD_UNLOADING_ADDRESS_ID] == 31
+
+
+def test_removed_point_clears_binding_instead_of_switching_address(qt_app):
+    """Точку удалили — выбор сбрасывается, а не переезжает на чужой адрес."""
+    tab = VehiclesTab()
+    tab.update_unloadings_list(DISTINCT_UNLOADINGS)
+    tab.fill_data([{FIELD_VIN: VIN_1, FIELD_UNLOADING: 1}])
+
+    tab.update_unloadings_list([DISTINCT_UNLOADINGS[1]])
+
+    vehicle = tab.get_data()[0]
+    assert vehicle[FIELD_UNLOADING] == 0
+    assert vehicle[FIELD_UNLOADING_ADDRESS] == ""
