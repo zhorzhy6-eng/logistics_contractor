@@ -261,7 +261,6 @@ jobs:
             'main_window_b' = @('tests/ui/main_window/test_qt_shutdown_agent_pool.py',
                                 'tests/ui/main_window/test_ui_floating_cat_exit.py',
                                 'tests/ui/main_window/test_ui_main_window_carrier_match.py',
-                                'tests/ui/main_window/test_ui_main_window_layout.py',
                                 'tests/ui/main_window/test_ui_main_window_load_driver_carrier.py',
                                 'tests/ui/main_window/test_ui_main_window_save_organizations.py',
                                 'tests/ui/main_window/test_ui_theme.py',
@@ -290,7 +289,7 @@ jobs:
                                 'tests/ui/test_ui_etrn_dialog_characterization.py',
                                 'tests/ui/test_ui_layout_apply.py',
                                 'tests/ui/test_ui_layout_dialog.py',
-                                'tests/ui/test_ui_layout_wiring.py',
+                                'tests/ui/test_public_contract.py',
                                 'tests/ui/test_ui_model_specs_dialog.py',
                                 'tests/ui/test_ui_table_import_apply.py',
                                 'tests/ui/test_ui_table_import_dialog.py')

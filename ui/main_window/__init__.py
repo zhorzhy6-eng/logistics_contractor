@@ -62,11 +62,9 @@ from ui.main_window.close import CloseMixin  # noqa: F401
 # вызывающего кода такое имя неотличимо от «своего», и разбиение на пакет
 # молча ломает обращение.
 #
-# Проверка полноты — в `tests/test_ui_main_window_layout.py`
-# (`test_old_module_name_still_available`): список имён взят из `vars()`
-# прежнего модуля, поэтому новый регресс такого рода будет пойман тестом, а
-# не полным прогоном. Именно так нашёлся регресс с `_action_icon`
-# (`tests/test_icons.py::test_main_window_reexports_icon_helpers`).
+# Публичные имена закреплены в `tests/ui/test_public_contract.py`
+# (`test_public_names_available_from_package`): регресс с `_action_icon`
+# ловится там, а не только полным прогоном.
 from datetime import datetime  # noqa: F401
 from typing import Any, Dict, Optional  # noqa: F401
 import logging  # noqa: F401

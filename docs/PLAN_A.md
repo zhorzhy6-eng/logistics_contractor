@@ -936,6 +936,8 @@ M6 — **67,3 %**. Новых тестов нет. S4.1 (этап 4) в этой
 
 ### Этап 4. Тесты (2–3 сессии)
 
+**Статус: этап закрыт 23.12.2026 — S4.1, S4.2, S4.3 закрыты.**
+
 **S4.1. Property-based.**
 Файлы: новый `tests/property/`; модули: `core/utils/dates`,
 `core/etrn/requisites`, `core/data/price_block`, `core/num_to_words`,
@@ -1037,6 +1039,64 @@ wall-clock; покрытие 80,34 % reached). Тест переведён на 
 Что: стражи раскладки сокращаются до контракта публичного API.
 Проверка: 16 → ≤ 6 файлов; поведение не менялось.
 Стоп: тест охраняет реальный баг — оставляем, переносим в контрактные.
+
+**S4.3 «Контрактные тесты вместо стражей внутренностей» ЗАКРЫТ 23.12.2026; этап 4 «Тесты» закрыт.**
+Вход — HEAD `0a82941` (PROOFREAD-TEMPLATES; `## main...origin/main`; прежние
+untracked не трогались). Аудит 16 файлов `test_*layout*.py`: **8 —
+функциональные** (UI-LAYOUT: `tests/ui/test_ui_layout_apply.py` 23 теста,
+`test_ui_layout_dialog.py` 18; вёрстка панели
+`tests/ui/agent_widget/test_agent_panel_layout.py` 20; раскладки импорта
+`tests/unit/services/test_table_import_layout_ai.py` 29,
+`test_table_import_layouts.py` 12; OCR-раскладки
+`tests/unit/core/test_document_layouts.py` 17; модель/команды UI-LAYOUT
+`tests/unit/ui/test_layout_profile.py` 36, `test_layout_commands.py` 27) —
+**не трогались**; **8 — стражи** раскладки/внутренностей (всего 200
+`def test_` / 1 250 собранных тестов). Стражей стало **3** (≤ 6):
+`tests/test_tests_layout.py` оставлен (структура набора тестов, идёт в CI);
+пять unit-стражей (`tests/unit/core/test_core_layout.py`,
+`tests/unit/services/test_services_layout.py`,
+`tests/unit/infrastructure/test_infrastructure_layout.py`,
+`tests/unit/contracts/test_contracts_base_layout.py`,
+`tests/unit/agent/test_agent_layout.py`) заменены одним
+`tests/unit/core/test_public_api_contract.py` (36 `def test_`, 256 collected);
+два UI-стража (`tests/ui/main_window/test_ui_main_window_layout.py`,
+`tests/ui/test_ui_layout_wiring.py`) — одним `tests/ui/test_public_contract.py`
+(20, 42). Файлов `test_*layout*.py` — 9 (8 функциональных + `test_tests_layout.py`):
+метрика «16 → ≤ 6» уточнена аудитом — считаются стражи.
+В контракте осталось то, на что опираются внешний код, тесты и приватная
+часть: 37 алиасов старых импортов ведут к тем же объектам модулей; публичные
+имена из обоих путей — те же объекты (recognition 19 + infrastructure 14 +
+base 4 + agent 14), реэкспорт `core` (23), `__all__`; имена логгеров (24
+модуля), `APP_LOGGERS` и caplog; обратный порядок импорта в свежих процессах
+(8 проб old/new + все `import`-инструкции + 5 «первых импортов»);
+`core.contracts` — namespace-пакет и приватные генераторы; API
+`BaseContractGenerator` (11 публичных методов, 19 хуков подклассов, 6
+констант, classmethod/staticmethod, `_split_payment`, `default_output_dir`,
+`postprocess_steps`); patchable `import_service`/`store.audit`; слова и промпт
+агента; публичные имена `ui.main_window`, MRO и порядок 10 миксинов, сигналы,
+`RecognitionTask`/`RecognitionSignals` из общего раннера, слабая ссылка
+сигналов; реальное применение сохранённого профиля раскладки при сборке
+`MainWindow` и `BaseContractWindow` (поведением) и `ui_layout` round-trip.
+Одна AST-проверка — запрет `lambda`/`partial` в `connect` (реальный
+нативный дефект 0xC0000005). Удалены проверки «где лежит файл», состава и
+числа модулей пакета, докстрок, «домов» методов, `__module__`, сканы
+исходников и список имён из git-истории.
+Метрики: стражей 8 → 3 файла; `def test_` в стражах 200 → 83; collected
+1 250 → 915; функциональные — 156 / 182 без изменений; тест-файлов 290 → 285
+(unit 137 → 133, integration 47, ui 100 → 99, property 5, root 1),
+`def test_` 6 035 → 5 918, parametrize 374 → 333, `@given` 168; EXPECTED_FILES
+`{"unit": 133, "integration": 47, "ui": 99, "property": 5}`; 8 UI-частей
+покрывают 99/99 файлов (новый UI-контракт — в части `root`). Прогоны: до —
+unit+раскладка 4 873 / 6 skipped, integration 1 472 passed / **2 failed**,
+UI 8 частей 2 505 passed, ruff 0; после — unit+раскладка **4 687 / 6 skipped**,
+integration **1 472 passed / 2 failed** (прежние), UI 8 частей **2 356 passed**,
+ruff **0**, целевой прогон **935 passed**. Два падения integration —
+pre-existing на `main`: `tests/integration/db/test_db_facade.py::
+test_schema_matches_snapshot` и `::test_schema_tables_and_columns` (CIS-PASSPORT.2
+добавил 3 колонки в `drivers`, снимок схемы не обновлён; `drivers: 23 vs 20`) —
+не S4.3, отдельный шаг. Прод-код (кроме ссылок на тесты в докстроке/комментариях),
+шаблоны, golden, БД, зависимости не менялись; `tools/make_*.py` не запускались.
+CI после push не проверялся; живые приёмки — за Сергеем.
 
 ### Этап 5. Типизация (3–5 сессий)
 

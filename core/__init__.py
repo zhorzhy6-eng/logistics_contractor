@@ -63,10 +63,9 @@
 в корне: их импортируют и `services/recognition/*`, и `infrastructure/api/*`
 по старому пути.
 
-Проверка совместимости — `tests/test_core_layout.py`,
-`tests/test_services_layout.py` и `tests/test_infrastructure_layout.py`.
-Пробы обоих порядков импорта — `tools/check_stage2_aliases.py` и
-`tools/check_stage3_aliases.py`.
+Проверка совместимости — `tests/unit/core/test_public_api_contract.py`.
+Пробы обоих порядков импорта — `tools/check_stage2_aliases.py` …
+`tools/check_stage5_aliases.py`.
 """
 
 import sys as _sys
