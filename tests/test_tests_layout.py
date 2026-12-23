@@ -259,7 +259,10 @@ REQUIRED_GROUPS = {
 #: `tests/ui/test_public_contract.py` (ui 100 → 99).
 #: 23.12.2026, PLAN-A S5.1: добавлен `tests/unit/tools/test_mypy_baseline.py`
 #: (unit 133 → 134) — сверка счётчиков mypy с mypy-baseline.json.
-EXPECTED_FILES = {"unit": 134, "integration": 47, "ui": 99, "property": 5}
+#: 23.12.2026, PLAN-A S5.2: добавлен
+#: `tests/unit/core/test_contract_data_types.py` (unit 134 → 135) —
+#: TypedDict-типы данных договора и живая проверка mypy на опечатку ключа.
+EXPECTED_FILES = {"unit": 135, "integration": 47, "ui": 99, "property": 5}
 
 #: Файлы, которым положено остаться в корне tests/.
 ROOT_KEEP = {"conftest.py", "test_tests_layout.py"}

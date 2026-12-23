@@ -30,8 +30,16 @@ from __future__ import annotations
 
 import logging
 from dataclasses import dataclass, field
-from typing import Any, Dict, List, Mapping, Optional
+from typing import Any, Dict, List, Mapping, Optional, cast
 
+from core.data.types import (
+    ContractDict,
+    ContractTermsDict,
+    DriverDict,
+    PartyDict,
+    PointDict,
+    VehicleDict,
+)
 from core.utils.address_utils import city_for_document, extract_city
 
 logger = logging.getLogger("core.contract_data")
@@ -220,27 +228,32 @@ class ContractData:
     # Представления для потребителей
     # ---------------------------------------------------------
 
-    def to_generator_dict(self) -> Dict[str, Any]:
+    def to_generator_dict(self) -> ContractDict:
         """
         Структура для core.contract_generator.ContractGenerator.
 
         Отличие от исторического dict: tractor и trailer лежат ПЛОСКО (как их
         отдаёт UI), а не во вложенном data["trailer"]["tractor"].
+
+        Возвращаемый тип — `ContractDict` (core/data/types.py): mypy ловит
+        опечатки в именах ключей (`data["carrier"]["innn"]`). Внутри — те же
+        копии словарей и тот же порядок ключей, что и раньше; `cast` нужен
+        только для проверки типов и на поведение не влияет.
         """
         contract = dict(self.contract)
-        contract["loadings"] = [dict(p) for p in self.loadings]
-        contract["unloadings"] = [dict(p) for p in self.unloadings]
+        contract["loadings"] = [cast(PointDict, dict(p)) for p in self.loadings]
+        contract["unloadings"] = [cast(PointDict, dict(p)) for p in self.unloadings]
 
-        return {
-            "driver": dict(self.driver),
-            "carrier": dict(self.carrier),
-            "customer": dict(self.customer),
-            "vehicles": [dict(v) for v in self.vehicles],
-            "tractor": dict(self.tractor),
-            "trailer": dict(self.trailer),
-            "contract": contract,
-            "city": self.resolved_city(),
-        }
+        return ContractDict(
+            driver=cast(DriverDict, dict(self.driver)),
+            carrier=cast(PartyDict, dict(self.carrier)),
+            customer=cast(PartyDict, dict(self.customer)),
+            vehicles=[cast(VehicleDict, dict(v)) for v in self.vehicles],
+            tractor=cast(VehicleDict, dict(self.tractor)),
+            trailer=cast(VehicleDict, dict(self.trailer)),
+            contract=cast(ContractTermsDict, contract),
+            city=self.resolved_city(),
+        )
 
     def to_db_dict(self) -> Dict[str, Any]:
         """Шапка договора для db.database.save_contract()."""

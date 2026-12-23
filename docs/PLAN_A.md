@@ -1190,6 +1190,75 @@ root 323). «До» — данные STATE на входном HEAD `fc99cf4` (u
 Стоп: изменение поведения `coerce` (потеря ключей — известная грабля) —
 откат.
 
+**S5.2 «TypedDict для данных» ЗАКРЫТ 23.12.2026.**
+Вход — HEAD `0ba6eb5593324434d0e22e07b4dd3495612c56f1` (PLAN-A S5.1;
+`## main...origin/main`; прежние untracked не трогались). Создан
+`core/data/types.py`: `ContractDict` (10 блоков + 3 ссылки-ids),
+`ContractTermsDict(PriceDict)` (51 ключ блока `contract`), `PriceDict`
+(13 ценовых ключей), `PartyDict` (24), `DriverDict` (23), `VehicleDict` (13),
+`PointDict` (4 обязательных строковых ключа). Все, кроме `PointDict`, —
+`total=False` (старые записи и распознавание неполные). Отдельного ключа
+`price` в данных нет — цена лежит в `contract`, `PriceDict` наследуется
+блоком условий. Ключи сверены с `get_data()` вкладок, `db/crud/*`,
+`perevozka/fields.py` и `tests/conftest.py` (расхождений нет).
+Изменён `core/data/contract_data.py`: только `to_generator_dict() ->
+ContractDict` (те же копии словарей и тот же порядок ключей; `cast` — для
+типов, на рантайм не влияет). Поведение `coerce` не менялось; страховка —
+`test_coerce_does_not_lose_keys_or_change_values` и
+`test_to_generator_dict_key_order_unchanged`.
+**Отклонение от плана.** Поля `ContractData` остались `Dict[str, Any]`:
+пробная типизация полей TypedDict'ами дала `mypy core` 31 ошибку — 24 в
+`contract_data.py` (лечатся `cast`) и 7 в `core/validation/validator.py`
+(`_check_organization`, `_is_russian_internal_passport`, `_missing`,
+`_is_ip`, `_point_date` ждут `Dict[str, Any]`; TypedDict с `dict[str, Any]`
+несовместим — словарь изменяемый, проверено на mypy 2.4.1). `validator.py` —
+«Ask first» и по промпту S5.2 не трогается; `perevozka/*` — «Never».
+Поэтому типизированная граница — существующий
+`ContractData.to_generator_dict() -> ContractDict` (его зовут тесты;
+остальные слои идут через `coerce`, их счётчики mypy не изменились).
+Хвост: типизировать сами поля — отдельный шаг с правкой `validator.py`
+и, вероятно, `perevozka/*`.
+**Проверка.** `tests/unit/core/test_contract_data_types.py` — **14 тестов**
+(один новый тест-файл: unit 134 → **135**, тест-файлов 286 → **287**,
+`def test_` 5 924 → **5 932**, parametrize 333 → **334**, `@given` 168).
+`test_mypy_catches_typo_in_carrier_key` пишет во временную папку пробник
+`data: ContractDict = ContractData.coerce(raw).to_generator_dict();
+data["carrier"]["innn"]` и запускает `python -m mypy --config-file
+pyproject.toml` (MYPYPATH = корень проекта, свой `--cache-dir`): ровно одна
+ошибка `TypedDict "PartyDict" has no key "innn"  [typeddict-item]`; верный
+ключ `inn` ошибки не даёт. Новых зависимостей нет (mypy 2.4.1 уже в
+`requirements.lock`; тест идёт ~4,6 с). Остальные тесты — экспорт и
+`is_typeddict`, состав/обязательность `PointDict`, покрытие payload
+(`contract_payload`) типами блоков, ценовые ключи `PriceDict`, сохранность
+`coerce`, порядок ключей `to_generator_dict`.
+**Цифры «после».** `python -m mypy core` — **0** (79 файлов; было 78),
+`python -m mypy` (core+main) — **0** (80), `python -m mypy services` — **16**
+(6 файлов; не выросло), `python tools/mypy_baseline.py` — OK (core 0, main 0,
+services 16, db 45, infrastructure 12, ui 587), ruff — **0**; M6 — 67,2 %
+(4 898 / 7 287; без изменений), вхождений Any 2 328 → **2 330**, Dict
+1 586 → **1 587**. Прогоны после: unit+раскладка — **4 713 passed /
+6 skipped** (5:58, `-n 4 --dist loadfile`; было 4 696 / 6), integration —
+**1 472 passed / 2 failed** (19:27; db 387+2, services 947,
+infrastructure+tools 138; те же pre-existing падения `test_db_facade.py` —
+CIS-PASSPORT.2 не обновил снимок схемы, не S5.2), UI 8 частей —
+**2 356 passed** (agent_widget 391, main_window_a 35, main_window_b 143,
+main_window_c 152, tabs 599, widgets 157, windows 556, root 323; в первом
+прогоне `main_window_b` — 141 passed / 2 флака `test_qt_shutdown_agent_pool.py`,
+файл отдельно 11 passed, повтор всей части 143 passed за 2:45), целевой
+прогон (data-тесты + контракт + раскладка) — **1 018 passed** (2:30). «До»
+(вход `0ba6eb5`): mypy core 0 (78), core+main 0 (79), services 16, baseline
+OK, ruff 0; unit+раскладка 4 696 / 6 skipped, integration 1 472 / 2 failed,
+UI 2 356; `test_contract_data.py` 27 passed, data-тесты 125 passed.
+`EXPECTED_FILES`: unit 134 → **135** (`{"unit": 135, "integration": 47,
+"ui": 99, "property": 5}`).
+**Приватная часть** (из `logistics_contractor_private` с
+`LOGISTICS_PUBLIC_ROOT`): **4 426 passed / 1 skipped / 25 failed** за 10:12 —
+тот же состав, что в S5.1 (7 известных по `PLAN_A_BASELINE.md` + 18
+устаревших приватных: 17 × `test_gigachat_client_prompt.py`, 1 ×
+`test_mirror.py::test_driver_full_name_mirrored`), новых падений нет.
+Замечания: CI после push не проверялся; сборка exe и живые приёмки не
+выполнялись.
+
 **S5.3. Идиомы 3.14.**
 Файлы: ~1 000 мест (`Optional` 790, `Dict` 1 520, `List` 888).
 Что: `X | None`, `dict[str, X]`, `list[X]`, `StrEnum` для ролей,
