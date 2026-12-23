@@ -354,13 +354,13 @@ def level_conditions(term: Any, level: str, column: str) -> List[Tuple[str, List
             if len(glued) < 3:
                 continue
             patterns = [glued, *case_variants(glued), *e_yo_variants(glued)]
-            values = [f"%{pattern}%" for pattern in dict.fromkeys(patterns)]
-            key = tuple(values)
+            glued_values = [f"%{pattern}%" for pattern in dict.fromkeys(patterns)]
+            key = tuple(glued_values)
             if key in seen:
                 continue
             seen.add(key)
             conditions.append((
-                " OR ".join(f"{column} LIKE ?" for _ in values), values,
+                " OR ".join(f"{column} LIKE ?" for _ in glued_values), glued_values,
             ))
             continue
 

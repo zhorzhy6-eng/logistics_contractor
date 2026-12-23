@@ -936,7 +936,9 @@ class IpsApi:
         :raises RuntimeError: если документ не получен.
         """
         url = self.base_url
-        params = {"doc_itself": "", "nd": str(nd), "page": int(page), "rdk": 0}
+        params: Dict[str, Any] = {
+            "doc_itself": "", "nd": str(nd), "page": int(page), "rdk": 0,
+        }
         last_error = ""
         for attempt in range(1, self.retries + 1):
             try:
@@ -1465,7 +1467,7 @@ class LegalParser:
             self._store_result(document, result)
             return result
 
-        ocr_kwargs = {
+        ocr_kwargs: Dict[str, Any] = {
             "allow_ocr": self.ocr_enabled,
             "dpi": int(self.storage.get("ocr_dpi", 300)),
             "lang": str(self.storage.get("ocr_lang", "rus+eng")),

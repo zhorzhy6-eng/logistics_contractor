@@ -350,7 +350,8 @@ def _carrier_type_from_party(
     vat_rate = contract.get("vat_rate")
     if not entity_type and not vat_rate:
         return ""
-    return compute_carrier_type(entity_type, vat_rate)
+    carrier_type: str = compute_carrier_type(entity_type, vat_rate)
+    return carrier_type
 
 
 def _resolve_carrier_type(carrier_type: Any, is_ip_hint: bool) -> str:

@@ -21,7 +21,7 @@ None (дефолт), а не падение распознавания.
 import importlib
 import importlib.util
 import logging
-from typing import Optional
+from typing import Dict, Optional
 
 logger = logging.getLogger("core.prompts")
 
@@ -31,7 +31,7 @@ MODULE_PREFIX = "core.prompts."
 #: Ключ типа → имя модуля промпта. Наполняется по мере обнаружения:
 #: публичные модули видны сразу, клиентские появляются при подключённой
 #: приватной части. Ключа нет в словаре — промпта для типа нет.
-PROMPT_MODULES = {}
+PROMPT_MODULES: Dict[str, str] = {}
 
 #: Ключи, у которых промпта не бывает по устройству программы:
 #: служебный тип без пользовательского окна.

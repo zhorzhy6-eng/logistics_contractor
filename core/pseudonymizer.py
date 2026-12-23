@@ -1039,7 +1039,7 @@ def _find_person(text: str, out: List[_Candidate]) -> None:
             if not _is_service_word(value):
                 continue
             tail = _tail_after_service_word(text, start, end)
-            if _accept_tail(tail):
+            if tail is not None and _accept_tail(tail):
                 out.append(tail)
 
 
@@ -1180,7 +1180,7 @@ def _find_person_natasha(text: str, out: List[_Candidate]) -> None:
             # настоящая фамилия («Удали Иванова»), маскируем ТОЛЬКО её —
             # тот же разбор, что и в регулярном слое.
             tail = _tail_after_service_word(text, span.start, span.stop)
-            if _accept_tail(tail):
+            if tail is not None and _accept_tail(tail):
                 out.append(tail)
             continue
         out.append(_Candidate(span.start, span.stop, "PERSON_NATASHA", value))

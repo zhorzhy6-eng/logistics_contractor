@@ -56,6 +56,7 @@ import threading
 import time
 import traceback
 from pathlib import Path
+from typing import Any, Dict
 
 logger = logging.getLogger(__name__)
 
@@ -67,7 +68,7 @@ FAULTHANDLER_FILENAME = "faulthandler.log"
 
 #: Состояние процесса: файл faulthandler, флаги установки, время старта.
 #: Файл faulthandler держится здесь намеренно — иначе его закроет GC.
-_state = {
+_state: Dict[str, Any] = {
     "faulthandler_file": None,
     "faulthandler_path": None,
     "qt_handler_installed": False,
@@ -199,7 +200,10 @@ def format_all_threads_traceback() -> str:
     frames = sys._current_frames()  # noqa: SLF001 — единственный способ увидеть все потоки
     parts = []
     for thread in threading.enumerate():
-        frame = frames.get(thread.ident)
+        thread_id = thread.ident
+        if thread_id is None:
+            continue
+        frame = frames.get(thread_id)
         if frame is None:
             continue
         stack = "".join(traceback.format_stack(frame))

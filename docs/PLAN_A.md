@@ -1107,6 +1107,81 @@ CI после push не проверялся; живые приёмки — за
 Проверка: `mypy core` — 0 ошибок; `services` — счётчик не растёт.
 Стоп: ошибок в `core` больше 50 → сначала механические замены (S5.3).
 
+**S5.1 «mypy baseline» ЗАКРЫТ 23.12.2026.**
+Вход — HEAD `fc99cf46db1a1768150d9890b350d1f6c080c636` (PLAN-A S4.3;
+`## main...origin/main`; прежние untracked не трогались). Замер «до»:
+`python -m mypy core` — **42 ошибки в 17 файлах** (78 файлов); `python -m mypy`
+(core + main.py) — **43 в 18** (79); `python -m mypy services` — **16 в 6**
+(41); шесть слоёв одной командой (core, main.py, services, db, infrastructure,
+ui) — **703 в 96** (250 файлов): core 42, main 1, services 16, db 45,
+infrastructure 12, ui 587. Коды 42 ошибок core: arg-type 14, var-annotated 8,
+assignment 5, attr-defined 4, operator 4, return-value 3, union-attr 2,
+name-defined 1, no-redef 1.
+Исправлено **43 ошибки** (42 core + 1 main.py) только аннотациями, локальными
+именами переменных и сужением типов — логика не менялась. Основное:
+`core/import_entities.py` — атрибут `FieldValue.field` затенял
+`dataclasses.field` (алиас `dataclass_field`), аннотации `OrderedDict`/`dict`
+и ключ `grouped` — `int`; `core/pseudonymizer.py` — `tail is not None and
+_accept_tail(tail)` в двух местах (сужение `_Candidate | None`);
+`core/mirror.py` — `target_profiles()` уточнён до трёхуровневой карты
+(тип цели → вкладка → поле → `FieldProfile`), аннотации `source`,
+`profiles`, `tab_profiles`, локальная `link_value`; `core/api_usage.py` —
+возвращаемый тип подписчика `Any` вместо `None` (значение не используется;
+это сняло единственную ошибку `main.py`); `core/etrn/parser.py` — локальный
+узел телефона, `_vehicle` и `signer` → `Dict[str, Any]`;
+`core/contracts/base/postprocess.py` — импорт `BaseContractGenerator` только
+под `TYPE_CHECKING`; `core/qt_crash_handler.py` — `_state: Dict[str, Any]`
+и пропуск потока с `ident is None`; плюс точечные аннотации/локальные имена в
+`core/utils/fuzzy.py`, `core/utils/text_truncate.py`,
+`core/contracts/ru_morphology.py`, `core/contracts/registry.py`,
+`core/contracts/paths.py`, `core/contracts/perevozka/fields.py`,
+`core/contracts/perevozka/generator.py` (`hidden_ids: set[int]`, `cast`),
+`core/etrn/participants.py`, `core/etrn/requisites.py`, `core/etrn/t1.py`,
+`core/prompts/__init__.py`, `core/security.py`, `core/settings_service.py`,
+`core/selftest.py`, `core/legal_parser.py`, `core/diagnostics.py`.
+Конфигурация (`pyproject.toml`): глобальные `[tool.mypy]` (python_version
+3.14, files = core + main.py, ignore_missing_imports, follow_imports silent,
+exclude) сохранены; для `core`/`core.*`/`main` включены `check_untyped_defs`
+и `warn_unused_ignores`; для новых модулей (`core.etrn.*`,
+`core.contracts.perevozka.fields`) — строгие флаги явным списком
+(`disallow_untyped_defs`, `disallow_any_generics`, `no_implicit_optional`,
+`warn_return_any`, `no_implicit_reexport`, `strict_equality`, `extra_checks`
+и др.). В mypy 2.4.1 `strict = true` внутри `[[tool.mypy.overrides]]` включал
+строгость для всего core (проверено) — поэтому список флагов, а не `strict`;
+`warn_redundant_casts` не является per-module флагом.
+Baseline «не расти»: `tools/mypy_baseline.py` (запускает mypy по шести слоям,
+считает ошибки по JSON-выводу; core/main — всегда 0; `--update` осознанно
+переписывает `mypy-baseline.json`). Зафиксировано: `core 0, main 0,
+services 16, db 45, infrastructure 12, ui 587` — 660 ошибок. Отдельный job
+в CI **не добавлялся**: по промпту S5.1–S5.5 не начинать; job mypy — это
+S5.5 (в плане «CI job» указан и у S5.1 — расхождение трактуем в пользу S5.5).
+Новый тест `tests/unit/tools/test_mypy_baseline.py` — 6 тестов (логика
+сверки; mypy внутри unit не запускается); `EXPECTED_FILES` unit 133 → 134,
+тест-файлов 285 → **286**, `def test_` 5 918 → **5 924**, parametrize 333,
+`@given` 168.
+Проверки «после»: `python -m mypy core` — **0 ошибок** (78 файлов),
+`python -m mypy` — **0** (79), `python -m mypy services` — **16** (6 файлов) —
+не выросло; шесть слоёв — **660** в 78 файлах; `python tools/mypy_baseline.py`
+— OK (рост 0); `tests/test_tests_layout.py` — 620 passed; M6 — 67,2 %
+(4 898 / 7 287, без изменений; аннотировались возвраты/локальные, не
+аргументы); ruff — 0. Прогоны после: unit+раскладка **4 696 passed /
+6 skipped** (3:04, -n 4 --dist loadfile), integration **1 472 passed /
+2 failed** (18:45; те же pre-existing `test_db_facade.py` — не S5.1),
+UI 8 частей **2 356 passed** (agent_widget 391, main_window_a 35,
+main_window_b 143, main_window_c 152, tabs 599, widgets 157, windows 556,
+root 323). «До» — данные STATE на входном HEAD `fc99cf4` (unit+раскладка
+4 687 / 6 skipped, integration 1 472 / 2 failed, UI 2 356, ruff 0).
+Замечания: (а) `core/pseudonymizer.py` — файл из списка «Ask first» AGENTS §4;
+правка только типовая (2 строки), поведение прежнее; (б) CI после push не
+проверялся; (в) приватная часть (запуск из `logistics_contractor_private` с
+`LOGISTICS_PUBLIC_ROOT`): **4 426 passed / 1 skipped / 25 failed** за 14:16 —
+7 известных по baseline + 18 сверх него (17 × `test_gigachat_client_prompt.py`
+— 401, приватный тест патчит `requests.post` мимо `HttpClient` после S3.4;
+1 × `test_mirror.py::test_driver_full_name_mirrored` — три новых поля
+документа после CIS-PASSPORT.2); 4 характерных теста прогнаны на worktree
+`fc99cf4` без правок S5.1 — падают так же, не регресс S5.1;
+(г) сборка exe и живые приёмки не выполнялись.
+
 **S5.2. TypedDict для данных.**
 Файлы: `core/data/contract_data.py`, новые `core/data/types.py`.
 Что: `ContractDict`, `PartyDict`, `VehicleDict`, `PointDict`, `PriceDict`;

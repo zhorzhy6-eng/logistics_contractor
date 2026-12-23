@@ -278,8 +278,11 @@ def supported_targets() -> frozenset:
     return frozenset(getattr(module, "SUPPORTED_TARGETS", ()) or ())
 
 
-def target_profiles() -> Mapping[str, Mapping[str, "FieldProfile"]]:
-    """Карты сравнения полей цели (пусто — если карт нет)."""
+def target_profiles() -> Mapping[str, Mapping[str, Mapping[str, "FieldProfile"]]]:
+    """Карты сравнения полей цели (пусто — если карт нет).
+
+    Устройство: тип цели → ключ вкладки → имя поля → профиль сравнения.
+    """
     module = _load_targets()
     if not module:
         return {}
@@ -709,7 +712,7 @@ def collect_source(main_window: Any) -> Dict[str, Any]:
         tractor, trailer, contract. Ключи есть всегда, значения могут быть
         пустыми: отсутствующая вкладка не ломает сборку.
     """
-    source = {
+    source: Dict[str, Any] = {
         "driver": _as_mapping(_section_data(main_window, "driver_tab", "get_data", "driver")),
         "vehicles": _as_list(_section_data(main_window, "vehicles_tab", "get_data", "vehicles")),
         "loadings": _as_list(
@@ -1078,9 +1081,9 @@ def _vehicle_rows(vehicles: Any, keys: Any, *,
             continue
 
         for source, target in links:
-            value = vehicle.get(source)
-            if not is_empty(value):
-                row[target] = value
+            link_value = vehicle.get(source)
+            if not is_empty(link_value):
+                row[target] = link_value
 
         if limit is not None and len(rows) >= int(limit):
             dropped += 1
@@ -1182,7 +1185,9 @@ def collect_conflicts(target_window: Any, plan: MirrorPlan,
         оно не считается. None — сравнивать со снимком не нужно (кнопка
         «Отзеркалить», старые вызовы): поведение прежнее.
     """
-    profiles = (target_profiles().get(target_type) or {})
+    profiles: Mapping[str, Mapping[str, FieldProfile]] = (
+        target_profiles().get(target_type) or {}
+    )
     if not profiles:
         # Тип цели без профилей — это не цель зеркала (клиентский тип без
         # карты сравнения или само Экспедиторство): сравнивать нечего и предупреждать не о чем.
@@ -1199,7 +1204,7 @@ def collect_conflicts(target_window: Any, plan: MirrorPlan,
         if not current:
             continue
 
-        tab_profiles = profiles.get(tab_key) or {}
+        tab_profiles: Mapping[str, FieldProfile] = profiles.get(tab_key) or {}
         base_tab = (baseline or {}).get(tab_key) or {}
         for name, new_value in fields.items():
             if name not in current:

@@ -46,7 +46,7 @@
 """
 
 from dataclasses import dataclass
-from typing import List
+from typing import List, Optional
 
 from core.text_normalize import normalize_position as _normalize_position
 
@@ -518,7 +518,7 @@ def _word_stem(word: str) -> str:
     return lower
 
 
-def _adjective_form(word: str, case: str) -> str:
+def _adjective_form(word: str, case: str) -> Optional[str]:
     """
     Слово-прилагательное в нужном падеже или None.
 

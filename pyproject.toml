@@ -49,15 +49,41 @@ include = ["core*", "db*", "ui*", "services*", "infrastructure*", "config*"]
 exclude = ["tests*", "tools*", "_tmp*"]
 
 # ─────────────────────────────────────────────────────────────
-# mypy (PLAN-A, S0.2)
+# mypy (PLAN-A, S5.1 — baseline)
 # ─────────────────────────────────────────────────────────────
-# Инструмент установлен заранее; жёсткие требования вводятся поэтапно
-# (S5.1 — baseline по core, S5.5 — job в CI). Сейчас конфиг описывает
-# область проверки и не требует «0 ошибок»: список ошибок фиксируется
-# в S5.1, чтобы не смешивать установку инструмента с типизацией.
+# core и main.py проверяются до 0 ошибок. Остальные слои (services, db,
+# infrastructure, ui) пока только фиксируются по счётчику: он не должен
+# расти — см. tools/mypy_baseline.py и mypy-baseline.json. Отдельный job
+# в CI появится на S5.5; здесь только конфигурация и baseline.
 [tool.mypy]
 python_version = "3.14"
 files = ["core", "main.py"]
 ignore_missing_imports = true
 follow_imports = "silent"
 exclude = ["_artifacts", "build", "dist", "tests", "tools"]
+
+# core и main.py — строгий базовый контроль: проверяются тела даже
+# неаннотированных функций, мёртвые «type: ignore» запрещены. Только для
+# core/main: у остальных слоёв счётчик ошибок фиксируется как есть.
+[[tool.mypy.overrides]]
+module = ["core", "core.*", "main"]
+check_untyped_defs = true
+warn_unused_ignores = true
+
+# Новые модули ядра (появились в PLAN-A / этапе ЭТрН) — строгий режим
+# целиком: новые правки в них не должны снижать планку типизации.
+# Флаги перечислены явно: в mypy 2.4.1 `strict = true` внутри
+# [[tool.mypy.overrides]] включал строгость для всего core (проверено).
+[[tool.mypy.overrides]]
+module = ["core.etrn.*", "core.contracts.perevozka.fields"]
+disallow_any_generics = true
+disallow_subclassing_any = true
+disallow_untyped_calls = true
+disallow_untyped_defs = true
+disallow_incomplete_defs = true
+disallow_untyped_decorators = true
+no_implicit_optional = true
+warn_return_any = true
+no_implicit_reexport = true
+strict_equality = true
+extra_checks = true

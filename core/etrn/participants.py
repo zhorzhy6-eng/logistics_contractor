@@ -72,7 +72,7 @@ def is_kontur_id(value: Any) -> bool:
 
 
 def participant_problems(sender_id: Any, carrier_id: Any,
-                         consignee_id: Any) -> list:
+                         consignee_id: Any) -> list[str]:
     """
     Проблемы имени файла: идентификаторы не из Контура.
 
@@ -135,4 +135,3 @@ def placeholder_participant_id(inn: Any, kpp: Any = "") -> str:
 def is_placeholder_id(value: Any) -> bool:
     """Идентификатор собран по форме, но не подтверждён."""
     return str(value or "").strip().endswith(PLACEHOLDER_SUFFIX)
-

@@ -53,10 +53,10 @@ COMPLETION_KEY = "completion_tokens"
 TOTAL_KEY = "total_tokens"
 
 #: Подписчики: получают готовую запись расхода (dict) и пишут её на краю.
-_listeners: List[Callable[[Dict[str, Any]], None]] = []
+_listeners: List[Callable[[Dict[str, Any]], Any]] = []
 
 
-def set_listener(listener: Optional[Callable[[Dict[str, Any]], None]]) -> None:
+def set_listener(listener: Optional[Callable[[Dict[str, Any]], Any]]) -> None:
     """
     Регистрирует одного подписчика (повторный вызов заменяет предыдущего).
 
@@ -68,7 +68,7 @@ def set_listener(listener: Optional[Callable[[Dict[str, Any]], None]]) -> None:
     logger.debug("Учёт токенов: подписчиков %s", len(_listeners))
 
 
-def add_listener(listener: Callable[[Dict[str, Any]], None]) -> None:
+def add_listener(listener: Callable[[Dict[str, Any]], Any]) -> None:
     """Добавляет подписчика, не убирая прежних (нужно тестам и инструментам)."""
     if listener is not None:
         _listeners.append(listener)

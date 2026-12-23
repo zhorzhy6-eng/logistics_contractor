@@ -137,7 +137,10 @@ def normalize_agent_settings(values: Optional[Dict[str, Any]] = None) -> Dict[st
     for key, (low, high) in AGENT_LIMITS.items():
         as_float = key in AGENT_FLOAT_KEYS
         try:
-            number = float(result.get(key)) if as_float else int(result.get(key))
+            raw = result.get(key)
+            if raw is None:
+                raise ValueError(key)
+            number = float(raw) if as_float else int(raw)
         except (TypeError, ValueError):
             number = DEFAULT_AGENT_SETTINGS[key]
         if not low <= number <= high:

@@ -24,7 +24,7 @@
 
 import logging
 from datetime import datetime
-from typing import Any, Dict, List, Optional
+from typing import Any, Dict, List, Optional, cast
 
 from core.contract_data import ContractData
 from core.contracts.base_generator import (
@@ -394,7 +394,7 @@ class PerevozkaGenerator(BaseContractGenerator):
         show_numbers = self._count_point_blocks(points, cargo, index_field) > 1
         shown = 0          # порядковый номер выведенного блока
         numbered = 0       # сколько машин уже пронумеровано в разделе
-        hidden_ids = set()  # машины, чья точка пропущена из-за пустого адреса
+        hidden_ids: set[int] = set()  # машины, чья точка пропущена из-за пустого адреса
 
         for index, point in enumerate(points, 1):
             # Привязка — строго по исходному индексу точки в UI.
@@ -587,7 +587,10 @@ class PerevozkaGenerator(BaseContractGenerator):
         С S2.3 само правило — `fields._table_vehicles` (единственный
         источник правды); здесь — тонкий делегат для постобработки.
         """
-        return list(fields._table_vehicles(contract_data.vehicles))
+        return cast(
+            List[Dict[str, Any]],
+            list(fields._table_vehicles(contract_data.vehicles)),
+        )
 
     def _cargo_vehicles(self, vehicles: List[Dict[str, Any]]) -> List[Dict[str, Any]]:
         """

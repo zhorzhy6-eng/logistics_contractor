@@ -279,4 +279,7 @@ class ContractTypeRegistry:
             return False
         if not isinstance(exc, ModuleNotFoundError):
             return False
-        return bool(exc.name) and module.startswith(exc.name)
+        missing_name = exc.name
+        if not missing_name:
+            return False
+        return module.startswith(missing_name)

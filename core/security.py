@@ -85,11 +85,11 @@ def _run_quiet(command: List[str]) -> int:
         return result.returncode
     except (OSError, PermissionError) as e:
         logger.debug(f"Перехват вывода недоступен ({type(e).__name__}), запускаем без него")
-        result = subprocess.run(
+        fallback = subprocess.run(
             command, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
             timeout=ICACLS_TIMEOUT, check=False,
         )
-        return result.returncode
+        return fallback.returncode
 
 
 def _restrict_windows(path: str, recursive: bool) -> bool:

@@ -109,8 +109,9 @@ def _org(node: Optional[Element]) -> Dict[str, str]:
             result["kpp"] = _value(foreign, "КПП")
     contact = _child(node, "Контакт")
     if contact is not None:
-        result["phone"] = _value(_child(contact, "Тлф"), "Тлф") or text(
-            _child(contact, "Тлф").text if _child(contact, "Тлф") is not None else ""
+        phone_node = _child(contact, "Тлф")
+        result["phone"] = _value(phone_node, "Тлф") or (
+            text(phone_node.text) if phone_node is not None else ""
         )
     address = _child(node, "Адрес")
     if address is not None:
@@ -162,7 +163,7 @@ def _driver(node: Optional[Element]) -> Dict[str, str]:
     return result
 
 
-def _vehicle(node: Optional[Element]) -> Dict[str, str]:
+def _vehicle(node: Optional[Element]) -> Dict[str, Any]:
     """Тягач или прицеп: номер, тип, марка, грузоподъёмность, вместимость, владение."""
     result = {
         "plate": "", "type": "", "brand": "", "capacity": "", "volume": "",
@@ -312,7 +313,7 @@ def parse_title(payload: bytes) -> Dict[str, Any]:
     cargo_node = _child(info, "СвГруз")
     loadings_node = _child(info, "СвПогруз")
     signer_node = _child(document, "Подписант")
-    signer = {
+    signer: Dict[str, Any] = {
         "fio": " ".join(filter(None, [
             _value(_child(signer_node, "ФИО"), "Фамилия"),
             _value(_child(signer_node, "ФИО"), "Имя"),

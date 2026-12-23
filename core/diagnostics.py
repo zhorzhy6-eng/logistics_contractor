@@ -475,7 +475,8 @@ def check_settings() -> CheckResult:
     #: «Нет ключа» — это отсутствие его В ФАЙЛЕ: сервис дополняет настройки
     #: умолчаниями, и по его словарю пропажу не увидеть.
     missing = [key for key in REQUIRED_SETTINGS if key not in present]
-    agent_present = raw.get("agent") if isinstance(raw.get("agent"), dict) else {}
+    raw_agent = raw.get("agent")
+    agent_present = raw_agent if isinstance(raw_agent, dict) else {}
     agent = data.get("agent") or {}
     missing_agent = [key for key in REQUIRED_AGENT_KEYS
                      if key not in agent_present]

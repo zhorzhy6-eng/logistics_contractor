@@ -59,7 +59,7 @@ _ROUTE_ARROWS = re.compile(r"\s*[→—–]\s*")
 _ROUTE_SPACED_DASH = re.compile(r"\s*-\s*")
 
 
-def _short_driver(full_name: str) -> str:
+def _short_driver(full_name: Any) -> str:
     """
     «Иванов Иван Иванович» → «Иванов_И.И.».
 
@@ -78,7 +78,7 @@ def _short_driver(full_name: str) -> str:
     return "Без_водителя"
 
 
-def _short_route(route: str) -> str:
+def _short_route(route: Any) -> str:
     """
     Маршрут для имени папки: стрелки → дефис, обрезка до 40 символов,
     всё недопустимое в имени папки — подчёркивание.

@@ -13,16 +13,19 @@
 делегаты, поэтому подклассы, вызывающие `self._convert_newlines_to_breaks`
 или `self._normalize_document_spaces`, работают без правок.
 
-Цикл с `generator.py` разорван строковой аннотацией: здесь нет импорта
-базового генератора даже под `TYPE_CHECKING`.
+Цикл с `generator.py` разорван: в рантайме базовый генератор здесь не
+импортируется, только под `TYPE_CHECKING` — для аннотации типа.
 """
 
 import logging
 import re
 from abc import ABC, abstractmethod
-from typing import ClassVar
+from typing import TYPE_CHECKING, ClassVar
 
 from core.contracts.base.formatting import Formatting, W_BR_TAG
+
+if TYPE_CHECKING:
+    from core.contracts.base.generator import BaseContractGenerator
 
 logger = logging.getLogger("core.contract_generator")
 

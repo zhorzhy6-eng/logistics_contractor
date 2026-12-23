@@ -961,7 +961,7 @@ def render_xml(root: ET.Element) -> bytes:
     """
     ET.indent(root, space="  ")
     # xml_declaration=False: своё объявление ниже, с двойными кавычками.
-    body = ET.tostring(root, encoding="windows-1251", xml_declaration=False)
+    body: bytes = ET.tostring(root, encoding="windows-1251", xml_declaration=False)
     declaration = b'<?xml version="1.0" encoding="windows-1251"?>\r\n'
     return declaration + body
 

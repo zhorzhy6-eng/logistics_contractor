@@ -332,7 +332,7 @@ def _check_generation() -> CheckResult:
                 return FAIL, f"файл подозрительно мал: {size} байт"
 
             text = "\n".join(
-                paragraph.text for paragraph in Document(path).paragraphs
+                paragraph.text for paragraph in Document(str(path)).paragraphs
             )
     except Exception as error:  # noqa: BLE001 — отчёт важнее исключения
         return FAIL, f"{type(error).__name__}: {error}"

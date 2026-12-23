@@ -19,8 +19,8 @@ JSON. Дублирующей логики не будет.
 """
 import re
 from collections import OrderedDict
-from dataclasses import dataclass, field
-from typing import Dict, List, Optional, Sequence, Tuple
+from dataclasses import dataclass, field as dataclass_field
+from typing import Any, Dict, List, Optional, Sequence, Tuple
 
 from core.document_import_service import LABELS, compare_fields, valid_value
 
@@ -162,12 +162,12 @@ class FieldValue:
     state: str = STATE_OK
     section: str = ""
     label: str = ""
-    sources: List[str] = field(default_factory=list)
+    sources: List[str] = dataclass_field(default_factory=list)
     #: Путь распознавания КАЖДОГО источника этого поля: {«файл» → метод}.
     #: Нужен там, где у поля значения из разных документов (спорное поле):
     #: один файл мог прийти из облака, другой — из локального OCR.
-    source_methods: Dict[str, str] = field(default_factory=dict)
-    variants: List[Tuple[str, str]] = field(default_factory=list)   # (источник, значение)
+    source_methods: Dict[str, str] = dataclass_field(default_factory=dict)
+    variants: List[Tuple[str, str]] = dataclass_field(default_factory=list)   # (источник, значение)
     detail: str = ""              # как это состояние назвал сборщик
     note: str = ""
 
@@ -196,13 +196,13 @@ class Entity:
     kind: str
     key: str
     title: str
-    fields: List[FieldValue] = field(default_factory=list)
-    sources: List[str] = field(default_factory=list)
+    fields: List[FieldValue] = dataclass_field(default_factory=list)
+    sources: List[str] = dataclass_field(default_factory=list)
     section: str = ""
-    identity: dict = field(default_factory=dict)
+    identity: dict = dataclass_field(default_factory=dict)
     group: int = 0
     needs_review: bool = False
-    notes: List[str] = field(default_factory=list)
+    notes: List[str] = dataclass_field(default_factory=list)
 
     # ── подписи ──
 
@@ -266,7 +266,9 @@ class Entity:
         в один блок ``EMPTY_SOURCE`` и идут последними: оператор видит, чего
         в документах не нашлось, и может ввести значение вручную.
         """
-        grouped = OrderedDict((source, []) for source in self.sources)
+        grouped: "OrderedDict[str, List[FieldValue]]" = OrderedDict(
+            (source, []) for source in self.sources
+        )
         grouped.setdefault(EMPTY_SOURCE, [])
         for value in self.fields:
             key = EMPTY_SOURCE if value.unreadable else (value.source or EMPTY_SOURCE)
@@ -333,7 +335,7 @@ def field_from_row(row) -> FieldValue:
         source, method = entries[0][0], entries[0][1]
     notes = [line.strip() for line in str(getattr(row, "sources", "") or "").splitlines()
              if line.strip() and not SOURCE_LINE_RE.match(line.strip())]
-    per_source = {}
+    per_source: Dict[str, str] = {}
     for entry_source, entry_method, _ in entries:
         if entry_source:
             per_source.setdefault(entry_source, entry_method)
@@ -431,7 +433,7 @@ def entities_from_rows(rows: Sequence) -> List[Entity]:
     Строки без раздела (файл не прочитан) сущностями не становятся: их
     диалог показывает отдельным списком.
     """
-    grouped = OrderedDict()
+    grouped: "OrderedDict[int, List[Any]]" = OrderedDict()
     for row in rows:
         if not getattr(row, "section", ""):
             continue
@@ -442,7 +444,7 @@ def entities_from_rows(rows: Sequence) -> List[Entity]:
         section = group_rows[0].section
         values = [field_from_row(row) for row in group_rows]
         by_name = {value.field: value for value in values}
-        identity = {}
+        identity: Dict[str, Any] = {}
         for row in group_rows:
             identity.update(getattr(row, "identity", {}) or {})
         sources = []
@@ -498,7 +500,7 @@ def detect_conflicts(entities: Sequence[Entity]) -> List[dict]:
 
 
 def count_by_kind(entities: Sequence[Entity]) -> Dict[str, int]:
-    counts = {}
+    counts: Dict[str, int] = {}
     for entity in entities:
         counts[entity.kind] = counts.get(entity.kind, 0) + 1
     return counts

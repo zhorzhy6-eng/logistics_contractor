@@ -44,7 +44,7 @@ def digits_only(value: Any) -> str:
     return "".join(ch for ch in str(value or "") if ch.isdecimal())
 
 
-def _inn_checksum(digits: str, weights: tuple) -> int:
+def _inn_checksum(digits: str, weights: tuple[int, ...]) -> int:
     total = sum(int(digit) * weight for digit, weight in zip(digits, weights))
     return total % 11 % 10
 

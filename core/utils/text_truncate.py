@@ -38,7 +38,7 @@
 from __future__ import annotations
 
 import re
-from typing import Any
+from typing import Any, Optional
 
 #: Чем помечается обрезанный текст. Один символ, а не три точки: в панели
 #: «…» читается как знак обрезки, а «...» — как часть текста.
@@ -136,7 +136,7 @@ def _cut_index(body: str, room: int, mode: str, min_ratio: float) -> int:
     return _avoid_protected(body, index)
 
 
-def _sentence_index(body: str, room: int, min_ratio: float):
+def _sentence_index(body: str, room: int, min_ratio: float) -> Optional[int]:
     """Конец последнего целого предложения в пределах ``room`` (или None)."""
     last = None
     for match in _SENTENCE_END_RE.finditer(body):
@@ -152,7 +152,7 @@ def _sentence_index(body: str, room: int, min_ratio: float):
     return last
 
 
-def _word_index(body: str, room: int, min_ratio: float):
+def _word_index(body: str, room: int, min_ratio: float) -> Optional[int]:
     """Последний пробел в пределах ``room`` (или None, если его нет)."""
     floor = int(room * max(0.0, min(1.0, float(min_ratio))))
     for index in range(room - 1, floor - 1, -1):
