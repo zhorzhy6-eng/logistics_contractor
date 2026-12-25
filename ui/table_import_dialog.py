@@ -26,9 +26,11 @@
 
 Почему так
 -----------
-  * В файлах заказчиков НЕТ шапки, поэтому раскладка определяется по
-    содержимому. Но догадка бывает НЕВЕРНОЙ — и тогда оператору нужен
-    быстрый способ поправить её руками, а не искать «колонку 5» в списке.
+  * В большинстве файлов заказчиков шапки нет, поэтому раскладка
+    определяется по содержимому; если шапка есть — роли берутся из подписей
+    («Пункт погрузки», «Пункт разгрузки»…). Но даже догадка без шапки бывает
+    НЕВЕРНОЙ — и тогда оператору нужен быстрый способ поправить её руками,
+    а не искать «колонку 5» в списке.
   * Главная правка — направление: «Белый Раст» у заказчика почти всегда
     ПОГРУЗКА, а салон — выгрузка. Поэтому кнопка «⇄ Поменять местами»
     переставляет две колонки одним нажатием.
@@ -60,7 +62,8 @@ from services.table_import import (
     ROLE_TITLES,
     TableImportError,
     build_plan,
-    detect_roles,
+    detect_sheet_roles,
+    find_header,
     layout_signature,
     profile_columns,
     read_xlsx,
@@ -69,6 +72,7 @@ from services.table_import import (
 from services.table_import.columns import (
     ROLE_LOADING,
     ROLE_UNLOADING,
+    saved_layout_conflicts_with_header,
     saved_layout_is_stale,
 )
 from services.table_import.directory import load_directory
@@ -143,11 +147,16 @@ class TableImportDialog(QDialog):
         self._sheet = None
         self._profiles: List[Any] = []
         self._signature = ""
+        #: Строка шапки прочитанного листа (-1 — шапки нет).
+        self._header_row = -1
         self._path = ""
         self._plan: Optional[ImportPlan] = None
         self._directory: Optional[List[Any]] = None
         self._layout_known = False
         self._layout_title = ""
+        #: Пояснения к строке файла: подсказка ИИ и пометка об устаревшей раскладке.
+        self._ai_note = ""
+        self._stale_note = ""
 
         #: {номер колонки файла: QComboBox «что это»} — карта колонок.
         self._map_combos: Dict[int, QComboBox] = {}
@@ -184,7 +193,9 @@ class TableImportDialog(QDialog):
 
         hint = QLabel(
             "Таблицу можно выбрать как есть, без шапки: импорт сам найдёт "
-            "колонки с VIN, маркой и местами погрузки/выгрузки."
+            "колонки с VIN, маркой и местами погрузки/выгрузки. Если шапка "
+            "есть («Пункт погрузки», «Пункт разгрузки»…), роли колонок "
+            "берутся из неё."
         )
         hint.setWordWrap(True)
         hint.setEnabled(False)
@@ -348,14 +359,20 @@ class TableImportDialog(QDialog):
         self._path = str(path)
         self._profiles = profile_columns(sheet)
         self._signature = layout_signature(self._profiles)
+        self._header_row, header_roles = find_header(sheet)
 
         saved = find_layout(self._signature, sheet.width, self._storage_path)
         saved_roles = dict(saved.get("roles") or {}) if saved else {}
         # Проверяем ЛЮБУЮ сохранённую раскладку, не только старую по версии:
         # ошибочные роли могла сохранить и версия 2 (подсказка ИИ на адресных
         # колонках, 08.12.2026). Противоречие содержимому — пересчитываем.
-        stale = bool(saved_roles) and saved_layout_is_stale(
-            saved_roles, self._profiles
+        stale = bool(saved_roles) and (
+            saved_layout_is_stale(saved_roles, self._profiles)
+            or saved_layout_conflicts_with_header(
+                saved_roles,
+                int(saved.get("version") or 0) if saved else 0,
+                header_roles,
+            )
         )
         if saved is not None and not stale and roles_are_valid(
             saved_roles, sheet.width
@@ -372,8 +389,13 @@ class TableImportDialog(QDialog):
                 "сохранённая раскладка устарела — колонки пересчитаны"
                 if stale else ""
             )
-            roles = detect_roles(self._profiles)
-            roles = self._apply_ai_layout(sheet, roles)
+            roles = detect_sheet_roles(sheet, self._profiles)
+            if not header_roles:
+                # Шапка уже назвала роли: уточнять их у ИИ незачем, а
+                # «дописать» дату выдачи паспорта вместо даты рейса он мог.
+                roles = self._apply_ai_layout(sheet, roles)
+            else:
+                self._ai_note = ""
 
         label = f"Файл: {sheet.source}"
         for note in (self._ai_note, self._stale_note):
@@ -575,6 +597,7 @@ class TableImportDialog(QDialog):
             layout_known=self._layout_known,
             layout_title=self._layout_title,
             existing_vins=existing_vins(self._window),
+            header_row=self._header_row,
         )
         self._refresh_view()
 
@@ -595,8 +618,12 @@ class TableImportDialog(QDialog):
             self.swap_button.setEnabled(False)
             return
 
-        origin = ("сохранённая раскладка" if plan.layout_known
-                  else "раскладка определена по файлу")
+        if plan.layout_known:
+            origin = "сохранённая раскладка"
+        elif plan.header_row >= 0:
+            origin = "раскладка определена по шапке таблицы"
+        else:
+            origin = "раскладка определена по файлу"
         if plan.layout_known and plan.layout_title:
             origin += f" — {plan.layout_title}"
         self.summary_label.setText(

@@ -668,7 +668,8 @@ def _title_city(value: str) -> str:
 
 def resolve_point(raw: str, directory: Sequence[DirectoryRecord],
                   point_type: str = POINT_LOADING,
-                  name_hint: str = "") -> ResolvedPoint:
+                  name_hint: str = "",
+                  city_hint: str = "") -> ResolvedPoint:
     """
     Значение из файла → точка маршрута.
 
@@ -678,6 +679,10 @@ def resolve_point(raw: str, directory: Sequence[DirectoryRecord],
         совпадении — `loading` для погрузки, `unloading` для выгрузки;
     :param name_hint: наименование получателя из файла (колонка «Получатель»).
         Если оно есть — печатается оно, а не имя из справочника.
+    :param city_hint: город из отдельной колонки файла («Город погрузки» /
+        «Город доставки»). Если он задан и годен, он важнее города,
+        выведенного из адреса или записи справочника: заказчик прямо
+        называет город маршрута.
 
     Адрес сверяется СТРОГО (`_find_strict`): похожий адрес не подменяется.
     Адреса нет в справочнике → точка возвращается как «новая» (`new=True`),
@@ -688,6 +693,14 @@ def resolve_point(raw: str, directory: Sequence[DirectoryRecord],
     if not text:
         return ResolvedPoint(raw="", address="", how=HOW_EMPTY)
 
+    # Город из отдельной колонки файла: он прямо назван заказчиком, поэтому
+    # важнее выведенного из адреса («Росва» вместо «Калуга» — неверно).
+    hint_city = ""
+    if str(city_hint or "").strip():
+        candidate = _sane_city(str(city_hint).strip())
+        if candidate:
+            hint_city = _title_city(candidate)
+
     if SALON_CODE_RE.match(text):
         record = _find_by_salon_code(text, directory)
         if record is not None:
@@ -695,7 +708,7 @@ def resolve_point(raw: str, directory: Sequence[DirectoryRecord],
                 raw=text,
                 address=record.address,
                 name=name or record.name,
-                city=city_of(record, text),
+                city=hint_city or city_of(record, text),
                 record_id=record.id,
                 how=HOW_SALON_CODE,
                 score=1.0,
@@ -717,7 +730,7 @@ def resolve_point(raw: str, directory: Sequence[DirectoryRecord],
                 # к погрузке он не относится (ETRN-61).
                 name=("" if _is_nameless_terminal(record, point_type)
                       else name or record.name),
-                city=city_of(record, text),
+                city=hint_city or city_of(record, text),
                 record_id=record.id,
                 how=HOW_STRICT,
                 score=1.0,
@@ -726,7 +739,7 @@ def resolve_point(raw: str, directory: Sequence[DirectoryRecord],
             raw=text,
             address=text,
             name=name,
-            city=city_of(None, text),
+            city=hint_city or city_of(None, text),
             how=HOW_NOT_FOUND,
             new=True,
         )
@@ -739,7 +752,7 @@ def resolve_point(raw: str, directory: Sequence[DirectoryRecord],
             raw=text,
             address=record.address,
             name=name or record.name,
-            city=city_of(record, text),
+            city=hint_city or city_of(record, text),
             record_id=record.id,
             how=HOW_ADDRESS,
             score=score,
@@ -756,7 +769,7 @@ def resolve_point(raw: str, directory: Sequence[DirectoryRecord],
                 raw=text,
                 address=record.address,
                 name=name or record.name,
-                city=city_of(record, text, names),
+                city=hint_city or city_of(record, text, names),
                 record_id=record.id,
                 how=HOW_WAREHOUSE,
                 score=score,
@@ -766,7 +779,7 @@ def resolve_point(raw: str, directory: Sequence[DirectoryRecord],
         raw=text,
         address=text,
         name=name,
-        city=city_of(None, text, names),
+        city=hint_city or city_of(None, text, names),
         how=HOW_NOT_FOUND,
         new=True,
     )

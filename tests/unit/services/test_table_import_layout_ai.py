@@ -278,3 +278,21 @@ def test_suggest_roles_without_client_does_not_ask(monkeypatch):
     monkeypatch.setattr(layout_ai, "_default_client", lambda: None)
     sheet = sheet_of([[VIN_1, ADDRESS_A, ADDRESS_B]])
     assert suggest_roles(sheet) is None
+
+
+def test_ai_does_not_assign_city_and_loading_date_roles():
+    """
+    Город и дату погрузки ИИ не назначает: по значениям их не отличить
+    от прочих текстовых колонок, а ошибочный «город» испортил бы маршрут.
+    """
+    from services.table_import.columns import (
+        AI_ROLES,
+        ROLE_LOADING_CITY,
+        ROLE_LOADING_DATE,
+        ROLE_UNLOADING_CITY,
+    )
+    from services.table_import.layout_ai import parse_roles
+
+    for role in (ROLE_LOADING_CITY, ROLE_UNLOADING_CITY, ROLE_LOADING_DATE):
+        assert role not in AI_ROLES
+        assert parse_roles({"roles": {role: 2}}, width=5) == {}

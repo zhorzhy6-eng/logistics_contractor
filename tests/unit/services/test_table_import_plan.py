@@ -21,6 +21,7 @@ from services.table_import.columns import (
     ROLE_UNLOADING_DATE,
     ROLE_UNLOADING_NAME,
     ROLE_VIN,
+    detect_sheet_roles,
 )
 from services.table_import.plan import build_plan
 from services.table_import.points import POINT_LOADING, POINT_UNLOADING, DirectoryRecord
@@ -357,3 +358,155 @@ def test_unloading_name_is_taken_from_file():
     assert plan.route == "Санкт-Петербург - Ульяновск"
     assert plan.loading_date == "08.12.2026"
     assert plan.unloading_date == "08.12.2026"
+
+
+# ── Форма с шапкой: «Пункт погрузки» / «Пункт разгрузки» ────────────────────
+# Та же структура, что «ЗАЯВКА на перевозку автомобилей»: шапка, две машины
+# из разных городов погрузки в разные города доставки, «Дилер» с юрлицом
+# получателя и прописка водителя — ещё один адрес правее выгрузки.
+
+H_HEADER = (
+    "Номер Лота", "VIN", "Марка", "Модель", "Город погрузки",
+    "Пункт погрузки", "Город доставки", "Пункт разгрузки", "Дилер",
+    "Код дилера", "Наименование транспортной компании", "Номер автовоза",
+    "Фамилия", "Имя", "Отчество", "Дата выдачи В/У", "Прописка",
+    "Планируемая дата погрузки", "Время погрузки", "Ставка с НДС",
+)
+H_LOAD_1 = ("Новомосковск, Тульская область, Узловский район, "
+            "ул. Индустриальная, здание 11")
+H_LOAD_2 = "Калуга, Калужская область, с. Росва, индустриальный парк Росва"
+H_UNLOAD_1 = 'Сургут, Профсоюзов, дом № 1/3, ООО "СК-МОТОРС"'
+H_UNLOAD_2 = "Новый Уренгой, Магистральная, дом № 50, ВМ-У-АЗИЯ ООО"
+H_REGISTRATION = ("Тюменская область, Тюменский район, с. Червишево, "
+                  "ул. Строителей, д. 5, кв. 24")
+
+
+def _header_data_row(vin, model, loading_city, loading, unloading_city,
+                     unloading, dealer, date):
+    return ["СЛ1", vin, "Haval", model, loading_city, loading,
+            unloading_city, unloading, dealer, "СЛ-001",
+            'ООО "ПЕРЕВОЗЧИК"', "А001АА 01", "Иванов", "Иван", "Иванович",
+            "18.08.2023", H_REGISTRATION, date, "15:00", "700000"]
+
+
+def header_form_sheet(rows=None) -> Sheet:
+    data = rows if rows is not None else [
+        _header_data_row(VIN_1, "H3", "Новомосковск", H_LOAD_1, "Сургут",
+                         H_UNLOAD_1, 'ООО "СК-МОТОРС"', "25.12.2026"),
+        _header_data_row(VIN_2, "M6", "Калуга", H_LOAD_2, "Новый Уренгой",
+                         H_UNLOAD_2, "ВМ-У-АЗИЯ ООО", "26.12.2026"),
+    ]
+    return sheet(
+        [["", "ЗАЯВКА на перевозку автомобилей"],
+         ["Дата заявки:", "23.12.2026"],
+         list(H_HEADER), *data,
+         ["", "", "Заказчик", "", "", "", "", "", "", "Перевозчик"],
+         ["", "", "Сюрлогистик", "", "", "", "", "", "",
+          'ООО "ПЕРЕВОЗЧИК"'],
+         ["", "", "ФИО, подпись, печать"]]
+    )
+
+
+def header_plan(rows=None, directory_records=None):
+    sheet = header_form_sheet(rows)
+    roles = detect_sheet_roles(sheet)
+    records = [] if directory_records is None else directory_records
+    return build_plan(sheet, roles, records, header_row=2)
+
+
+def test_header_form_places_loading_and_unloading_by_labels():
+    """Главная проверка: где погрузка и где выгрузка — по шапке, не по правому краю."""
+    plan = header_plan()
+
+    assert plan.vehicle_count() == 2
+    assert [vehicle.brand_model for vehicle in plan.vehicles] == [
+        "Haval H3", "Haval M6"
+    ]
+    assert [vehicle.loading_index for vehicle in plan.vehicles] == [1, 2]
+    assert [vehicle.unloading_index for vehicle in plan.vehicles] == [1, 2]
+    assert [point.raw for point in plan.loadings] == [H_LOAD_1, H_LOAD_2]
+    assert [point.raw for point in plan.unloadings] == [H_UNLOAD_1, H_UNLOAD_2]
+    assert [point.name for point in plan.unloadings] == [
+        'ООО "СК-МОТОРС"', "ВМ-У-АЗИЯ ООО"
+    ], "получатель — из колонки «Дилер»"
+    assert all(H_REGISTRATION not in (point.raw, point.address)
+               for point in (*plan.loadings, *plan.unloadings))
+
+
+def test_header_form_route_uses_city_columns():
+    """Города маршрута — из «Город погрузки» / «Город доставки»."""
+    plan = header_plan()
+
+    assert [point.city for point in plan.loadings] == [
+        "Новомосковск", "Калуга"
+    ]
+    assert [point.city for point in plan.unloadings] == [
+        "Сургут", "Новый Уренгой"
+    ]
+    assert plan.route == "Новомосковск, Калуга - Сургут, Новый Уренгой"
+
+
+def test_city_column_wins_over_directory_city():
+    """Справочник дал «Росва» из адреса, а заказчик прямо указал «Калуга»."""
+    record = DirectoryRecord(id=605, point_type=POINT_LOADING,
+                             address=H_LOAD_2, city="Росва")
+    plan = header_plan(directory_records=[record])
+
+    assert plan.loadings[1].found
+    assert plan.loadings[1].city == "Калуга"
+    assert plan.route.startswith("Новомосковск, Калуга - ")
+
+
+def test_header_form_planned_loading_date_from_column():
+    """«Планируемая дата погрузки» → плановая подача (самая ранняя)."""
+    plan = header_plan()
+
+    assert plan.loading_date == "25.12.2026"
+    assert plan.unloading_date == "", "даты выгрузки в форме нет"
+    assert plan.loadings[0].date == "", "дата места по-прежнему не ставится"
+
+
+def test_header_form_ignores_title_header_and_footer_rows():
+    """Заголовок, шапка и подвал — не «пропущенные строки без VIN»."""
+    plan = header_plan()
+
+    assert plan.header_row == 2
+    assert plan.rows_total == 2
+    assert plan.rows_skipped == 0
+    assert not any("Пропущено строк без VIN" in problem
+                   for problem in plan.problems)
+    assert not any("не распознана" in problem for problem in plan.problems), (
+        "подписанные в шапке колонки (водитель, паспорт, прицеп…) — не мусор"
+    )
+
+
+def test_header_form_counts_row_without_vin_inside_data():
+    rows = [
+        _header_data_row(VIN_1, "H3", "Новомосковск", H_LOAD_1, "Сургут",
+                         H_UNLOAD_1, 'ООО "СК-МОТОРС"', "25.12.2026"),
+        ["", "пустая строка с текстом", "", "", "", "", "", "", ""],
+        _header_data_row(VIN_2, "M6", "Калуга", H_LOAD_2, "Новый Уренгой",
+                         H_UNLOAD_2, "ВМ-У-АЗИЯ ООО", "26.12.2026"),
+    ]
+    plan = header_plan(rows)
+
+    assert plan.rows_total == 3
+    assert plan.rows_skipped == 1
+    assert any("Пропущено строк без VIN: 1" in problem
+               for problem in plan.problems)
+
+
+def test_blank_loading_cell_with_header_is_not_filled_from_unloading():
+    """С шапкой пустая ячейка погрузки — это отсутствие погрузки в строке."""
+    row = _header_data_row(VIN_1, "H3", "Новомосковск", H_LOAD_1, "Сургут",
+                           H_UNLOAD_1, 'ООО "СК-МОТОРС"', "25.12.2026")
+    row[5] = ""
+    plan = header_plan([row])
+
+    assert plan.vehicles[0].loading_index == 0
+    assert plan.loadings == ()
+    assert [point.raw for point in plan.unloadings] == [H_UNLOAD_1], (
+        "адрес выгрузки не уехал в погрузку"
+    )
+    assert any("Место погрузки в файле не найдено" in problem
+               for problem in plan.problems)

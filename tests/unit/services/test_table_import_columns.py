@@ -13,21 +13,28 @@
 
 from __future__ import annotations
 
+import json
+
 from services.table_import.columns import (
     ROLE_DATE,
     ROLE_DRIVER,
     ROLE_LOADING,
+    ROLE_LOADING_CITY,
+    ROLE_LOADING_DATE,
     ROLE_LOADING_NAME,
     ROLE_MODEL,
     ROLE_PLATE,
     ROLE_SALON_INN,
     ROLE_TRIM,
     ROLE_UNLOADING,
+    ROLE_UNLOADING_CITY,
     ROLE_UNLOADING_DATE,
     ROLE_UNLOADING_NAME,
     ROLE_VIN,
     describe_roles,
     detect_roles,
+    detect_sheet_roles,
+    find_header,
     is_address,
     is_date,
     is_fio,
@@ -43,8 +50,10 @@ from services.table_import.columns import (
     profile_column,
     profile_columns,
     roles_are_valid,
+    saved_layout_conflicts_with_header,
     saved_layout_is_stale,
 )
+from services.table_import.layout_store import LAYOUT_VERSION, remember_layout
 from services.table_import.reader import Sheet
 
 VIN_1 = "LMGJF3S8XT1001446"
@@ -564,3 +573,172 @@ def test_model_with_parentheses_is_recognized():
     assert is_model_like("EX5 EM-R (P145)")
     assert is_model_like("X5 EM-R (P145)")
     assert is_model_like("JETOUR DASHING")
+
+
+# ── Форма с шапкой: «Пункт погрузки» / «Пункт разгрузки» ────────────────────
+# Синтетическая форма той же структуры, что «ЗАЯВКА на перевозку
+# автомобилей»: шапка в третьей строке, слева VIN/марка/модель, затем города
+# и пункты, «Дилер», а ПРОПИСКА водителя — ещё одна адресная колонка правее
+# выгрузки. По содержимому крайний правый адрес становился выгрузкой.
+
+HEADER_FORM_HEADER = (
+    "Номер Лота", "VIN", "Марка", "Модель", "Город погрузки",
+    "Пункт погрузки", "Город доставки", "Пункт разгрузки", "Дилер",
+    "Код дилера", "Наименование транспортной компании", "Номер автовоза",
+    "Фамилия", "Имя", "Отчество", "Дата выдачи В/У", "Прописка",
+    "Планируемая дата погрузки", "Время погрузки", "Ставка с НДС",
+)
+LOAD_1 = "Новомосковск, Тульская область, Узловский район, ул. Индустриальная, здание 11"
+LOAD_2 = "Калуга, Калужская область, с. Росва, индустриальный парк Росва"
+UNLOAD_1 = 'Сургут, Профсоюзов, дом № 1/3, ООО "СК-МОТОРС"'
+UNLOAD_2 = "Новый Уренгой, Магистральная, дом № 50, ВМ-У-АЗИЯ ООО"
+REGISTRATION = ("Тюменская область, Тюменский район, с. Червишево, "
+                "ул. Строителей, д. 5, кв. 24")
+
+
+def header_form_rows() -> list:
+    """Заголовок, дата заявки, шапка, две машины и подвал «Заказчик»."""
+    return [
+        ["", "ЗАЯВКА на перевозку автомобилей"],
+        ["Дата заявки:", "23.12.2026"],
+        list(HEADER_FORM_HEADER),
+        ["СЛ1", VIN_1, "Haval", "H3", "Новомосковск", LOAD_1, "Сургут",
+         UNLOAD_1, 'ООО "СК-МОТОРС"', "СЛ-001", 'ООО "ПЕРЕВОЗЧИК"',
+         "А001АА 01", "Иванов", "Иван", "Иванович", "18.08.2023",
+         REGISTRATION, "25.12.2026", "15:00", "700000"],
+        ["СЛ1", VIN_2, "Haval", "M6", "Калуга", LOAD_2, "Новый Уренгой",
+         UNLOAD_2, "ВМ-У-АЗИЯ ООО", "S-30-001", 'ООО "ПЕРЕВОЗЧИК"',
+         "А001АА 01", "Иванов", "Иван", "Иванович", "18.08.2023",
+         REGISTRATION, "26.12.2026", "09:00", ""],
+        ["", "", "Заказчик", "", "", "", "", "", "", "Перевозчик"],
+        ["", "", "Сюрлогистик", "", "", "", "", "", "", 'ООО "ПЕРЕВОЗЧИК"'],
+    ]
+
+
+def header_form_sheet() -> Sheet:
+    return sheet_of(header_form_rows())
+
+
+def test_header_form_content_rules_pick_registration_as_unloading():
+    """Ловушка, из-за которой форма разбиралась неверно (до шапки)."""
+    roles = detect_roles(profile_columns(header_form_sheet()))
+    assert roles[ROLE_LOADING] == 5
+    assert roles[ROLE_UNLOADING] == 16, "крайний правый адрес — прописка"
+
+
+def test_find_header_recognizes_form_labels():
+    row, roles = find_header(header_form_sheet())
+    assert row == 2
+    assert roles[ROLE_VIN] == 1
+    assert roles[ROLE_MODEL] == 2
+    assert roles[ROLE_TRIM] == 3
+    assert roles[ROLE_LOADING_CITY] == 4
+    assert roles[ROLE_LOADING] == 5
+    assert roles[ROLE_UNLOADING_CITY] == 6
+    assert roles[ROLE_UNLOADING] == 7
+    assert roles[ROLE_UNLOADING_NAME] == 8
+    assert roles[ROLE_LOADING_DATE] == 17
+
+
+def test_header_does_not_map_service_columns_with_similar_words():
+    """«Марка автовоза», «Дата выдачи В/У» — не марка машины и не дата рейса."""
+    _row, roles = find_header(header_form_sheet())
+    assert ROLE_DATE not in roles
+    assert ROLE_UNLOADING_DATE not in roles
+    assert ROLE_LOADING_NAME not in roles
+    assert all(index not in (10, 15, 16, 18) for index in roles.values())
+
+
+def test_detect_sheet_roles_header_beats_registration_address():
+    """Шапка главнее догадки: выгрузка — «Пункт разгрузки», не «Прописка»."""
+    roles = detect_sheet_roles(header_form_sheet())
+    assert roles[ROLE_LOADING] == 5
+    assert roles[ROLE_UNLOADING] == 7
+    assert roles[ROLE_UNLOADING_NAME] == 8
+    assert roles[ROLE_LOADING_CITY] == 4
+    assert roles[ROLE_UNLOADING_CITY] == 6
+    assert roles[ROLE_LOADING_DATE] == 17
+    assert ROLE_DATE not in roles
+    assert ROLE_UNLOADING_DATE not in roles
+    assert 16 not in roles.values(), "прописка водителя роли не получила"
+
+
+def test_sheet_without_header_keeps_content_rules():
+    """Файлы без шапки разбираются по содержимому, как и раньше."""
+    sheet = layout_a()
+    assert find_header(sheet) == (-1, {})
+    assert detect_sheet_roles(sheet) == detect_roles(profile_columns(sheet))
+
+
+def test_header_ignores_unlabelled_data_row_as_header():
+    """Обычные строки данных шапкой не считаются."""
+    sheet = header_form_sheet()
+    without_header = Sheet(
+        source=sheet.source,
+        rows=tuple(row for index, row in enumerate(sheet.rows) if index != 2),
+    )
+    assert find_header(without_header) == (-1, {})
+
+
+def test_old_saved_layout_contradicting_header_is_stale():
+    """Сохранённая до правил с шапкой раскладка с пропиской в выгрузке."""
+    _row, header = find_header(header_form_sheet())
+    saved = {ROLE_VIN: 1, ROLE_MODEL: 2, ROLE_TRIM: 3, ROLE_LOADING: 5,
+             ROLE_LOADING_NAME: 7, ROLE_DATE: 15, ROLE_UNLOADING: 16}
+    assert saved_layout_conflicts_with_header(saved, 2, header)
+    assert not saved_layout_conflicts_with_header(
+        saved, LAYOUT_VERSION, header
+    ), "раскладка новой версии — осознанная правка оператора"
+
+
+def test_saved_layout_matching_header_is_not_in_conflict():
+    _row, header = find_header(header_form_sheet())
+    assert not saved_layout_conflicts_with_header(
+        dict(header), 0, header
+    )
+    assert not saved_layout_conflicts_with_header(
+        {ROLE_VIN: 1}, 2, {}
+    ), "без шапки сравнивать не с чем"
+
+
+def test_detect_layout_recomputes_old_saved_layout_against_header(tmp_path):
+    """Импорт (не только диалог) пересчитывает старую раскладку по шапке."""
+    from services.table_import import detect_layout
+
+    sheet = header_form_sheet()
+    signature = layout_signature(profile_columns(sheet))
+    storage = tmp_path / "layouts.json"
+    remember_layout(
+        signature, sheet.width,
+        {ROLE_VIN: 1, ROLE_LOADING: 5, ROLE_UNLOADING: 16},
+        title="Житнево-Новомосковск", path=storage,
+    )
+    data = json.loads(storage.read_text(encoding="utf-8"))
+    for value in data["layouts"].values():
+        value["version"] = 2
+    storage.write_text(json.dumps(data, ensure_ascii=False), encoding="utf-8")
+
+    layout = detect_layout(sheet, storage)
+
+    assert layout["known"] is False
+    assert layout["header_row"] == 2
+    assert layout["roles"][ROLE_LOADING] == 5
+    assert layout["roles"][ROLE_UNLOADING] == 7
+    assert ROLE_UNLOADING_NAME in layout["roles"]
+
+
+def test_detect_layout_respects_new_saved_layout_even_against_header(tmp_path):
+    """Свежая правка оператора (версия с шапкой) уважается."""
+    from services.table_import import detect_layout
+
+    sheet = header_form_sheet()
+    signature = layout_signature(profile_columns(sheet))
+    storage = tmp_path / "layouts.json"
+    swapped = {ROLE_VIN: 1, ROLE_MODEL: 2, ROLE_TRIM: 3,
+               ROLE_LOADING: 7, ROLE_UNLOADING: 5}
+    assert remember_layout(signature, sheet.width, swapped, path=storage)
+
+    layout = detect_layout(sheet, storage)
+
+    assert layout["known"] is True
+    assert layout["roles"] == swapped

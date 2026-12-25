@@ -588,3 +588,107 @@ def test_bad_version2_layout_is_still_recomputed(qt_app, address_book, work_file
     assert dialog._map_combos[4].currentData() == ROLE_LOADING
     assert dialog._map_combos[6].currentData() == ROLE_UNLOADING
     dialog.deleteLater()
+
+
+# ── Форма с шапкой: «Пункт погрузки» / «Пункт разгрузки» ────────────────────
+
+HEADER_FORM_HEADER = (
+    "Номер Лота", "VIN", "Марка", "Модель", "Город погрузки",
+    "Пункт погрузки", "Город доставки", "Пункт разгрузки", "Дилер",
+    "Прописка", "Планируемая дата погрузки",
+)
+DRIVER_REGISTRATION = ("Тюменская область, Тюменский район, с. Червишево, "
+                       "ул. Строителей, д. 5, кв. 24")
+KALUGA_LOADING = ("Калуга, Калужская область, с. Росва, "
+                  "индустриальный парк Росва")
+
+
+def make_header_file(path: Path) -> Path:
+    """
+    Форма «ЗАЯВКА на перевозку автомобилей»: шапка в третьей строке,
+    прописка водителя — адрес правее выгрузки, получатель — колонка «Дилер».
+    """
+    from openpyxl import Workbook
+
+    workbook = Workbook()
+    sheet = workbook.active
+    sheet.append([None, "ЗАЯВКА на перевозку автомобилей"])
+    sheet.append(["Дата заявки:", "23.12.2026"])
+    sheet.append(list(HEADER_FORM_HEADER))
+    sheet.append(["СЛ1", VIN_1, "Haval", "H3", "Новомосковск",
+                  CHEKHOV_ADDRESS, "Сургут", KAZAN_ADDRESS,
+                  'ООО "ТЕРРА АВТО"', DRIVER_REGISTRATION, "25.12.2026"])
+    sheet.append(["СЛ1", VIN_2, "Haval", "M6", "Калуга",
+                  KALUGA_LOADING, "Сургут", KAZAN_ADDRESS,
+                  'ООО "ТЕРРА АВТО"', DRIVER_REGISTRATION, "26.12.2026"])
+    sheet.append([None, None, "Заказчик"])
+    workbook.save(str(path))
+    workbook.close()
+    return path
+
+
+def test_header_form_roles_come_from_labels(qt_app, address_book, work_file,
+                                            monkeypatch):
+    """Шапка задаёт погрузку/выгрузку; прописка роль не получает."""
+    from ui import table_import_dialog as dialog_module
+
+    called: list = []
+    monkeypatch.setattr(
+        dialog_module, "suggest_roles",
+        lambda *args, **kwargs: called.append(True),
+    )
+    path = make_header_file(work_file("header.xlsx"))
+    dialog = dialog_for(qt_app, storage=work_file("layouts.json"))
+
+    assert dialog.load_file(path) is True
+
+    assert dialog._header_row == 2
+    assert dialog._map_combos[5].currentData() == ROLE_LOADING
+    assert dialog._map_combos[7].currentData() == ROLE_UNLOADING
+    assert dialog._map_combos[8].currentData() == ROLE_UNLOADING_NAME
+    assert dialog._map_combos[9].currentData() == "", (
+        "прописка водителя не должна быть местом маршрута"
+    )
+    assert "по шапке" in dialog.summary_label.text()
+    assert called == [], "с шапкой ИИ не спрашиваем"
+    plan = dialog._plan
+    assert [point.raw for point in plan.loadings] == [
+        CHEKHOV_ADDRESS, KALUGA_LOADING
+    ]
+    assert [point.raw for point in plan.unloadings] == [KAZAN_ADDRESS]
+    assert plan.route == "Новомосковск, Калуга - Сургут"
+    assert [vehicle.loading_index for vehicle in plan.vehicles] == [1, 2]
+    assert [vehicle.unloading_index for vehicle in plan.vehicles] == [1, 1]
+    assert plan.loading_date == "25.12.2026"
+    dialog.deleteLater()
+
+
+def test_old_saved_header_layout_with_registration_as_unloading_is_recomputed(
+    qt_app, address_book, work_file
+):
+    """
+    Сохранённая до правил с шапкой раскладка (выгрузка — «Прописка»)
+    расходится с подписями — роли пересчитываются по шапке.
+    """
+    path = make_header_file(work_file("header.xlsx"))
+    sheet = read_xlsx(path)
+    signature = layout_signature(profile_columns(sheet))
+    storage = work_file("layouts.json")
+    remember_layout(
+        signature, sheet.width,
+        {ROLE_VIN: 1, ROLE_LOADING: 5, ROLE_UNLOADING: 9},
+        title="Житнево-Новомосковск", path=storage,
+    )
+    data = json.loads(storage.read_text(encoding="utf-8"))
+    for value in data["layouts"].values():
+        value["version"] = 2
+    storage.write_text(json.dumps(data, ensure_ascii=False), encoding="utf-8")
+
+    dialog = dialog_for(qt_app, storage=storage)
+
+    assert dialog.load_file(path) is True
+    assert "устарела" in dialog.file_label.text()
+    assert dialog._map_combos[5].currentData() == ROLE_LOADING
+    assert dialog._map_combos[7].currentData() == ROLE_UNLOADING
+    assert dialog._map_combos[9].currentData() == ""
+    dialog.deleteLater()

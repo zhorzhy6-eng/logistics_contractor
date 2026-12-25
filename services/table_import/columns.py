@@ -5,12 +5,18 @@
 
 Зачем так, а не по номерам колонок
 ----------------------------------
-В файлах заказчиков НЕТ шапки: данные начинаются с первой строки. Раскладка
-при этом у каждого своя — в девяти присланных файлах их четыре, а внутри
-одного файла встречается сдвиг строки на колонку. Поэтому колонка опознаётся
-по значениям: VIN — семнадцать символов по стандарту, адрес — адресные
-маркеры («обл», «г.», «ул.», «ш.», «влад.»), госномер — формат «А123ВС77»,
-ФИО — три слова с заглавной, дата — «04.12.2026».
+В большинстве файлов заказчиков шапки нет: данные начинаются с первой
+строки. Раскладка при этом у каждого своя — в девяти присланных файлах их
+четыре, а внутри одного файла встречается сдвиг строки на колонку. Поэтому
+колонка опознаётся по значениям: VIN — семнадцать символов по стандарту,
+адрес — адресные маркеры («обл», «г.», «ул.», «ш.», «влад.»), госномер —
+формат «А123ВС77», ФИО — три слова с заглавной, дата — «04.12.2026».
+
+Бывает и форма С шапкой — «ЗАЯВКА на перевозку автомобилей»: «Город
+погрузки», «Пункт погрузки», «Город доставки», «Пункт разгрузки», «Дилер»…
+Тогда подписи главнее содержимого (`find_header`, `detect_sheet_roles`):
+по значениям адрес выгрузки не отличить от прописки водителя, стоящей
+правее, а юрлицо «Дилера» — от наименования отправителя.
 
 Что получается на практике (приёмочный прогон на 9 файлах):
     файл (3):  дата=VIN?нет: роли «дата=1, VIN=2, модель=3, комплектация=4,
@@ -34,6 +40,7 @@ from dataclasses import dataclass, field
 from typing import Dict, Iterable, List, Mapping, Optional, Sequence, Tuple
 
 from core.validation.checksums import inn_checksum_ok
+from services.table_import.layout_store import LAYOUT_VERSION
 from services.table_import.reader import Sheet
 
 # ── Роли колонок ────────────────────────────────────────────────────────────
@@ -67,18 +74,39 @@ ROLE_UNLOADING_DATE = "unloading_date"
 #: по нему при импорте сверяется организация и заполняются КПП/ОГРН/адрес.
 ROLE_SALON_INN = "salon_inn"
 
+#: Город точки из отдельной колонки заказчика («Город погрузки» /
+#: «Город доставки»). Нужен для маршрута: в самом адресе город не всегда
+#: разбирается однозначно («Калуга, Калужская область, с. Росва…» даёт
+#: «Росва» вместо «Калуга»).
+ROLE_LOADING_CITY = "loading_city"
+ROLE_UNLOADING_CITY = "unloading_city"
+
+#: Планируемая дата погрузки отдельной колонкой (в бланках с шапкой).
+#: В отличие от ROLE_DATE («Дата» — заявка/рейс) это именно подача.
+ROLE_LOADING_DATE = "loading_date"
+
 #: Порядок ролей в интерфейсе (и в подписи раскладки).
 ROLES: Tuple[str, ...] = (
     ROLE_VIN, ROLE_MODEL, ROLE_TRIM, ROLE_LOADING, ROLE_UNLOADING, ROLE_DATE,
     ROLE_DRIVER, ROLE_PLATE, ROLE_LOADING_NAME, ROLE_UNLOADING_NAME,
-    ROLE_UNLOADING_DATE, ROLE_SALON_INN,
+    ROLE_UNLOADING_DATE, ROLE_SALON_INN, ROLE_LOADING_CITY,
+    ROLE_UNLOADING_CITY, ROLE_LOADING_DATE,
 )
 
 #: Роли, которые попадают в план импорта (их можно выбрать в диалоге).
 IMPORT_ROLES: Tuple[str, ...] = (
     ROLE_VIN, ROLE_MODEL, ROLE_TRIM, ROLE_LOADING, ROLE_UNLOADING, ROLE_DATE,
     ROLE_LOADING_NAME, ROLE_UNLOADING_NAME, ROLE_UNLOADING_DATE,
-    ROLE_SALON_INN,
+    ROLE_SALON_INN, ROLE_LOADING_CITY, ROLE_UNLOADING_CITY, ROLE_LOADING_DATE,
+)
+
+#: Роли, которые вправе предложить ИИ-подсказка. Город и дату погрузки
+#: она не назначает: по значениям их не отличить от прочих текстовых
+#: колонок, а ошибочный «город» испортил бы маршрут. Их роль известна
+#: только из шапки.
+AI_ROLES: Tuple[str, ...] = tuple(
+    role for role in IMPORT_ROLES
+    if role not in (ROLE_LOADING_CITY, ROLE_UNLOADING_CITY, ROLE_LOADING_DATE)
 )
 
 #: Человекочитаемые названия ролей (для диалога и замечаний).
@@ -95,6 +123,9 @@ ROLE_TITLES: Dict[str, str] = {
     ROLE_UNLOADING_NAME: "Получатель (салон)",
     ROLE_UNLOADING_DATE: "Дата выгрузки",
     ROLE_SALON_INN: "ИНН салона",
+    ROLE_LOADING_CITY: "Город погрузки",
+    ROLE_UNLOADING_CITY: "Город доставки",
+    ROLE_LOADING_DATE: "Дата погрузки",
 }
 
 # ── Признаки значений ───────────────────────────────────────────────────────
@@ -575,6 +606,183 @@ def detect_roles(profiles: Sequence[ColumnProfile]) -> Dict[str, int]:
     return roles
 
 
+# ── Шапка таблицы ───────────────────────────────────────────────────────────
+#: Сколько первых строк листа просматриваем в поисках шапки.
+HEADER_SCAN_ROWS = 15
+#: Сколько подписей должно узнать в строке, чтобы считать её шапкой.
+HEADER_MIN_LABELS = 3
+
+#: Подписи колонок → роль. Сравнение ТОЧНОЕ после нормализации (регистр,
+#: «ё», пробелы, точки/двоеточия). Поэтому «Марка автовоза», «Номер
+#: автовоза», «Дата выдачи паспорта» не путаются с «Марка», «Модель» и
+#: «Дата»: шапка называет и служебные колонки, которые импорт не переносит.
+HEADER_LABELS: Dict[str, str] = {
+    "vin": ROLE_VIN,
+    "вин": ROLE_VIN,
+    "вин-код": ROLE_VIN,
+    "vin-код": ROLE_VIN,
+    "марка": ROLE_MODEL,
+    "марка автомобиля": ROLE_MODEL,
+    "марка тс": ROLE_MODEL,
+    "марка/модель": ROLE_MODEL,
+    "модель": ROLE_TRIM,
+    "модель автомобиля": ROLE_TRIM,
+    "комплектация": ROLE_TRIM,
+    "комплектация автомобиля": ROLE_TRIM,
+    "пункт погрузки": ROLE_LOADING,
+    "место погрузки": ROLE_LOADING,
+    "адрес погрузки": ROLE_LOADING,
+    "пункт загрузки": ROLE_LOADING,
+    "место загрузки": ROLE_LOADING,
+    "адрес загрузки": ROLE_LOADING,
+    "пункт разгрузки": ROLE_UNLOADING,
+    "место разгрузки": ROLE_UNLOADING,
+    "адрес разгрузки": ROLE_UNLOADING,
+    "пункт выгрузки": ROLE_UNLOADING,
+    "место выгрузки": ROLE_UNLOADING,
+    "адрес выгрузки": ROLE_UNLOADING,
+    "пункт доставки": ROLE_UNLOADING,
+    "место доставки": ROLE_UNLOADING,
+    "адрес доставки": ROLE_UNLOADING,
+    "город погрузки": ROLE_LOADING_CITY,
+    "город загрузки": ROLE_LOADING_CITY,
+    "город доставки": ROLE_UNLOADING_CITY,
+    "город выгрузки": ROLE_UNLOADING_CITY,
+    "город разгрузки": ROLE_UNLOADING_CITY,
+    "отправитель": ROLE_LOADING_NAME,
+    "грузоотправитель": ROLE_LOADING_NAME,
+    "наименование отправителя": ROLE_LOADING_NAME,
+    "получатель": ROLE_UNLOADING_NAME,
+    "грузополучатель": ROLE_UNLOADING_NAME,
+    "наименование получателя": ROLE_UNLOADING_NAME,
+    "дилер": ROLE_UNLOADING_NAME,
+    "дата": ROLE_DATE,
+    "дата заявки": ROLE_DATE,
+    "дата рейса": ROLE_DATE,
+    "планируемая дата погрузки": ROLE_LOADING_DATE,
+    "дата погрузки": ROLE_LOADING_DATE,
+    "дата загрузки": ROLE_LOADING_DATE,
+    "планируемая дата выгрузки": ROLE_UNLOADING_DATE,
+    "дата выгрузки": ROLE_UNLOADING_DATE,
+    "планируемая дата разгрузки": ROLE_UNLOADING_DATE,
+    "дата разгрузки": ROLE_UNLOADING_DATE,
+    "дата доставки": ROLE_UNLOADING_DATE,
+    "инн салона": ROLE_SALON_INN,
+    "инн получателя": ROLE_SALON_INN,
+}
+
+
+def header_key(value: str) -> str:
+    """
+    Ключ подписи колонки: регистр, «ё», пробелы и краевые знаки не важны.
+
+    «Планируемая дата\\n погрузки», «планируемая дата погрузки:» и
+    «Планируемая  дата  погрузки» — одна подпись. Внутренние знаки
+    (дефис в «VIN-код», «/» в «Марка/Модель») сохраняются, поэтому
+    «Марка автовоза» не становится «Маркой».
+    """
+    text = " ".join(
+        str(value or "").replace("ё", "е").replace("Ё", "Е").lower().split()
+    )
+    return text.strip(" .:;,")
+
+
+def _row_header_roles(row: Sequence[str]) -> Dict[str, int]:
+    """Роли, названные подписями одной строки (первая колонка побеждает)."""
+    roles: Dict[str, int] = {}
+    for index, value in enumerate(row):
+        role = HEADER_LABELS.get(header_key(value))
+        if role and role not in roles:
+            roles[role] = index
+    return roles
+
+
+def find_header(sheet: Sheet) -> Tuple[int, Dict[str, int]]:
+    """
+    Ищет строку шапки в первых строках листа.
+
+    Возвращает (номер строки, {роль: колонка}); (-1, {}) — шапки нет.
+    Шапкой считается строка, где узнано не меньше `HEADER_MIN_LABELS`
+    подписей и есть хотя бы одна из ключевых: VIN, погрузка или выгрузка.
+    Иначе это обычная таблица без шапки — её роли ищутся по содержимому.
+    """
+    best_index: int = -1
+    best_roles: Dict[str, int] = {}
+    for index, row in enumerate(sheet.rows[:HEADER_SCAN_ROWS]):
+        roles = _row_header_roles(row)
+        if len(roles) > len(best_roles):
+            best_index, best_roles = index, roles
+    if len(best_roles) < HEADER_MIN_LABELS:
+        return -1, {}
+    if not any(role in best_roles
+               for role in (ROLE_VIN, ROLE_LOADING, ROLE_UNLOADING)):
+        return -1, {}
+    return best_index, best_roles
+
+
+def detect_sheet_roles(sheet: Sheet,
+                       profiles: Optional[Sequence[ColumnProfile]] = None
+                       ) -> Dict[str, int]:
+    """
+    Роли колонок листа: шапка главнее догадки по содержимому.
+
+    Если в листе есть узнаваемая шапка, роль каждой подписанной колонки
+    берётся из подписи («Пункт погрузки» — погрузка, «Пункт разгрузки» —
+    выгрузка, «Дилер» — получатель). Догадка по содержимому остаётся
+    только для колонок БЕЗ подписи: в файлах без шапки она работает как
+    раньше, а в файле с шапкой не может перебить явное название.
+
+    Зачем: в форме «ЗАЯВКА на перевозку автомобилей» адрес выгрузки стоит
+    левее прописки водителя, а рядом с погрузкой есть юрлицо «Дилера» —
+    по содержимому выгрузкой становилась прописка, а получателем —
+    «Пункт разгрузки». Шапка снимает эту неоднозначность.
+    """
+    columns = list(profiles) if profiles is not None else profile_columns(sheet)
+    content = detect_roles(columns)
+    header_row, header = find_header(sheet)
+    if header_row < 0:
+        return content
+
+    claimed = set(header.values())
+    result: Dict[str, int] = {}
+    for role, index in content.items():
+        if role in header or index in claimed:
+            continue
+        # Колонка с подписью, которую импорт не переносит (водитель,
+        # паспорт, прицеп, ставка…), роль по догадке не получает: шапка
+        # уже сказала, что это за колонка.
+        if 0 <= index < sheet.width and header_key(sheet.text(header_row, index)):
+            continue
+        result[role] = index
+    result.update(header)
+    return result
+
+
+def saved_layout_conflicts_with_header(saved_roles: Mapping[str, int],
+                                       saved_version: int,
+                                       header_roles: Mapping[str, int]) -> bool:
+    """
+    Старая сохранённая раскладка противоречит явной шапке файла.
+
+    Раскладки, сохранённые ДО правил с шапкой (версия ниже `LAYOUT_VERSION`),
+    могли закрепить ошибочные роли: у формы «ЗАЯВКА на перевозку
+    автомобилей» выгрузкой была сохранена прописка водителя. Если такая
+    раскладка расходится с подписями колонок — она устарела, роли
+    пересчитываются по шапке. Раскладка новой версии — осознанная правка
+    оператора, её уважаем даже при расхождении с шапкой.
+    """
+    if not header_roles:
+        return False
+    try:
+        version = int(saved_version or 0)
+    except (TypeError, ValueError):
+        version = 0
+    if version >= LAYOUT_VERSION:
+        return False
+    return any(saved_roles.get(role) != index
+               for role, index in header_roles.items())
+
+
 def saved_layout_is_stale(roles: Mapping[str, int],
                           profiles: Sequence[ColumnProfile]) -> bool:
     """
@@ -688,15 +896,21 @@ def describe_roles(roles: Mapping[str, int]) -> str:
 
 __all__ = [
     "ADDRESS_MARKERS",
+    "AI_ROLES",
     "CHECKS",
     "DATE_RE",
     "FOREIGN_THRESHOLD",
+    "HEADER_LABELS",
+    "HEADER_MIN_LABELS",
+    "HEADER_SCAN_ROWS",
     "IMPORT_ROLES",
     "ColumnProfile",
     "ROLES",
     "ROLE_DATE",
     "ROLE_DRIVER",
     "ROLE_LOADING",
+    "ROLE_LOADING_CITY",
+    "ROLE_LOADING_DATE",
     "ROLE_LOADING_NAME",
     "ROLE_MODEL",
     "ROLE_PLATE",
@@ -705,12 +919,16 @@ __all__ = [
     "ROLE_TITLES",
     "ROLE_TRIM",
     "ROLE_UNLOADING",
+    "ROLE_UNLOADING_CITY",
     "ROLE_UNLOADING_DATE",
     "ROLE_UNLOADING_NAME",
     "ROLE_VIN",
     "VIN_RE",
     "describe_roles",
     "detect_roles",
+    "detect_sheet_roles",
+    "find_header",
+    "header_key",
     "is_address",
     "is_date",
     "is_fio",
@@ -727,5 +945,6 @@ __all__ = [
     "profile_column",
     "profile_columns",
     "roles_are_valid",
+    "saved_layout_conflicts_with_header",
     "saved_layout_is_stale",
 ]

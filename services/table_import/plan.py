@@ -45,14 +45,18 @@ from typing import Any, Dict, Iterable, List, Mapping, Optional, Sequence, Tuple
 from services.table_import.columns import (
     ROLE_DATE,
     ROLE_LOADING,
+    ROLE_LOADING_CITY,
+    ROLE_LOADING_DATE,
     ROLE_LOADING_NAME,
     ROLE_MODEL,
     ROLE_SALON_INN,
     ROLE_TRIM,
     ROLE_UNLOADING,
+    ROLE_UNLOADING_CITY,
     ROLE_UNLOADING_DATE,
     ROLE_UNLOADING_NAME,
     ROLE_VIN,
+    header_key,
     is_date,
     is_inn,
     is_model_like,
@@ -163,6 +167,9 @@ class ImportPlan:
     #: выгрузки — максимальная. Пустые, если дат в файле нет.
     loading_date: str = ""
     unloading_date: str = ""
+    #: Строка шапки таблицы (0-based); -1 — шапки нет, роли по содержимому.
+    #: Нужна диалогу (что показать оператору) и `build_plan` (границы данных).
+    header_row: int = -1
 
     @property
     def is_empty(self) -> bool:
@@ -313,6 +320,12 @@ def _unloading_date_of(row: Sequence[str], roles: Mapping[str, int]) -> str:
     return value if is_date(value) else ""
 
 
+def _loading_date_of(row: Sequence[str], roles: Mapping[str, int]) -> str:
+    """Планируемая дата погрузки из отдельной колонки (если она есть)."""
+    value = _cell(row, roles.get(ROLE_LOADING_DATE)).strip()
+    return value if is_date(value) else ""
+
+
 def _parse_date(value: str) -> Optional[Any]:
     """Строка «11.12.2026» → date (None, если не дата)."""
     text = str(value or "").strip()
@@ -343,7 +356,8 @@ def build_plan(sheet: Sheet, roles: Mapping[str, int],
                directory: Sequence[DirectoryRecord],
                *, signature: str = "", layout_known: bool = False,
                layout_title: str = "",
-               existing_vins: Iterable[str] = ()) -> ImportPlan:
+               existing_vins: Iterable[str] = (),
+               header_row: int = -1) -> ImportPlan:
     """
     Строит план импорта из прочитанного листа и ролей колонок.
 
@@ -354,9 +368,14 @@ def build_plan(sheet: Sheet, roles: Mapping[str, int],
     :param signature: подпись раскладки (для журнала и сохранения);
     :param layout_known: роли взяты из сохранённой раскладки, а не угаданы;
     :param existing_vins: VIN, которые уже есть в форме — попадут в замечания.
+    :param header_row: строка шапки листа (0-based) — из `columns.find_header`;
+        -1 — шапки нет. При шапке колонки выровнены по подписям, поэтому
+        соседние колонки не подменяют пустые места, а строки над шапкой и
+        подвал таблицы не считаются пропущенными машинами.
     """
     problems: List[str] = []
     roles = dict(roles or {})
+    labeled = isinstance(header_row, int) and 0 <= header_row < sheet.height
 
     if ROLE_VIN not in roles:
         logger.warning("Импорт таблицы: колонка VIN не найдена — разбор остановлен")
@@ -382,18 +401,40 @@ def build_plan(sheet: Sheet, roles: Mapping[str, int],
     shifted_loading = 0
     shifted_unloading = 0
     unloading_dates: List[str] = []
+    loading_dates: List[str] = []
 
     loading_column = roles.get(ROLE_LOADING, -1)
     unloading_column = roles.get(ROLE_UNLOADING, -1)
     vin_column = roles[ROLE_VIN]
 
-    for row in sheet.rows:
+    # Границы данных. Без шапки — весь лист (как раньше). С шапкой —
+    # строки после неё до последней строки с VIN включительно: заголовок
+    # «ЗАЯВКА…», строка даты заявки, подписи «Заказчик/Перевозчик» и
+    # «ФИО, подпись, печать» — не пропущенные машины, и говорить о них
+    # оператору незачем. Строка без VIN ВНУТРИ данных — по-прежнему пропуск.
+    if labeled:
+        row_offset = int(header_row) + 1
+        last_data = row_offset - 1
+        for index in range(row_offset, sheet.height):
+            scan_row = sheet.rows[index]
+            vin_value = _cell(scan_row, vin_column).strip().upper()
+            if is_vin(vin_value) or _find_in_row(scan_row, roles, "vin") >= 0:
+                last_data = index
+        data_rows: List[Tuple[int, Sequence[str]]] = [
+            (index, sheet.rows[index])
+            for index in range(row_offset, last_data + 1)
+        ]
+    else:
+        data_rows = list(enumerate(sheet.rows))
+
+    for _row_index, row in data_rows:
         vin = _cell(row, vin_column).strip().upper()
         if not is_vin(vin):
-            found = _find_in_row(row, roles, "vin")
-            vin = (row[found].strip().upper() if found >= 0 else "")
-            if vin:
-                shifted_vin += 1
+            if not labeled:
+                found = _find_in_row(row, roles, "vin")
+                vin = (row[found].strip().upper() if found >= 0 else "")
+                if vin:
+                    shifted_vin += 1
         if not is_vin(vin):
             continue
 
@@ -410,6 +451,9 @@ def build_plan(sheet: Sheet, roles: Mapping[str, int],
         unloading_date = _unloading_date_of(row, roles)
         if unloading_date:
             unloading_dates.append(unloading_date)
+        loading_date = _loading_date_of(row, roles)
+        if loading_date:
+            loading_dates.append(loading_date)
 
         # Наименование получателя — из файла. Раньше имя точки бралось
         # только из справочника, и в договор попадало чужое юрлицо
@@ -433,35 +477,49 @@ def build_plan(sheet: Sheet, roles: Mapping[str, int],
         # ── Погрузка ──
         loading_raw = _cell(row, loading_column).strip()
         if not is_place(loading_raw):
-            found = _find_in_row(row, roles, "place", start=max(0, loading_column))
-            if found >= 0 and found != loading_column:
-                loading_raw = row[found].strip()
-                shifted_loading += 1
-                warnings.append("погрузка взята из соседней колонки")
-            elif found < 0:
+            if labeled:
+                # С шапкой колонка погрузки известна точно: пустая ячейка —
+                # это отсутствие погрузки в строке, а не повод взять адрес
+                # выгрузки из соседней колонки.
                 loading_raw = ""
+            else:
+                found = _find_in_row(row, roles, "place",
+                                     start=max(0, loading_column))
+                if found >= 0 and found != loading_column:
+                    loading_raw = row[found].strip()
+                    shifted_loading += 1
+                    warnings.append("погрузка взята из соседней колонки")
+                elif found < 0:
+                    loading_raw = ""
 
         # ── Выгрузка ──
         unloading_raw = _cell(row, unloading_column).strip()
         if not is_place(unloading_raw):
-            start = max(0, unloading_column if unloading_column >= 0
-                        else loading_column + 1)
-            found = _find_in_row(row, roles, "place", start=start,
-                                 exclude=[loading_raw])
-            if found < 0:
-                found = _find_in_row(row, roles, "place", start=0,
-                                     exclude=[loading_raw])
-            if found >= 0:
-                unloading_raw = row[found].strip()
-                shifted_unloading += 1
-                warnings.append("выгрузка взята из соседней колонки")
-            else:
+            if labeled:
                 unloading_raw = ""
+            else:
+                start = max(0, unloading_column if unloading_column >= 0
+                            else loading_column + 1)
+                found = _find_in_row(row, roles, "place", start=start,
+                                     exclude=[loading_raw])
+                if found < 0:
+                    found = _find_in_row(row, roles, "place", start=0,
+                                         exclude=[loading_raw])
+                if found >= 0:
+                    unloading_raw = row[found].strip()
+                    shifted_unloading += 1
+                    warnings.append("выгрузка взята из соседней колонки")
+                else:
+                    unloading_raw = ""
 
+        loading_city = _cell(row, roles.get(ROLE_LOADING_CITY)).strip()
+        unloading_city = _cell(row, roles.get(ROLE_UNLOADING_CITY)).strip()
         loading_point = resolve_point(loading_raw, directory, POINT_LOADING,
-                                      name_hint=loading_name)
+                                      name_hint=loading_name,
+                                      city_hint=loading_city)
         unloading_point = resolve_point(unloading_raw, directory, POINT_UNLOADING,
-                                        name_hint=unloading_name)
+                                        name_hint=unloading_name,
+                                        city_hint=unloading_city)
         if loading_point.raw and unloading_point.raw \
                 and _point_key(loading_point) == _point_key(unloading_point):
             warnings.append("погрузка и выгрузка совпали")
@@ -487,14 +545,16 @@ def build_plan(sheet: Sheet, roles: Mapping[str, int],
             warnings=tuple(warnings),
         ))
 
-    if unloading_dates or any(point.date for point in (*loadings.points,
-                                                      *unloadings.points)):
+    if unloading_dates or loading_dates \
+            or any(point.date for point in (*loadings.points,
+                                            *unloadings.points)):
         problems.append(
             "Даты мест не переносятся — поставьте их вручную. "
             "Плановые даты договора посчитаны по файлу."
         )
 
-    rows_skipped = sheet.height - len(vehicles)
+    rows_scanned = len(data_rows)
+    rows_skipped = rows_scanned - len(vehicles)
     if rows_skipped:
         problems.append(
             f"Пропущено строк без VIN: {rows_skipped} (машина без VIN не "
@@ -557,6 +617,11 @@ def build_plan(sheet: Sheet, roles: Mapping[str, int],
     for index in range(sheet.width):
         if index in used_columns:
             continue
+        if labeled and header_key(sheet.text(header_row, index)):
+            # Колонка подписана в шапке (водитель, паспорт, прицеп, ставка…):
+            # её смысл известен, в импорт она не входит по назначению формы —
+            # это не «нераспознанная колонка».
+            continue
         sample = next(
             (str(value).strip() for value in sheet.column(index)
              if str(value).strip()),
@@ -577,8 +642,9 @@ def build_plan(sheet: Sheet, roles: Mapping[str, int],
     # Плановые даты договора: подача — самая ранняя дата рейса, завершение
     # выгрузки — самая поздняя. Без второй даты берём даты точек погрузки
     # (прежнее поведение), но завершение выгрузки в этом случае не выдумываем.
-    date_source = unloading_dates or [point.date for point in loadings.points
-                                     if point.date]
+    date_source = (loading_dates or unloading_dates
+                   or [point.date for point in loadings.points
+                       if point.date])
     plan_loading_date = _edge_date(date_source, earliest=True)
     plan_unloading_date = _edge_date(unloading_dates, earliest=False)
 
@@ -598,10 +664,11 @@ def build_plan(sheet: Sheet, roles: Mapping[str, int],
         unloadings=tuple(unloadings.points),
         route=route,
         problems=tuple(problems),
-        rows_total=sheet.height,
+        rows_total=rows_scanned,
         rows_skipped=rows_skipped,
         loading_date=plan_loading_date,
         unloading_date=plan_unloading_date,
+        header_row=int(header_row) if labeled else -1,
     )
     logger.info(
         "План импорта: машин=%s, погрузок=%s, выгрузок=%s, замечаний=%s, "

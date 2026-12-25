@@ -35,6 +35,7 @@ from dataclasses import dataclass
 from typing import Any, Dict, List, Optional, Sequence
 
 from services.table_import.columns import (
+    AI_ROLES,
     IMPORT_ROLES,
     ROLE_LOADING,
     ROLE_LOADING_NAME,
@@ -70,7 +71,7 @@ PROMPT = (
     "Определи, какая колонка что значит. Верни ТОЛЬКО JSON вида\n"
     '{"roles": {"vin": 4, "model": 3, "loading": 6, "unloading": 8}}\n'
     "Номера колонок — с 1. Допустимые роли: "
-    + ", ".join(IMPORT_ROLES) + ".\n"
+    + ", ".join(AI_ROLES) + ".\n"
     "Правила:\n"
     "- адрес погрузки обычно ЛЕВЕЕ, адрес выгрузки ПРАВЕЕ;\n"
     "- код нашего склада (слова sklad, склад, ТЛЦ, терминал, warehouse) — "
@@ -218,7 +219,7 @@ def parse_roles(payload: Any, width: int) -> Dict[str, int]:
     used: set = set()
     for role, value in raw.items():
         name = str(role or "").strip()
-        if name not in IMPORT_ROLES:
+        if name not in AI_ROLES:
             continue
         try:
             number = int(value)
